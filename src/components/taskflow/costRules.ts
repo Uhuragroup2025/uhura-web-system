@@ -18,7 +18,17 @@ export type ContractType = 'nomina_colombia' | 'prestacion_servicios' | 'mexico'
 export const CONTRACT_TYPE_LABEL: Record<ContractType, string> = {
   nomina_colombia: 'Nómina Colombia',
   prestacion_servicios: 'Prestación de servicios',
-  mexico: 'México'
+  mexico: 'Equipo que atiende México'
+};
+/**
+ * Factor prestacional por tipo (Administración, 1 Dic 2026): nómina Colombia 47 %; equipo que atiende México 57 %
+ * (47 % + recargo por trabajar festivos de Colombia). Prestación de servicios: por confirmar (null = sin factor).
+ * Costo mensual = salario × (1 + factor). Los valores se editan en Administración, no en el código.
+ */
+export const DEFAULT_BENEFIT_FACTOR: Record<ContractType, number | null> = {
+  nomina_colombia: 0.47,
+  mexico: 0.57,
+  prestacion_servicios: null
 };
 
 /** Costo por hora a partir del costo mensual (salario × factor prestacional del tipo de contrato). */

@@ -1,5 +1,6 @@
 import { RoleMultiSelect } from '../ui/RoleMultiSelect';
 import { UserAccessCard } from './auth/UserAccessCard';
+import { CompensationCard } from './profile/CompensationCard';
 import React, { useState } from 'react';
 import {
   UserItem,
@@ -647,6 +648,9 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       {onUpdateUser && currentUser?.accessLevel === 'system_admin' && (
         <UserAccessCard user={user} allUsers={allUsers} adminName={currentUser.name} onUpdateUser={onUpdateUser} />
       )}
+
+      {/* Compensación: solo con el permiso aparte de salarios (Dirección y Administración) */}
+      <CompensationCard user={user} viewer={currentUser} onUpdateUser={onUpdateUser} />
 
       {/* Historial de cambios del perfil (previsualización) */}
       <div className="bg-white rounded-2xl border border-[#e2e8f0] p-5 shadow-xs space-y-2">

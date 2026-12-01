@@ -39,6 +39,10 @@ export const FeeContractSection: React.FC<FeeContractSectionProps> = ({ project,
   const years = Array.from(new Set(visible.map((c) => c.monthKey.slice(0, 4))));
   const daysLeft = project.contractEndDate ? daysUntil(project.contractEndDate) : null;
   const monthNumber = cycles.filter((c) => c.status !== 'upcoming').length;
+  // Alerta al 80 % de la bolsa del mes (Dirección, 30 Nov 2026)
+  const activeCycle = cycles.find((c) => c.status === 'active');
+  const bag = activeCycle ? activeCycle.quotedHours + (activeCycle.rolloverHoursIn || 0) : 0;
+  const bagPct = activeCycle && bag > 0 ? Math.round((activeCycle.executedHours / bag) * 100) : 0;
 
   const handleRenew = () => {
     if (!onUpdateProject || renewMonths < 1 || renewHours <= 0) return;
@@ -65,6 +69,11 @@ export const FeeContractSection: React.FC<FeeContractSectionProps> = ({ project,
             <CalendarRange className="w-4 h-4 text-[#501f92]" />
             <h3 className="font-extrabold text-sm text-[#0f172a]">Contrato y ciclos mensuales</h3>
           </div>
+          {bagPct >= 80 && (
+            <p className={`mt-1 text-[11px] font-semibold rounded-lg px-2 py-1 inline-block ${bagPct >= 100 ? 'bg-[#fef2f2] text-[#b91c1c]' : 'bg-[#fffbeb] text-[#b45309]'}`}>
+              {bagPct >= 100 ? `Se pasó de la bolsa del mes: ${activeCycle!.executedHours} h de ${bag} h` : `Ya usó el ${bagPct} % de la bolsa del mes (${activeCycle!.executedHours} h de ${bag} h)`}
+            </p>
+          )}
           <p className="text-xs text-[#64748b] mt-0.5">
             {formatDateRange(project.contractStartDate, project.contractEndDate)} · Ciclo {Math.max(1, Math.min(monthNumber, cycles.length))} de {cycles.length} · Horas no usadas: {ROLLOVER_LABEL[project.rolloverPolicy || 'none']}
             {(project.contractRenewals || []).length > 0 && ` · ${project.contractRenewals!.length} renovación(es)`}

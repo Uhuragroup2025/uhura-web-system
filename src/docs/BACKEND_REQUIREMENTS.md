@@ -6,13 +6,14 @@
 > **Fecha de Actualización:** 07 de noviembre de 2026 (Cronograma calculado al «Iniciar proyecto», rondas de ajuste editables, equipo derivado de tareas, visibilidad de tareas §15.1, arranque en producción §19, Google Chat §18, Google Calendar §20, mascota §21, acceso desde el perfil §16.1.1). Anterior: 04 de noviembre de 2026 (arquitectura 1:1:1 por servicio, ticket #132 y modo desacoplado manual)
 > Este documento consolida las deudas técnicas, relaciones inmutables y reglas de producto identificadas en el QA de **Proyectos, Tareas, New Business, Cotización y Conversión a Proyectos**.
 
-> **REGLAS VIGENTES DE HORAS (30 Nov 2026):** jornada de **40 h a la semana** (8 h por día hábil); ECO planea hasta el **80 %** (6,4 h al día); registro con referencia del 80 % y recordatorio **solo al cierre de la semana**; costo por hora = costo mensual ÷ **150 h** (85 % de 176 h, solo para costos). Si una sección anterior dice 42 h, 8,4 h o 85 % de planeación, manda §34.29 y §34.33.
+> **REGLAS VIGENTES DE HORAS (30 Nov 2026, confirmadas con Administración el 1 Dic 2026):** jornada de **40 h a la semana** (8 h por día hábil); ECO planea hasta el **80 %** (6,4 h al día); registro con referencia del 80 % y recordatorio **solo al cierre de la semana**; costo por hora = costo mensual ÷ **150 h** (85 % de 176 h, solo para costos). Si una sección anterior dice 42 h, 8,4 h o 85 % de planeación, manda §34.29 y §34.33.
 
 > **AVISO DE PRIVACIDAD Y GOBERNANZA:**
 > La documentación pública define reglas, estructuras y comportamientos. La identidad nominal de colaboradores, correos, relaciones de reporte, calendarios individuales y crosswalk con backend se administra exclusivamente mediante **Equipo Canónico Privado**.
 
 > **COMPONENTES EXCLUSIVOS DEL PROTOTIPO (NO VAN A PRODUCCIÓN):**
 > **Principio de reconciliación con producción:** lo que ya funciona en la plataforma de producción de Indunova se conserva tal cual. Esta documentación solo pide cambios donde lo dice de forma explícita («mejora», «nuevo», «reemplaza»). Si un comportamiento descrito aquí ya existe en producción con otra regla, prevalece producción y se avisa a Uhura para decidir.
+> **Datos del prototipo:** los clientes, proyectos (Tienda Online BattSaver, Fee de Yamaha y demás), tareas, timers, registros de horas, facturas y cifras del prototipo son **solo un ejercicio** para mostrar las reglas. **Nada de eso se lleva a producción** ni se usa como seed: en producción los proyectos existen cuando se crean allá (§19.1).
 > **Antes de implementar, leer `ORBIT_PRODUCT_STATUS.md` §8.0:** lista ticket por ticket (#132–#147) qué ya está en producción y no se rehace, y qué es nuevo en esta entrega.
 >
 > El **«Simulador QA»** (selector flotante para cambiar de usuario y probar visibilidad por `accessLevel`) es una herramienta de desarrollo del prototipo. **No debe implementarse en producción**: allí la identidad y el `accessLevel` se obtienen únicamente de la sesión autenticada del usuario.
@@ -1761,6 +1762,7 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 * **Debe ser:** «Nueva tarea» (Tareas y menú móvil), «+ Tarea» y «Nuevo entregable» (Proyecto › Tareas) y «Nueva tarea» rápida (Proyectos) solo se muestran a quien tiene `tareas:create`. El backend rechaza `POST /api/tasks` y `POST /api/projects/{id}/deliverables` de los demás con 403.
 * El colaborador sigue pudiendo ejecutar, entregar, cargar horas, comentar y marcar bloqueos en sus tareas. Si falta una tarea, la pide a su líder.
 * **Dirección crea tareas** (decisión de Uhura, 28 Nov 2026): `executive` pasa a tener `tareas: ['view', 'create']`.
+* **Quién crea tareas (confirmado el 1 Dic 2026):** el comité operativo (líderes, Comercial, Dirección y administrador del sistema) y **Relación con clientes**. Los colaboradores y Administración no crean tareas, para que no aparezcan actividades sin horas cotizadas.
 * **Aceptación:** con el perfil de un colaborador no aparece ningún botón para crear tareas ni entregables; con un líder o con Dirección sí.
 * Prototipo: `TaskFlowPrototype.tsx` (`canCreateTasks`), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx`.
 
@@ -1910,6 +1912,8 @@ Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas)
 * Excepción: en «Importar backlog» (pegar desde Excel) la primera columna se llama «Etapa», porque la segunda ya es «Entregable».
 
 ### 34.33 Horas, costos, permisos y reglas de margen (decisiones de Dirección, 30 Nov 2026)
+Jornada, planeación al 80 % y costo por hora (176 h ÷ 150 h) **confirmados con Administración el 1 Dic 2026**; no cambian la calculadora de costos que usa finanzas.
+
 **1. Jornada, planeación y registro**
 * **Jornada real:** 40 h a la semana (8 h por día hábil). Es la base de la capacidad y de los cronogramas.
 * **Planeación:** hasta el 80 % de la disponibilidad real de cada persona (32 h a la semana entre todos los proyectos), §34.29.
@@ -1917,35 +1921,36 @@ Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas)
 * La racha de días cargados (§24) se mantiene como está.
 
 **2. Costo por hora**
-* La calculadora de costos usa **176 h al mes** de referencia.
+* La calculadora de costos usa **176 h al mes** de referencia (Administración: la ley da 42 h semanales ≈ 182 h al mes, o 169 h sin festivos; 176 h queda en el punto medio y se mantiene).
 * **Costo por hora = costo mensual de la persona ÷ 150 h productivas** (85 % de 176, redondeado). Ese 85 % se usa **solo para costos**, para comparar lo cotizado con lo que costó ejecutar y medir el margen con el mismo criterio. Si Dirección cambia la base, se ajusta un solo valor.
 * La depreciación por hora de equipos usa la misma base (150 h al mes).
-* **Factor prestacional:** uno por tipo de contrato — nómina Colombia, prestación de servicios y México. Los valores los entrega Administración. El historial de compensación guarda el tipo de contrato (`contractType`) junto con el factor.
-* **Salario en la ficha de la persona:** se guarda en la ficha, con historial de vigencias. Lo ven **solo Dirección y Administración, con un permiso aparte** (no por ser administrador del sistema).
+* **Factor prestacional:** uno por tipo (Administración, 1 Dic 2026): **nómina Colombia 47 %**; **equipo que atiende México 57 %** (47 % + recargo por trabajar festivos de Colombia); **prestación de servicios: por confirmar**. Costo mensual = salario × (1 + factor). Los valores se editan en Administración. El historial de compensación guarda el tipo (`contractType`) junto con el factor.
+* **Salario en la ficha de la persona:** se guarda en la ficha, con historial de vigencias. Lo ven **solo Dirección y Administración, con un permiso aparte** (no por ser administrador del sistema). En el prototipo: tarjeta «Compensación» en el perfil (salario, tipo de contrato y factor, costo empresa al mes y costo hora ÷ 150 h, con historial de vigencias); campo `users.can_view_compensation`. Con prestación de servicios no deja registrar hasta tener el factor.
 * Licencias y recurso externo en prestación de servicios: se registran con sus horas y su costo por hora. *Por confirmar con Administración si se les suma un porcentaje o si se deja a la calculadora actual.*
 
 **3. Comercial y finanzas**
 * **Cumplimiento comercial** se mide sobre **lo facturado** (así se liquidan las comisiones). Lo vendido se muestra como indicador.
 * **Alegra:** Indunova importa los clientes y los une por NIT. Mostrar el facturado histórico 2025–2026 por cliente.
-* **Proyectos vigentes al arrancar:** Comercial los crea con las horas y el valor que **faltan por ejecutar y facturar**, para que no salgan con margen del 100 %.
+* **Proyectos vigentes al arrancar:** Comercial los crea con las horas y el valor que **faltan por ejecutar y facturar**, para que no salgan con margen del 100 %. Por eso Comercial tiene `proyectos:create`; «Nuevo proyecto» pide el valor sin IVA en el paso 3.
 * **Dirección y Finanzas:** Comercial ve el **margen agregado**, no el costo por persona.
 * **Fechas de facturación por proyecto**, para ver lo ejecutado que no se ha facturado.
 
 **4. Reglas para cuidar el margen**
-* Una cotización por debajo del **25 % de margen** pide aprobación de Dirección antes de enviarse.
+* Una cotización por debajo del **25 % de margen** pide aprobación de Dirección antes de enviarse. En el prototipo: el margen es obligatorio al guardar la cotización en New Business; si es menor al 25 % queda «Pendiente de aprobación de Dirección» (aprueba Dirección o administración) y no se puede marcar como ganado hasta aprobarlo. Campos `quote.margin_percent` y `quote.margin_approval` (estado, quién pidió, quién aprobó, fecha).
 * **Alerta al 80 % de las horas cotizadas** de una tarea y de un proyecto, no solo cuando ya se pasaron (en el prototipo: tarea en curso «Ya usó el 80 % de las horas cotizadas»; proyecto en amarillo desde el 80 %).
-* **La ronda 3 siempre se cotiza**, con aviso automático a Comercial.
-* **Fee mensual:** alerta al 80 % de la bolsa del mes y aviso de renovación 60 días antes del fin del contrato.
+* **La ronda 3 siempre se cotiza**, con aviso automático a Comercial. En el prototipo: al pedir la tercera ronda del cliente (o una que supere las incluidas) sale la alerta «Cotizar» al responsable comercial del proyecto si es de Comercial (si no, a todo Comercial). Se cuentan solo las rondas pedidas por el cliente; los retrabajos internos no suman. Tipo de alerta `COTIZAR`.
+* **Fee mensual:** alerta al 80 % de la bolsa del mes y aviso de renovación 60 días antes del fin del contrato (en el prototipo: aviso en «Contrato y ciclos mensuales» y botón «Renovar» resaltado desde 60 días antes).
 
 **5. La Colonia:** después del arranque. Pasaporte: opción 1 (comida y aprendizaje).
 
-* Prototipo: `costRules.ts`, `schedule/scheduleEngine.ts`, `buckyEngine.ts` (`LOW_TIME_LOGGED` semanal), `FloatingBeaverWidget.tsx`, `TaskFlowPrototype.tsx`, `assets/HardwareView.tsx`, `tasks/taskEngine.ts`, `ProjectsView.tsx`, `types.ts` (`UserCompensationHistoryEntry.contractType`).
+* Prototipo: `costRules.ts`, `schedule/scheduleEngine.ts`, `buckyEngine.ts` (`LOW_TIME_LOGGED` semanal), `FloatingBeaverWidget.tsx`, `TaskFlowPrototype.tsx`, `assets/HardwareView.tsx`, `tasks/taskEngine.ts`, `ProjectsView.tsx`, `types.ts` (`UserCompensationHistoryEntry.contractType`, `UserItem.canViewCompensation`, `QuoteProposal.marginPercent`/`marginApproval`), `profile/CompensationCard.tsx`, `newbusiness/NewBusinessView.tsx`.
 
 ### 34.34 Permisos y coherencia corregidos en el QA del 28–30 Nov 2026 (probado en el prototipo)
 Revisar que producción no tenga estos errores.
 
 **Permisos**
-* **Nuevo proyecto:** solo con `proyectos:create` (líder y administrador del sistema). Comercial crea proyectos al convertir un negocio ganado. Antes lo podía usar cualquiera, también un colaborador.
+* **Equipo & Accesos:** Administración (Laura Viviana) lo ve en lectura, como ya ocurre en producción, para abrir perfiles y registrar salarios con su permiso aparte. Editar perfiles y niveles de acceso sigue siendo solo del administrador del sistema.
+* **Nuevo proyecto:** solo con `proyectos:create`: líderes, Comercial (proyectos vigentes y conversión de negocios ganados, §34.33) y administrador del sistema. Antes lo podía usar cualquiera, también un colaborador.
 * **Perfil de otra persona y nivel de acceso:** solo el administrador del sistema los edita; los demás lo ven en modo lectura. «Invitar colaborador», solo el administrador del sistema. Antes Dirección podía cambiar el nivel de acceso de cualquiera, incluso a administrador del sistema.
 * **New Business:** el alcance lo editan Comercial y el líder **de ese negocio**; guardar la cotización, «Marcar como ganado» y «Convertir» son de Comercial (o del responsable comercial del negocio). Antes cualquiera que no fuera colaborador podía todo.
 * **Catálogo de servicios:** crea y edita el Product Lead; eliminar plantillas, administración.
@@ -1982,7 +1987,11 @@ Revisar que producción no tenga estos errores.
 Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simulados).
 
 **1. Acceso**
-* Uhura (Administración) entrega el usuario y el token de la API de Alegra. Se guardan como secreto del servidor, nunca en el frontend. Solo lectura.
+* Uhura entrega el token y los datos de la API de Alegra. Se guardan como secreto del servidor, nunca en el frontend. ECO solo lee.
+* **Estado al 1 Dic 2026:** Dirección (Ana María) **no autorizó** crear un usuario ni un rol aparte para ECO en Alegra, por seguridad. Entregó directamente a Indunova el token y los datos de la API.
+* Como ese token no está limitado a solo lectura, **ECO solo puede hacer consultas** (clientes, facturas, pagos y notas crédito): ninguna llamada que cree, edite, anule o borre en Alegra. El token se guarda solo como secreto del servidor; no va en el código, el frontend, los registros (logs) ni los tickets.
+* Como el token viajó por mensajería, se recomienda que Uhura lo rote (genere uno nuevo) cuando Indunova lo tenga guardado, y que se borre de los chats.
+* Si Indunova necesita un usuario o un rol propio en Alegra, lo debe pedir a Dirección (Ana María): requiere su aprobación.
 * Pantalla de estado (solo administración): conectado / sin conectar, última sincronización, errores.
 
 **2. Clientes: importar y unir por NIT**

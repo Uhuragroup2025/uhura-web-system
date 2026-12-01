@@ -1045,6 +1045,10 @@ export interface UserItem {
   workCalendar?: 'CO' | 'MX';          // Calendario laboral (festivos que descuentan capacidad)
   workCalendarSince?: string | null;   // Vigente desde (las semanas anteriores no se recalculan)
   profileHistory?: UserProfileAuditEntry[]; // Previsualización; el historial autoritativo es del backend
+  /** Permiso aparte para ver y registrar salarios (Dirección y Administración, 30 Nov 2026). No lo da ser administrador del sistema. */
+  canViewCompensation?: boolean;
+  /** Historial de compensación (salario y tipo de contrato por vigencia). Solo con `canViewCompensation`. */
+  compensationHistory?: UserCompensationHistoryEntry[];
   loginUsername?: string;              // Usuario de ingreso (único, sin espacios)
   lastLoginAt?: string | null;         // Último ingreso (ISO)
   hasPassword?: boolean;               // Tiene contraseña asignada (el valor nunca viaja al frontend)
@@ -1193,7 +1197,7 @@ export interface ServiceProfitability {
   color: string;
 }
 
-export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN';
+export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN' | 'COTIZAR';
 
 export interface OperationalAlert {
   id: string;
@@ -1758,6 +1762,10 @@ export interface QuoteProposal {
   externalResources?: ExternalResourceItem[];   // Costos subcontratados (fuera de capacidad y roles)
   /** Versiones guardadas de la cotización comercial (ronda 2): v1 al guardar, v2… al guardar cambios tras el feedback del cliente. */
   commercialVersions?: QuoteCommercialVersion[];
+  /** Margen calculado en la calculadora oficial (%, 30 Nov 2026). */
+  marginPercent?: number;
+  /** Margen por debajo del 25 %: necesita aprobación de Dirección antes de marcar el negocio como ganado. */
+  marginApproval?: { status: 'pending' | 'approved'; requestedAt: string; requestedBy?: string; approvedAt?: string; approvedBy?: string } | null;
 }
 
 /**

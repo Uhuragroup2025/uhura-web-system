@@ -134,6 +134,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [startDate, setStartDate] = useState(today());
   const [contractMonths, setContractMonths] = useState(6);
   const [rolloverPolicy, setRolloverPolicy] = useState<FeeRolloverPolicy>('none');
+  /** Valor sin IVA. En un proyecto vigente al arrancar ECO: solo lo que falta por ejecutar y facturar (30 Nov 2026). */
+  const [projectValueCop, setProjectValueCop] = useState<string>('');
   const [brief, setBrief] = useState('');
 
   // Paso 2 · Alcance (el mismo editor de New Business)
@@ -166,6 +168,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setBrief('');
     setQuote(emptyQuote());
     setServices([]);
+    setProjectValueCop('');
     setWeeksOverride(null);
     setEndDateOverride(null);
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -316,6 +319,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       accountManagerName: manager?.name,
       budgetedHours: totalHours,
       soldHours: totalHours,
+      ...(Number(projectValueCop) > 0 ? { soldValue: Number(projectValueCop), soldValueCOP: Number(projectValueCop) } : {}),
       startDate,
       endDate,
       brief: brief.trim() || undefined,
@@ -497,6 +501,15 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           {/* ── PASO 3 · FECHAS Y REVISIÓN ── */}
           {step === 3 && (
             <div className="space-y-5">
+              {!nonBillable && (
+                <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-2">
+                  <label className={label} htmlFor="np-valor">
+                    {isFee ? 'Valor mensual del fee (COP, sin IVA)' : 'Valor del proyecto (COP, sin IVA)'}
+                    <InfoTip label="Valor del proyecto">Con él se calcula el margen y lo que falta por facturar. Si el proyecto ya venía en curso antes de ECO, escribe solo lo que <b>falta por ejecutar y facturar</b>, con las horas que faltan: así no sale con margen del 100 %.</InfoTip>
+                  </label>
+                  <input id="np-valor" type="number" min={0} step={100000} value={projectValueCop} onChange={(e) => setProjectValueCop(e.target.value)} placeholder="Ej.: 45000000" className={field} />
+                </div>
+              )}
               {isFee ? (
                 <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
                   <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><CalendarDays className="w-4 h-4 text-[#501f92]" /> Contrato</p>
