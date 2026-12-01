@@ -16,7 +16,8 @@ import type { FeeRolloverPolicy, ProjectMonthlyCycle, TaskItem } from '../types'
 import { todayLocalIso } from './scheduleEngine';
 
 export const ROLLOVER_CAP_RATIO = 0.25;
-export const RENEWAL_NOTICE_DAYS = 30;
+/** Renovación del fee avisada 60 días antes del fin del contrato (Dirección, 30 Nov 2026; antes 30). */
+export const RENEWAL_NOTICE_DAYS = 60;
 
 const MONTHS_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 

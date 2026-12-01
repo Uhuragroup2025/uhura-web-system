@@ -1380,6 +1380,38 @@ export const TaskFlowPrototype: React.FC = () => {
       }
     }
 
+    // La ronda 3 del cliente (o cualquiera por encima de las incluidas) siempre se cotiza: aviso automático a
+    // Comercial del proyecto (Dirección, 30 Nov 2026)
+    // Se cuentan solo las rondas pedidas por el cliente en esta tarea (los retrabajos internos no suman)
+    const clientRound = (targetTask?.reworks || []).filter((r) => r.origin === 'client').length + 1;
+    const included = parentProject?.scheduleConfig?.includedReworkRounds ?? 2;
+    if (parentProject && reworkData.origin === 'client' && (clientRound >= 3 || clientRound > included)) {
+      const pr = parentProject as typeof parentProject & { commercialOwnerName?: string; accountManagerName?: string };
+      const named = [pr.commercialOwnerName, pr.accountManagerName]
+        .map((n) => users.find((u) => n && u.name.toLowerCase() === n.toLowerCase()))
+        // Solo personas de Comercial: si el responsable del proyecto es de otra área, el aviso va a todo Comercial
+        .filter((u): u is UserItem => Boolean(u) && u!.accessLevel === 'commercial')
+        .map((u) => u.id);
+      const recipients = named.length ? named : users.filter((u) => u.accessLevel === 'commercial').map((u) => u.id);
+      setActiveAlerts((prev) => [
+        {
+          recipientUserIds: recipients,
+          taskId,
+          id: `alt-round-${Date.now()}`,
+          type: 'COTIZAR',
+          title: `Ronda ${clientRound} de ajustes: se cotiza`,
+          client: parentProject.clientName || 'ECO',
+          description: `${parentProject.name}: el cliente pidió la ronda ${clientRound} («${reworkData.reason}»). ${clientRound >= 3 ? 'Las rondas desde la 3 siempre se cotizan' : `El contrato incluye ${included} ${included === 1 ? 'ronda' : 'rondas'}`}; prepara la cotización antes de ejecutarla.`,
+          impactLevel: 'alto',
+          severity: 'high',
+          read: false,
+          timeAgo: 'Ahora',
+          date: 'Hoy'
+        },
+        ...prev
+      ]);
+    }
+
     const newRework: TaskRework = {
       ...reworkData,
       id: `rwk-${Date.now()}`,
@@ -1390,8 +1422,8 @@ export const TaskFlowPrototype: React.FC = () => {
 
     const reworkAuditMessage = {
       id: `msg-${Date.now()}`,
-      authorName: 'Paola (Lead PM)',
-      authorInitials: 'PL',
+      authorName: currentUser?.name || 'ECO',
+      authorInitials: currentUser?.initials || 'EC',
       authorAvatarBg: 'bg-[#501f92]',
       timestamp: 'Hoy, ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' hs',
       content: `🔄 Retrabajo Registrado (${reworkData.origin === 'client' ? 'Cliente' : 'Interno'} - Ronda ${reworkData.roundNumber}): ${reworkData.reason} (Solicitado por: ${reworkData.requestedBy})`

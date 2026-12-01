@@ -69,7 +69,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // D. DIRECTORA COMERCIAL
   commercial: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'own' },
-    'proyectos': { allowedActions: ['view'], scope: 'all' },
+    'proyectos': { allowedActions: ['view', 'create'], scope: 'all' }, // crea proyectos vigentes y convierte negocios (30 Nov 2026)
     // #145 (en producción, orbit-00092-jns): crea tareas en proyectos y las actualiza (comentarios,
     // @menciones, adjuntos, horas, cronograma, estado). No reasigna personas.
     'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
@@ -92,7 +92,9 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'clientes': { allowedActions: ['view', 'edit'], scope: 'all' },
     'new-business': { allowedActions: ['view', 'edit'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
-    'costos-operacion': { allowedActions: ['view', 'create', 'edit'], scope: 'all' }
+    'costos-operacion': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
+    // Equipo & Accesos en lectura (como en producción): abre perfiles para registrar salarios con su permiso aparte
+    'administracion': { allowedActions: ['view'], scope: 'all' }
   },
 
   // F. CEO / DIRECCIÓN (Lectura transversal - No superusuario operativo)

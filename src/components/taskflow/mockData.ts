@@ -465,6 +465,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-1',
     name: 'Ana María Giraldo',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     loginUsername: 'ana',
     hasPassword: true,
     lastLoginAt: '2026-11-05T11:07:00-05:00',
@@ -925,6 +926,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-18',
     name: 'Laura Viviana Salazar Perez',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     email: 'laura.salazar@uhuragroup.com',
     initials: 'LS',
     avatarBg: 'bg-[#64748b]',
@@ -954,6 +956,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-19',
     name: 'Álvaro Antonio Gómez Machuca',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     email: 'alvaro.gomez@uhuragroup.com',
     initials: 'AG',
     avatarBg: 'bg-[#1e293b]',
