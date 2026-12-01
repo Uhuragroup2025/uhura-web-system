@@ -37,6 +37,7 @@ import {
   Sparkles,
   ArrowRight
 } from 'lucide-react';
+import { userRoleLabel } from '../userRoleLabel';
 
 export type { TeammateOption };
 
@@ -261,7 +262,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
     id: currentUser?.id || 'anon',
     name: currentUser?.name || 'Tú',
     initials: currentUser?.initials || 'TU',
-    role: currentUser?.jobTitle || currentUser?.officialRole || currentUser?.role || '',
+    role: userRoleLabel(currentUser),
     avatarBg: currentUser?.avatarBg || 'bg-[#501f92]'
   };
   const activeUserId = player.id;

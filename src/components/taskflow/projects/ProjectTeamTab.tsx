@@ -4,6 +4,7 @@ import { UserAvatar } from '../UserAvatar';
 import { Users, Eye, X, Plus, Search, Info, AlertTriangle } from 'lucide-react';
 import { initialUsers } from '../mockData';
 import { buildTeamFromTasks, buildGlobalWeekLoad } from './teamFromTasks';
+import { userRoleLabel } from '../userRoleLabel';
 
 interface ProjectTeamTabProps {
   project: ProjectSummaryItem;
@@ -166,7 +167,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
                             )}
                           </div>
                           <span className="text-[11px] text-[#64748b] block">
-                            {m.user.officialRole || m.user.jobTitle || m.user.email} · {m.tasksCount} tarea{m.tasksCount === 1 ? '' : 's'}
+                            {userRoleLabel(m.user) || m.user.email} · {m.tasksCount} tarea{m.tasksCount === 1 ? '' : 's'}
                           </span>
                         </div>
                       </div>
@@ -327,7 +328,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
                   <option value="">Seleccionar persona...</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.jobTitle || u.role})
+                      {u.name} ({userRoleLabel(u)})
                     </option>
                   ))}
                 </select>

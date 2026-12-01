@@ -1,3 +1,4 @@
+import { isTaskFinished, pendingPredecessors, predecessorsOf } from './tasks/taskDependencies';
 import { makePersonMatcher } from './auth/taskVisibility';
 import { BlockerControl } from './BlockerControl';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -91,8 +92,12 @@ import { CapacityAssignWarning } from './CapacityAssignWarning';
 import { canExecuteTask, roleFit, makeUserResolver } from './projects/teamFromTasks';
 
 const resolveUserId = makeUserResolver(initialUsers);
-import { checkAssigneeAvailability } from './copilot/teamLifeEngine';
+import { checkAssigneeAvailability, isOnVacationOn } from './copilot/teamLifeEngine';
 import { UserAvatar } from './UserAvatar';
+import { userRoleLabel } from './userRoleLabel';
+import { todayLocalIso } from './schedule/scheduleEngine';
+import { can } from './auth/permissions';
+import { getTaskStatusLabel } from './tasks/taskEngine';
 
 export interface TeamMemberProfile {
   name: string;
@@ -106,19 +111,18 @@ const STATUS_CANON: Record<string, TaskStatus> = { todo: 'To Do', in_progress: '
 
 /** Solo si no llegan usuarios (pruebas aisladas). En la app se usan los usuarios reales (`users`). */
 const FALLBACK_MEMBERS_POOL: TeamMemberProfile[] = [
-  { name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', role: 'Client relationship' },
-  { name: 'Diego Cadavid', initials: 'DC', avatarBg: 'bg-[#dc2626]', role: 'Creative lead' },
+  { name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', role: 'Client Relationship Strategist' },
+  { name: 'Diego Cadavid', initials: 'DC', avatarBg: 'bg-[#dc2626]', role: 'Creative Strategy Lead' },
   { name: 'Esmeralda Duque Ramírez', initials: 'ED', avatarBg: 'bg-[#8b5cf6]', role: 'Content Creator' },
   { name: 'Nayeliz Brunal', initials: 'NB', avatarBg: 'bg-[#14b8a6]', role: 'Digital Content Specialist' },
   { name: 'Laura Isabel Gómez', initials: 'LG', avatarBg: 'bg-[#0284c7]', role: 'Digital Designer' },
   { name: 'Catalina Tejada', initials: 'CT', avatarBg: 'bg-[#7c3aed]', role: 'Directora Comercial' },
-  { name: 'Juan Sebastian', initials: 'JS', avatarBg: 'bg-[#10b981]', role: 'Tracfiker' },
+  { name: 'Juan Sebastian', initials: 'JS', avatarBg: 'bg-[#10b981]', role: 'Trafficker Media' },
   { name: 'Paola Monsalve', initials: 'PM', avatarBg: 'bg-[#501f92]', role: 'Product Lead' },
   { name: 'Ana Giraldo', initials: 'AG', avatarBg: 'bg-[#501f92]', role: 'CEO' },
-  { name: 'Oscar Cerpa', initials: 'OC', avatarBg: 'bg-[#f59e0b]', role: 'Desarrollador Web Front-End' },
+  { name: 'Oscar Cerpa', initials: 'OC', avatarBg: 'bg-[#f59e0b]', role: 'Front-End Dev' },
   { name: 'Sara Rivera', initials: 'SR', avatarBg: 'bg-[#ec4899]', role: 'Community Manager' },
-  { name: 'Simón Vélez', initials: 'SV', avatarBg: 'bg-[#10b981]', role: 'Tracfiker y DigiOps' },
-  { name: 'Melisa Gil', initials: 'MG', avatarBg: 'bg-[#d946ef]', role: 'Creative Designer' },
+  { name: 'Simón Vélez', initials: 'SV', avatarBg: 'bg-[#10b981]', role: 'Trafficker Media / DigiOps Specialist' },
   { name: 'Camilo Velez', initials: 'CV', avatarBg: 'bg-[#059669]', role: 'Growth Manager' },
   { name: 'Juan Camilo Torres', initials: 'JT', avatarBg: 'bg-[#6366f1]', role: 'Creative Designer' },
   { name: 'Diego Alejandro Flores Vargas', initials: 'DF', avatarBg: 'bg-[#06b6d4]', role: 'Creative Designer' },
@@ -282,7 +286,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   // Personas: los usuarios activos reales (nombres y roles correctos); el listado fijo solo es respaldo
   const TEAM_MEMBERS_POOL: TeamMemberProfile[] = useMemo(
     () => (users.length
-      ? users.filter((u) => u.status !== 'Inactive').map((u) => ({ name: u.name, initials: u.initials, avatarBg: u.avatarBg?.startsWith('bg-') ? u.avatarBg : 'bg-[#501f92]', role: u.jobTitle || String(u.officialRole || u.role || ''), avatarUrl: (u as UserItem & { avatarUrl?: string | null }).avatarUrl }))
+      ? users.filter((u) => u.status !== 'Inactive').map((u) => ({ name: u.name, initials: u.initials, avatarBg: u.avatarBg?.startsWith('bg-') ? u.avatarBg : 'bg-[#501f92]', role: userRoleLabel(u), avatarUrl: (u as UserItem & { avatarUrl?: string | null }).avatarUrl }))
       : FALLBACK_MEMBERS_POOL),
     [users]
   );
@@ -556,6 +560,14 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  // Valores de la actividad en español (estados y prioridades guardados en inglés)
+  const activityValue = (type: string, v?: string) => {
+    if (!v) return v;
+    if (type === 'status_change') return getTaskStatusLabel(v as TaskItem['status']);
+    if (type === 'priority_change') return ({ low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' } as Record<string, string>)[v.toLowerCase()] || v;
+    return v;
+  };
+
   const logActivity = (
     type: TaskActivityType,
     description: string,
@@ -566,7 +578,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       type,
       actorName: meName,
-      actorInitials: 'PL',
+      actorInitials: currentUser?.initials || meName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
       actorAvatarBg: '#501f92',
       timestamp: new Date().toISOString(),
       description,
@@ -647,10 +659,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       entries.push({
         id: `create-${task.id}`,
         type: 'created',
-        actorName: task.requestedBy || task.projectLead?.name || 'Project Lead',
-        actorInitials: 'PL',
+        // Quien la creó y cuándo se creó (antes: el líder y la fecha de inicio)
+        actorName: (task as TaskItem & { createdByName?: string }).createdByName || task.requestedBy || (task.projectLead?.name || '').replace(/\s*\(.*?\)\s*/g, '') || 'ECO',
+        actorInitials: ((task as TaskItem & { createdByName?: string }).createdByName || task.requestedBy || task.projectLead?.name || 'ECO').replace(/\s*\(.*?\)\s*/g, '').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
         actorAvatarBg: '#501f92',
-        timestamp: task.startDate || task.date || '',
+        timestamp: (task as TaskItem & { createdAt?: string }).createdAt || task.startDate || task.date || '',
         description: `Tarea creada y asignada inicialmente a ${task.assignee?.name || 'Colaborador'}`
       });
     }
@@ -664,6 +677,16 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
         uniqueEntries.push(item);
       }
     }
+    // El mismo cambio registrado dos veces (tarea y detalle abierto) se muestra una sola vez
+    const sameMinute = new Set<string>();
+    const deduped = uniqueEntries.filter((e) => {
+      const key = `${e.type}|${e.description}|${e.newValue || ''}|${String(e.timestamp).slice(0, 16)}`;
+      if (sameMinute.has(key)) return false;
+      sameMinute.add(key);
+      return true;
+    });
+    uniqueEntries.length = 0;
+    uniqueEntries.push(...deduped);
 
     // Ordenar cronológicamente descendente
     return uniqueEntries.sort((a, b) => {
@@ -682,6 +705,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const remainingHours = Math.max(0, budgetedHours - consumedHours);
   const percentHours = Math.round((consumedHours / budgetedHours) * 100);
 
+  // «Se habilita cuando termine…»: todas las que espera y las que faltan
+  const depAll = predecessorsOf(task, tasksList || []);
+  const depPending = depAll.filter((p) => !isTaskFinished(p));
   // Check dependency status
   const depTask = tasksList?.find(
     (t) =>
@@ -1417,6 +1443,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     : []) as NonNullable<TaskItem['reviewer']>[];
   const reviewerNames = effectiveReviewers.map((r) => (r?.name || '').split(' ')[0]).filter(Boolean).join(', ');
   const isDireccion = ['executive', 'system_admin'].includes(currentUser?.accessLevel || '');
+  /** Renombrar, duplicar o archivar: quien puede crear tareas (líderes, Dirección…) o quien la creó (28 Nov 2026).
+   *  Antes un colaborador podía renombrar, archivar o duplicar tareas de otros. */
+  const canManageTask = !currentUser || can(currentUser, 'create', 'tareas') || (task as TaskItem & { createdByUserId?: string }).createdByUserId === currentUser.id;
   /** El líder del proyecto o Dirección: cambian quién revisa y pueden poner «Sin revisión». */
   const canManageReview = matchesCurrentUser(projectLead) || isDireccion;
   /** Rol cotizado y retrabajos: solo líderes y Dirección. */
@@ -1503,9 +1532,12 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   // Un solo botón según el momento (§15.3): Iniciar → Entregar (o Terminar) → Aprobar / Pedir ajustes
   const handleStartTask = () => {
     if (!onUpdateTaskStatus || !task) return;
+    // No bloquea: avisa si todavía espera a otra tarea (a veces se adelanta trabajo)
+    const waitingFor = pendingPredecessors(task, tasksList || []);
+    if (waitingFor.length) showToast(`Ojo: todavía espera a ${waitingFor.map((p) => `«${p.title}»`).join(' y ')}. Puedes empezar igual.`);
     logActivity('status_change', 'Tarea iniciada', 'To Do', 'In Progress');
     onUpdateTaskStatus(task.id, 'In Progress');
-    showToast('Tarea iniciada (En proceso)');
+    if (!waitingFor.length) showToast('Tarea iniciada (En proceso)');
   };
   const handleOpenDelivery = () => {
     setActiveTab('entregables');
@@ -1620,7 +1652,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   <span className="text-[#cbd5e1]">›</span>
                   <span
                     className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#dbeafe]"
-                    title={`Fase del proyecto: ${task.phase || task.fase}`}
+                    title={`Entregable del proyecto: ${task.phase || task.fase}`}
                   >
                     {task.phase || task.fase}
                   </span>
@@ -1688,7 +1720,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 <h1 className="text-xl sm:text-2xl font-extrabold text-[#0f172a] tracking-tight truncate">
                   {task.title}
                 </h1>
-                <button
+                {canManageTask && <button
                   type="button"
                   onClick={() => {
                     setTitleInput(task.title);
@@ -1698,7 +1730,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   title="Editar nombre de la tarea"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
-                </button>
+                </button>}
               </div>
             )}
           </div>
@@ -1751,7 +1783,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     <span>Copiar enlace</span>
                   </button>
 
-                  {onDuplicateTask && !isCurrentUserCollaborator && (
+                  {onDuplicateTask && canManageTask && (
                     <button
                       onClick={() => {
                         onDuplicateTask(task.id);
@@ -1766,7 +1798,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     </button>
                   )}
 
-                  <button
+                  {canManageTask && <button
                     onClick={() => {
                       if (onArchiveTask) onArchiveTask(task.id);
                       showToast('Tarea archivada');
@@ -1777,7 +1809,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   >
                     <Archive className="w-3.5 h-3.5 text-[#64748b]" />
                     <span>Archivar tarea</span>
-                  </button>
+                  </button>}
 
                   {onDeleteTask && deleteBlockedReason && (
                     <div className="w-full px-3.5 py-2 text-left text-[#94a3b8] flex items-start gap-2 border-t border-[#f1f5f9] cursor-not-allowed" aria-disabled="true">
@@ -1880,7 +1912,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   ⚪ POR HACER
                 </span>
                 <span className="text-[11px] text-slate-600 font-medium truncate sm:whitespace-normal">
-                  La hace <strong className="font-semibold text-slate-800">{assignee.name}</strong>. Se inicia sola al arrancar el cronómetro.
+                  La hace <strong className="font-semibold text-slate-800">{assignee.name}</strong>{task.requiresReview !== false && reviewerNames ? <> · revisa <strong className="font-semibold text-slate-800">{reviewerNames}</strong></> : null}. Se inicia sola al arrancar el cronómetro.
                 </span>
               </>
             )}
@@ -1917,17 +1949,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               </span>
             )}
 
-            {(task.status === 'To Do' || task.status === 'In Progress') && !isCurrentUserCollaborator && isCurrentUserLeadOrFollower && reviewOn && !waitingForChanges && (
-              <button
-                type="button"
-                onClick={handleApprove}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-[11px] flex items-center gap-1 transition-all cursor-pointer"
-                title="Aprobarla sin esperar la entrega"
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                <span>Aprobar</span>
-              </button>
-            )}
+            {/* «Aprobar» solo aparece cuando quien la hace la entregó a revisión (27 Nov 2026). Antes de eso,
+                quien revisa no ve ningún botón ni texto: el banner ya dice el estado. */}
 
             {task.status === 'Review' && (
               isCurrentUserLeadOrFollower ? (
@@ -2859,11 +2882,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                               {act.previousValue && act.newValue && (
                                 <div className="flex items-center gap-2 text-[11px] pt-1">
                                   <span className="px-2 py-0.5 rounded-lg bg-[#f1f5f9] text-[#64748b] font-medium border border-[#e2e8f0]">
-                                    {act.previousValue}
+                                    {activityValue(act.type, act.previousValue)}
                                   </span>
                                   <span className="text-[#94a3b8] font-bold">➔</span>
                                   <span className="px-2 py-0.5 rounded-lg bg-[#f5f3ff] text-[#501f92] font-bold border border-[#ddd6fe]">
-                                    {act.newValue}
+                                    {activityValue(act.type, act.newValue)}
                                   </span>
                                 </div>
                               )}
@@ -3495,23 +3518,30 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               </div>
             </div>
 
-            {/* 4. Dependencia Discreta (En espera de / Dependencia resuelta) */}
-            {task.dependencyTaskTitle && (
+            {/* 4. «Se habilita cuando termine…» (27 Nov 2026): en espera de una o varias tareas, o ya habilitada */}
+            {depAll.length > 0 && (
               <div>
-                {!isDepResolved ? (
-                  <div className="flex items-center gap-1.5 text-xs text-[#64748b] p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]">
-                    <Link2 className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                {depPending.length > 0 ? (
+                  <div className="flex items-start gap-1.5 text-xs text-[#92400e] p-2.5 rounded-xl bg-[#fffbeb] border border-[#fde68a]">
+                    <Link2 className="w-3.5 h-3.5 text-[#b45309] shrink-0 mt-0.5" />
                     <span>
-                      Depende de:{' '}
-                      <strong className="text-[#0f172a]">{task.dependencyTaskTitle}</strong>
+                      <strong>En espera de:</strong>{' '}
+                      {depPending.map((p, i) => (
+                        <React.Fragment key={p.id}>
+                          {i > 0 && ' · '}
+                          <strong className="text-[#0f172a]">{p.title}</strong>
+                          {p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}
+                        </React.Fragment>
+                      ))}
+                      <span className="block text-[11px] text-[#92400e]/80 mt-0.5">Cuando terminen, te llega «Ya puedes empezar».</span>
                     </span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5 text-[11px] text-[#16a34a] p-2 rounded-xl bg-[#f0fdf4] border border-[#dcfce7] opacity-85">
                     <Check className="w-3.5 h-3.5 text-[#16a34a] shrink-0" />
                     <span>
-                      Dependencia resuelta:{' '}
-                      <span className="font-semibold text-[#15803d]">{task.dependencyTaskTitle}</span>
+                      Habilitada: terminó{depAll.length > 1 ? 'ron' : ''}{' '}
+                      <span className="font-semibold text-[#15803d]">{depAll.map((p) => p.title).join(' y ')}</span>
                     </span>
                   </div>
                 )}
@@ -3680,7 +3710,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     }).map((m) => {
                       const id = resolveUserId(m.name);
                       const u = initialUsers.find((usr) => usr.id === id);
-                      const onVac = u?.vacationStatus?.onVacation;
+                      // De vacaciones hoy: por el perfil (en sus fechas) o por una ausencia de día completo registrada (Google Calendar)
+                    const todayIso = todayLocalIso();
+                    const onVac = isOnVacationOn(u?.vacationStatus) || initialAbsenceEvents.some((ab) => ab.userId === id && ab.status === 'active' && ab.type === 'vacation' && todayIso >= ab.startDate && todayIso <= ab.endDate);
                       const fit = u && budgetedRole ? roleFit(u, budgetedRole) : 'own';
                       const fitNote = fit === 'cover' ? ' • cubre otro rol' : '';
                       return {
@@ -3757,7 +3789,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                       role={budgetedRole || task.budgetedRole || ''}
                       start={task.scheduledDate || undefined}
                       due={task.dueDate}
-                      hours={task.budgetedHours || 0}
+                      hours={Math.max(0, (task.budgetedHours || 0) - (task.consumedSeconds || 0) / 3600)}
+                      priority={String(task.priority || '')}
                       tasks={tasksList}
                       users={initialUsers}
                       absences={initialAbsenceEvents}

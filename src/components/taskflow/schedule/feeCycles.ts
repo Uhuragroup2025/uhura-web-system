@@ -13,6 +13,7 @@
  *  - Aviso de renovación: 30 días antes del fin del contrato.
  */
 import type { FeeRolloverPolicy, ProjectMonthlyCycle, TaskItem } from '../types';
+import { todayLocalIso } from './scheduleEngine';
 
 export const ROLLOVER_CAP_RATIO = 0.25;
 export const RENEWAL_NOTICE_DAYS = 30;
@@ -185,6 +186,6 @@ export function generateCycleTasks(templateTasks: TaskItem[], fromKey: string, t
   }));
 }
 
-export function daysUntil(isoDate: string, todayIso = new Date().toISOString().slice(0, 10)): number {
+export function daysUntil(isoDate: string, todayIso = todayLocalIso()): number {
   return Math.round((new Date(isoDate).getTime() - new Date(todayIso).getTime()) / 86400000);
 }

@@ -94,6 +94,7 @@ import {
   History,
   XCircle
 } from 'lucide-react';
+import { userRoleLabel } from '../userRoleLabel';
 
 interface NewBusinessViewProps {
   resetToOverviewSignal?: number;
@@ -1975,7 +1976,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           <span className="truncate">
                             {u.name}{' '}
                             <span className="text-[10px] text-[#64748b] font-normal">
-                              ({u.officialRole || u.jobTitle || u.role})
+                              ({userRoleLabel(u)})
                             </span>
                           </span>
                           {isSelected && <span className="text-[#501f92] text-xs font-bold">✓</span>}

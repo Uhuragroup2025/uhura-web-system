@@ -40,6 +40,7 @@ import { formatDate } from '../../utils/formatters';
 import { InfoTip } from './ui/InfoTip';
 import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
+import { userRoleLabel } from './userRoleLabel';
 
 export interface NewProjectPayload {
   name: string;
@@ -414,7 +415,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <label className={label}>Líder del proyecto *</label>
                   <select value={leadId} onChange={(e) => setLeadId(e.target.value)} className={field}>
                     {leads.map((u) => (
-                      <option key={u.id} value={u.id}>{u.name}{u.professionalRole ? ` · ${u.professionalRole}` : ''}</option>
+                      <option key={u.id} value={u.id}>{u.name}{userRoleLabel(u) ? ` · ${userRoleLabel(u)}` : ''}</option>
                     ))}
                   </select>
                 </div>
@@ -550,7 +551,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   {/* Presentaciones: aplican a cualquier área (producto, creativo, SEO, contenidos…) */}
                   <div className="rounded-xl border border-[#f1f5f9] bg-[#f8fafc] px-3 py-2.5">
                     <p className="text-xs font-bold text-[#0f172a]">
-                      Presentaciones al cliente<InfoTip label="Presentación al cliente">Cada vez que le mostramos al cliente un avance para que lo revise y apruebe: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip>:{' '}
+                      Aprobaciones del cliente<InfoTip label="Aprobación del cliente">Cada vez que el cliente revisa un avance y lo aprueba: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip>:{' '}
                       {nonBillable ? 'ninguna (proyecto interno)' : `${suggested?.presentations ?? 0}`}
                     </p>
                     {!nonBillable && (

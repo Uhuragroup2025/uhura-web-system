@@ -11,7 +11,7 @@ import { ProjectOverviewTab } from './projects/ProjectOverviewTab';
 import { ProjectTeamTab } from './projects/ProjectTeamTab';
 import { ProjectTasksTab } from './projects/ProjectTasksTab';
 import { initialUsers, initialAbsenceEvents } from './mockData';
-import { computeScheduleBaseline, planProjectSchedule, buildExistingLoad, businessDaysInRange, DEFAULT_DAILY_CAPACITY, type CapacityContext } from './schedule/scheduleEngine';
+import { computeScheduleBaseline, planProjectSchedule, buildExistingLoad, businessDaysInRange, DEFAULT_DAILY_CAPACITY, PLANNING_RATIO, type CapacityContext } from './schedule/scheduleEngine';
 import { matchesQuotedRole, isEligibleTeamMember, resolveServiceArea, hasAffineRole } from './newbusiness/teamCandidates';
 import { CATALOG_2026 } from './templates/catalog2026';
 import { ClientKickoffView, defaultClientAgreements, type ClientKickoffViewProps } from './projects/ClientKickoffView';
@@ -87,6 +87,7 @@ import {
   Bell,
   Flag
 } from 'lucide-react';
+import { userRoleLabel } from './userRoleLabel';
 
 interface ProjectsViewProps {
   tasks: TaskItem[];
@@ -333,8 +334,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       const activeCycleKey = cycles.find((c) => c.status === 'active')?.monthKey || prj.currentMonthCycle || cycles[cycles.length - 1]?.monthKey || null;
       // Antes de «Iniciar proyecto» las tareas convertidas aún no tienen mes: se muestran todas (#18).
       const feeKickedOff = Boolean(prj.contractStartDate) && prj.isKickedOff !== false;
-      const viewCycleKey = isFeePrj && feeKickedOff && cycles.length > 0 && prj.id === selectedProjectId
-        ? (selectedCycleKey === 'all' ? null : (selectedCycleKey || activeCycleKey))
+      // La tarjeta de un fee muestra el mes en curso contra la bolsa del mes (27 Nov 2026). Antes sumaba las
+      // horas de todo el contrato contra la bolsa de un solo mes (98 h / 42 h, en rojo).
+      const viewCycleKey = isFeePrj && feeKickedOff && cycles.length > 0
+        ? (prj.id === selectedProjectId ? (selectedCycleKey === 'all' ? null : (selectedCycleKey || activeCycleKey)) : activeCycleKey)
         : null;
       const viewCycle = cycles.find((c) => c.monthKey === viewCycleKey) || null;
       const projectTasks = viewCycleKey ? allProjectTasks.filter((t) => taskCycleKey(t, prj.contractStartDate) === viewCycleKey) : allProjectTasks;
@@ -913,7 +916,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         .filter((u) => u.name !== c.person && role && (sameRole ? matchesQuotedRole(u, role) : !matchesQuotedRole(u, role) && hasAffineRole(u, role)))
         .map((u) => {
           const perDay = baseLoad.get(u.name) || new Map<string, number>();
-          const free = days.reduce((acc, d) => acc + Math.max(0, DEFAULT_DAILY_CAPACITY - (perDay.get(d) || 0)), 0);
+          const free = days.reduce((acc, d) => acc + Math.max(0, DEFAULT_DAILY_CAPACITY * PLANNING_RATIO - (perDay.get(d) || 0)), 0);
           return { user: u, free: Number(free.toFixed(1)) };
         })
         .filter((x) => x.free >= c.hours)
@@ -1413,7 +1416,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     onChange={(e) => {
                       const u = (users || []).find((x) => x.name === e.target.value);
                       const person = u
-                        ? { name: u.name, initials: u.initials, avatarBg: u.avatarBg, role: u.jobTitle || String(u.role) }
+                        ? { name: u.name, initials: u.initials, avatarBg: u.avatarBg, role: userRoleLabel(u) }
                         : { name: currentProject.leadName, initials: currentProject.leadName.split(' ').map((w) => w[0]).slice(0, 2).join(''), avatarBg: currentProject.leadAvatarBg, role: currentProject.leadRole };
                       onChangeProjectReviewer(currentProject.name, person);
                     }}
@@ -1855,7 +1858,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     : 'bg-[#f1f5f9] text-[#64748b] border-[#e2e8f0]'
                 }`}
               >
-                {phasesBreakdown.length} fases
+                {phasesBreakdown.length} entregables
               </span>
             </button>
           )}
@@ -2002,7 +2005,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             onPauseResumeTimer={onPauseResumeTimer}
             onStopTimer={onStopTimer}
             onOpenTaskDetail={onOpenTaskDetail}
-            onUpdateTasks={(newTasks) => {
+            allTasks={tasks}
+            onUpdateTasks={(incomingTasks, projectPatch) => {
+              // Fee mensual (28 Nov 2026): una tarea nueva queda en el mes que se está viendo. Antes tomaba el
+              // mes de su fecha de inicio y, si ese mes no estaba en el contrato, no se veía en ningún lado.
+              const cycleForNew = (currentProject as any).viewCycleKey || (currentProject as any).activeCycleKey || null;
+              const knownIds = new Set(tasks.map((t) => t.id));
+              const newTasks = isCurrentProjectFee && cycleForNew
+                ? incomingTasks.map((t) => (!knownIds.has(t.id) && !t.cycleKey ? { ...t, cycleKey: cycleForNew } : t))
+                : incomingTasks;
               // Fuente única: la lista global de tareas. Se reemplazan las tareas visibles del proyecto
               // (pueden estar filtradas por ciclo) sin tocar las demás.
               if (onUpdateAllTasks) {
@@ -2014,6 +2025,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 const completedCount = newTasks.filter((t) => t.status === "Done" || t.completed || t.status === "completed").length;
                 onUpdateProject({
                   ...currentProject,
+                  ...(projectPatch || {}),
                   tasks: newTasks,
                   consumedHours: totalConsumed,
                   completedTasksCount: completedCount,
@@ -2034,7 +2046,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal className="w-4 h-4 text-[#501f92]" />
-                    <h3 className="font-extrabold text-sm text-[#0f172a]">Gestión de Backlog & Fases</h3>
+                    <h3 className="font-extrabold text-sm text-[#0f172a]">Gestión de Backlog & Entregables</h3>
                   </div>
                   <p className="text-xs text-[#64748b] mt-0.5">
                     Planifica el cronograma, asigna roles cotizados, controla el avance por hitos y preserva la línea base (Baseline).
@@ -2055,7 +2067,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
                   >
                     <Settings2 className="w-3.5 h-3.5" />
-                    <span>Configurar fases</span>
+                    <span>Configurar entregables</span>
                   </button>
                 </div>
               </div>
@@ -2086,7 +2098,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             ? 'bg-[#501f92] text-white'
                             : 'bg-[#e2e8f0] text-[#64748b]'
                         }`}>
-                          Fase {idx + 1}
+                          Entregable {idx + 1}
                         </span>
                         <span className="text-[10px] text-[#64748b] font-mono font-bold">
                           {phase.tasks.length} {phase.tasks.length === 1 ? 'tarea' : 'tareas'}
@@ -2140,7 +2152,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setSelectedPhaseFilter(e.target.value)}
                   className="px-3 py-1.5 text-xs bg-[#f8fafc] border border-[#e2e8f0] rounded-xl focus:outline-none focus:border-[#501f92] font-semibold text-[#0f172a]"
                 >
-                  <option value="all">Todas las fases ({phasesBreakdown.length})</option>
+                  <option value="all">Todos los entregables ({phasesBreakdown.length})</option>
                   {phasesBreakdown.map((p) => (
                     <option key={p.id || p.name} value={p.name}>
                       {p.name} ({p.tasks.length})
@@ -2176,6 +2188,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 )}
               </div>
 
+              {(!currentUser || can(currentUser, 'create', 'tareas')) && (
               <button
                 onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0"
@@ -2183,6 +2196,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <Plus className="w-3.5 h-3.5" />
                 <span>{isQuickAddOpen ? 'Cerrar formulario' : 'Nueva tarea'}</span>
               </button>
+              )}
             </div>
 
             {/* Inline Quick Task Creator Form */}
@@ -2195,7 +2209,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   <span className="text-xs font-extrabold text-[#501f92] flex items-center gap-1.5">
                     <Plus className="w-3.5 h-3.5" /> Agregar Tarea al Backlog
                   </span>
-                  <span className="text-[11px] text-[#64748b]">Presiona Guardar para insertar en la fase</span>
+                  <span className="text-[11px] text-[#64748b]">Presiona Guardar para insertar en el entregable</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -2212,7 +2226,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-extrabold text-[#1e293b] block mb-1">Fase</label>
+                    <label className="text-[11px] font-extrabold text-[#1e293b] block mb-1">Entregable</label>
                     <select
                       value={quickFase}
                       onChange={(e) => setQuickFase(e.target.value)}
@@ -2842,31 +2856,31 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   const addRow = () => {
                     const target = Math.max(0, steps.map((st) => isClientReviewedPhase(st.name)).lastIndexOf(true));
                     setSteps(steps.map((st, j) => (j === target
-                      ? appendRound(st, { label: 'Nueva presentación', kind: 'approval', reviewDays: 3, adjustDays: 2 })
+                      ? appendRound(st, { label: 'Nueva aprobación', kind: 'approval', reviewDays: 3, adjustDays: 2 })
                       : st)));
                   };
                   return (
                     <div className="space-y-2">
-                      <span className="font-bold text-[#334155] block">Presentaciones al cliente<InfoTip label="Presentación al cliente">Cada vez que le mostramos al cliente un avance para que lo revise y apruebe: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip></span>
+                      <span className="font-bold text-[#334155] block">Aprobaciones del cliente<InfoTip label="Aprobación del cliente">Cada vez que el cliente revisa un avance y lo aprueba: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip></span>
                       <div className="overflow-x-auto rounded-xl border border-[#e2e8f0]">
                         <table className="w-full text-xs">
                           <thead className="bg-[#f8fafc] text-[#64748b] text-left">
                             <tr>
-                              <th className="px-2 py-1.5 font-semibold whitespace-nowrap">Presentación<InfoTip label="Presentación al cliente">Cada vez que le mostramos al cliente un avance para que lo revise y apruebe: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip></th>
-                              <th className="px-2 py-1.5 font-semibold">Fase</th>
+                              <th className="px-2 py-1.5 font-semibold whitespace-nowrap">Aprobación<InfoTip label="Aprobación del cliente">Cada vez que el cliente revisa un avance y lo aprueba: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip></th>
+                              <th className="px-2 py-1.5 font-semibold">Entregable</th>
                               <th className="px-2 py-1.5 font-semibold whitespace-nowrap">Tipo<InfoTip label="Tipo"><b>Avance:</b> el cliente ve cómo va y valida el rumbo, sin aprobación formal. <b>Aprobación:</b> el cliente aprueba formalmente y se pasa a lo siguiente.</InfoTip></th>
-                              <th className="px-2 py-1.5 font-semibold text-center text-[#92400e]">Revisión del cliente<InfoTip label="Revisión del cliente">Días hábiles que tiene el cliente para revisar la presentación y mandar todos sus comentarios en un solo envío. <b>Suman días a la entrega.</b> Si responde tarde, la entrega se corre.</InfoTip></th>
+                              <th className="px-2 py-1.5 font-semibold text-center text-[#92400e]">Revisión del cliente<InfoTip label="Revisión del cliente">Días hábiles que tiene el cliente para revisar el avance y mandar todos sus comentarios en un solo envío. <b>Suman días a la entrega.</b> Si responde tarde, la entrega se corre.</InfoTip></th>
                               <th className="px-2 py-1.5 font-semibold text-center">Nuestros ajustes<InfoTip label="Nuestros ajustes">Días hábiles que tiene el equipo para aplicar los comentarios del cliente, después de su revisión. Son tareas dentro de la producción: <b>no suman días a la entrega.</b> Incluye una ronda; una segunda se cotiza o mueve la entrega.</InfoTip></th>
                               <th className="px-1 py-1.5" />
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#f1f5f9]">
-                            {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-2 text-[#94a3b8]">Sin presentaciones: el cliente solo recibe la entrega final.</td></tr>}
+                            {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-2 text-[#94a3b8]">Sin aprobaciones: el cliente solo recibe la entrega final.</td></tr>}
                             {rows.map(({ st, i, r, k }) => (
                               <tr key={`${st.id}-${k}`}>
-                                <td className="px-2 py-1"><input value={r.label || st.name} onChange={(e) => patchRound(i, k, { label: e.target.value })} className="w-full min-w-[110px] h-8 px-2 rounded-lg border border-[#e2e8f0] font-semibold" aria-label="Nombre de la presentación" /></td>
+                                <td className="px-2 py-1"><input value={r.label || st.name} onChange={(e) => patchRound(i, k, { label: e.target.value })} className="w-full min-w-[110px] h-8 px-2 rounded-lg border border-[#e2e8f0] font-semibold" aria-label="Nombre de la aprobación" /></td>
                                 <td className="px-2 py-1">
-                                  <select value={i} onChange={(e) => moveToPhase(i, k, Number(e.target.value))} className="h-8 px-1 rounded-lg border border-[#e2e8f0] bg-white max-w-[130px]" aria-label="Fase de la presentación">
+                                  <select value={i} onChange={(e) => moveToPhase(i, k, Number(e.target.value))} className="h-8 px-1 rounded-lg border border-[#e2e8f0] bg-white max-w-[130px]" aria-label="Entregable de la aprobación">
                                     {steps.map((x, j) => <option key={x.id} value={j}>{x.name}</option>)}
                                   </select>
                                 </td>
@@ -2878,16 +2892,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 </td>
                                 <td className="px-2 py-1 text-center bg-[#fffbeb]/60"><span className="inline-flex items-center gap-1"><input type="number" min="1" max="20" value={r.reviewDays} onChange={(e) => patchRound(i, k, { reviewDays: Math.max(1, parseInt(e.target.value, 10) || 1) })} className="w-11 h-8 px-1 rounded-lg border border-[#cbd5e1] font-bold text-xs bg-white text-center" aria-label="Días de revisión del cliente" /><span className="text-[11px] text-[#64748b]">{r.reviewDays === 1 ? 'día' : 'días'}</span></span></td>
                                 <td className="px-2 py-1 text-center"><span className="inline-flex items-center gap-1"><input type="number" min="0" max="20" value={r.adjustDays} onChange={(e) => patchRound(i, k, { adjustDays: Math.max(0, parseInt(e.target.value, 10) || 0) })} className="w-11 h-8 px-1 rounded-lg border border-[#cbd5e1] font-bold text-xs bg-white text-center" aria-label="Días de nuestros ajustes" /><span className="text-[11px] text-[#64748b]">{r.adjustDays === 1 ? 'día' : 'días'}</span></span></td>
-                                <td className="px-1 py-1"><button type="button" onClick={() => setSteps(steps.map((x, j) => (j === i ? removeRound(x, k) : x)))} className="p-1 rounded-md text-[#94a3b8] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer" aria-label="Quitar presentación"><Trash2 className="w-3.5 h-3.5" /></button></td>
+                                <td className="px-1 py-1"><button type="button" onClick={() => setSteps(steps.map((x, j) => (j === i ? removeRound(x, k) : x)))} className="p-1 rounded-md text-[#94a3b8] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer" aria-label="Quitar aprobación"><Trash2 className="w-3.5 h-3.5" /></button></td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       </div>
                       <button type="button" onClick={addRow} className="w-full inline-flex items-center justify-center gap-1 h-8 rounded-xl border border-dashed border-[#c4b5fd] text-[#501f92] font-semibold hover:bg-[#faf5ff] cursor-pointer">
-                        <Plus className="w-3.5 h-3.5" /> Añadir presentación
+                        <Plus className="w-3.5 h-3.5" /> Añadir aprobación
                       </button>
-                      <p className="text-[11px] text-[#64748b]">Días hábiles (sin fines de semana ni festivos). Cada presentación incluye una ronda: el cliente revisa y nosotros ajustamos. Solo la revisión del cliente suma días; el QA interno y nuestros ajustes ya están dentro de la producción. Una segunda ronda de comentarios, o una respuesta tarde del cliente, mueve la entrega o se cotiza.</p>
+                      <p className="text-[11px] text-[#64748b]">Días hábiles (sin fines de semana ni festivos). Cada aprobación incluye una ronda: el cliente revisa y nosotros ajustamos. Solo la revisión del cliente suma días; el QA interno y nuestros ajustes ya están dentro de la producción. Una segunda ronda de comentarios, o una respuesta tarde del cliente, mueve la entrega o se cotiza.</p>
                     </div>
                   );
                 })()}
@@ -2901,7 +2915,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         <span className="relative group inline-flex">
                           <Info className="w-3.5 h-3.5 text-[#94a3b8] hover:text-[#501f92] cursor-help" aria-label="Cómo funcionan los insumos" />
                           <span className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-30 w-80 p-2.5 bg-[#0f172a] text-white text-[11px] font-normal rounded-xl shadow-xl leading-relaxed pointer-events-none">
-                            Cada insumo se pide en el kickoff y se necesita para una fase: debe estar antes de que esa fase empiece. No suma días al cronograma; mientras tanto se gestiona con anticipación. Quedan en Dependencias con esa fecha. Si la fase llega sin el insumo y «Bloquea», la fase se detiene y el desvío es del cliente.
+                            Cada insumo se pide en el kickoff y se necesita para un entregable: debe estar antes de que ese entregable empiece. No suma días al cronograma; mientras tanto se gestiona con anticipación. Quedan en Dependencias con esa fecha. Si la fase llega sin el insumo y «Bloquea», la fase se detiene y el desvío es del cliente.
                           </span>
                         </span>
                       </span>
@@ -2943,8 +2957,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 setScheduleInputs((prev) => prev.map((x, i) => (i === idx ? { ...x, deliverableId: e.target.value || undefined } : x)))
                               }
                               className="shrink-0 w-32 p-1 rounded-lg border border-[#e2e8f0] text-[10px] bg-white disabled:opacity-40"
-                              title={`Se necesita para esta fase: debe estar antes del ${formatDate(inputExpectedDate(inp.deliverableId))}`}
-                              aria-label={`Fase para la que se necesita ${inp.title}`}
+                              title={`Se necesita para este entregable: debe estar antes del ${formatDate(inputExpectedDate(inp.deliverableId))}`}
+                              aria-label={`Entregable para el que se necesita ${inp.title}`}
                             >
                               {(currentProject.deliverables || []).map((d) => (
                                 <option key={d.id} value={d.id}>{d.name}</option>
@@ -2962,7 +2976,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             className={`shrink-0 w-[118px] p-1 rounded-lg border text-[10px] bg-white disabled:opacity-40 ${
                               inp.committedDate && inp.committedDate > (inputExpectedDate(inp.deliverableId) || '') ? 'border-[#f59e0b] text-[#b45309] font-bold' : 'border-[#e2e8f0]'
                             }`}
-                            title={`Fecha en que el cliente lo entrega. Debe estar antes del ${formatDate(inputExpectedDate(inp.deliverableId))}; si es «Bloquea» y llega después, la fase se corre.`}
+                            title={`Fecha en que el cliente lo entrega. Debe estar antes del ${formatDate(inputExpectedDate(inp.deliverableId))}; si es «Bloquea» y llega después, el entregable se corre.`}
                             aria-label={`Fecha comprometida por el cliente para ${inp.title}`}
                           />
                           <button
@@ -3035,7 +3049,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           </p>
                           {prod > target && (
                             <p className="text-xs font-semibold text-[#b45309] bg-[#fffbeb] border border-[#fde68a] rounded-lg px-2.5 py-1.5">
-                              No cabe en {scheduleDurationWeeks} semana{scheduleDurationWeeks === 1 ? '' : 's'}: {steps.length} fases (mínimo 1 día cada una) y sus ajustes necesitan al menos {min} días. Sube las semanas o quita presentaciones.
+                              No cabe en {scheduleDurationWeeks} semana{scheduleDurationWeeks === 1 ? '' : 's'}: {steps.length} entregables (mínimo 1 día cada uno) y sus ajustes necesitan al menos {min} días. Sube las semanas o quita presentaciones.
                             </p>
                           )}
                         </div>

@@ -24,6 +24,7 @@ import {
   Plug
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
+import { userRoleLabel } from './userRoleLabel';
 
 interface UsersViewProps {
   users: UserItem[];
@@ -341,8 +342,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
                               <p className="text-xs text-[#6b7280]">
                                 {user.email || <span className="italic text-[#94a3b8]">Sin correo</span>}
                               </p>
-                              {user.jobTitle && (
-                                <p className="text-[11px] font-medium text-[#501f92] mt-0.5">{user.jobTitle}</p>
+                              {userRoleLabel(user) && (
+                                <p className="text-[11px] font-medium text-[#501f92] mt-0.5">{userRoleLabel(user)}</p>
                               )}
                             </div>
                           </div>
@@ -391,7 +392,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                                   </div>
                                   <div className="min-w-0">
                                     <p className="font-semibold text-xs text-[#111827] truncate">{leaderObj.name}</p>
-                                    <p className="text-[10px] text-[#6b7280] truncate">{leaderObj.jobTitle || leaderObj.role}</p>
+                                    <p className="text-[10px] text-[#6b7280] truncate">{userRoleLabel(leaderObj)}</p>
                                   </div>
                                 </div>
                               );

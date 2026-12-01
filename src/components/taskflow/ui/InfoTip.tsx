@@ -11,9 +11,11 @@ interface InfoTipProps {
   /** Nombre corto de lo que explica, para lectores de pantalla («Revisión del cliente»). */
   label: string;
   children: React.ReactNode;
+  /** También se abre al pasar el mouse (y se cierra al salir). */
+  hover?: boolean;
 }
 
-export const InfoTip: React.FC<InfoTipProps> = ({ label, children }) => {
+export const InfoTip: React.FC<InfoTipProps> = ({ label, children, hover = false }) => {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -51,7 +53,11 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children }) => {
       <button
         ref={btnRef}
         type="button"
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen((v) => !v); }}
+        onMouseEnter={hover ? () => setOpen(true) : undefined}
+        onMouseLeave={hover ? () => setOpen(false) : undefined}
+        onFocus={hover ? () => setOpen(true) : undefined}
+        onBlur={hover ? () => setOpen(false) : undefined}
         className="inline-flex align-middle ml-1 p-0.5 rounded-full text-[#94a3b8] hover:text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer"
         aria-label={`¿Qué es «${label}»?`}
         aria-expanded={open}

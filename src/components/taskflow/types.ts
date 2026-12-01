@@ -761,6 +761,7 @@ export type StandardUhuraRole = typeof STANDARD_UHURA_ROLES[number];
  */
 export const INTERNAL_SYSTEM_ROLES = [
   'CEO',
+  'Representante Legal',
   'Administrativa',
   'Admin de Sistema'
 ] as const;
@@ -993,6 +994,8 @@ export interface TaskItem {
   baselineDueDate?: string;
   dependencyTaskId?: string;
   dependencyTaskTitle?: string;
+  /** «Se habilita cuando termine…» (27 Nov 2026): tareas del mismo proyecto que deben quedar terminadas antes. */
+  dependsOnTaskIds?: string[];
   // Historial de auditoría y eventos de actividad
   activityLog?: TaskActivityLogEntry[];
 }
@@ -1206,6 +1209,10 @@ export interface OperationalAlert {
   read?: boolean;
   timeAgo?: string;
   date: string;
+  /** A quién le llega. Vacío = a todos (avisos generales). Asignación de tareas: solo a la persona asignada. */
+  recipientUserIds?: string[];
+  /** Al hacer clic se abre esta tarea. */
+  taskId?: string;
 }
 
 export interface TopClient {

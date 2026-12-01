@@ -6,6 +6,7 @@ import {
   DeliverableRoleBudget,
   TaskAssigneeAllocation
 } from '../types';
+import { todayLocalIso } from '../schedule/scheduleEngine';
 
 /**
  * Normaliza cualquier estado de tarea al estándar canónico:
@@ -190,7 +191,7 @@ export function getTaskRiskAnalysis(task: TaskItem, referenceDate?: string): Tas
   const canonicalStatus = normalizeTaskStatus(task.status);
   const isCompleted = canonicalStatus === 'completed';
 
-  const today = referenceDate || new Date().toISOString().split('T')[0];
+  const today = referenceDate || todayLocalIso();
   const targetDate = task.targetDate || task.dueDate;
   const isOverdue = !isCompleted && !!targetDate && targetDate < today;
 

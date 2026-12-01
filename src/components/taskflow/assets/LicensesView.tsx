@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, KeyRound } from 'lucide-react';
 import type { ProjectSummaryItem, SoftwareLicense, UserItem } from '../types';
 import { ChipMultiSelect } from './ChipMultiSelect';
+import { userRoleLabel } from '../userRoleLabel';
 
 const FREQ_LABEL: Record<SoftwareLicense['frequency'], string> = { monthly: 'Mensual', quarterly: 'Trimestral', annual: 'Anual' };
 const FREQ_MONTHS: Record<SoftwareLicense['frequency'], number> = { monthly: 1, quarterly: 3, annual: 12 };
@@ -115,7 +116,7 @@ export const LicensesView: React.FC<LicensesViewProps> = ({ licenses, users, pro
         <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#f1f5f9]">
           <div><span className={label}>Personas con cupo ({editing.assignedUserIds.length} de {editing.quantity})</span>
             <ChipMultiSelect
-              options={activeUsers.map((u) => ({ id: u.id, label: u.name, hint: u.officialRole || u.jobTitle }))}
+              options={activeUsers.map((u) => ({ id: u.id, label: u.name, hint: userRoleLabel(u) }))}
               selected={editing.assignedUserIds}
               onChange={(ids) => set('assignedUserIds', ids)}
               max={editing.quantity}

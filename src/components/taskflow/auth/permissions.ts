@@ -99,7 +99,8 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   executive: {
     'mi-dia': { allowedActions: ['view'], scope: 'all' },
     'proyectos': { allowedActions: ['view'], scope: 'all' },
-    'tareas': { allowedActions: ['view'], scope: 'all' },
+    // Dirección también crea tareas (decisión de Uhura, 28 Nov 2026)
+    'tareas': { allowedActions: ['view', 'create'], scope: 'all' },
     'timesheets': { allowedActions: ['view'], scope: 'all' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
     'clientes': { allowedActions: ['view'], scope: 'all' },

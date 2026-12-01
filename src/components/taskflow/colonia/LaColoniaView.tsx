@@ -62,6 +62,7 @@ import {
   ArrowRight,
   Filter
 } from 'lucide-react';
+import { userRoleLabel } from '../userRoleLabel';
 
 interface LaColoniaViewProps {
   tasks?: TaskItem[];
@@ -138,7 +139,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
         .map((u) => ({
           id: u.id,
           name: u.name,
-          role: u.jobTitle || u.officialRole || u.role || '',
+          role: userRoleLabel(u),
           initials: u.initials || u.name.split(' ').map((n) => n[0]).join('').slice(0, 2),
           avatarBg: u.avatarBg || 'bg-[#501f92]',
           avatarUrl: u.avatarUrl
@@ -360,7 +361,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-[#64748b] truncate mt-0.5">
-                          {user.jobTitle || user.officialRole || 'Equipo Uhura'}
+                          {userRoleLabel(user, 'Equipo Uhura')}
                           {user.city ? ` · ${user.city}` : ''}
                         </p>
                       </div>

@@ -162,7 +162,7 @@ export const ImportBacklogModal: React.FC<ImportBacklogModalProps> = ({
                 Importar Backlog al Proyecto
               </h2>
               <p className="text-xs text-[#64748b]">
-                {projectName} · Mapeo: Fase → Frente → Tarea → Rol → Responsable → Horas → Fechas → Dependencias
+                {projectName} · Mapeo: Etapa → Entregable → Tarea → Rol → Responsable → Horas → Fechas → Dependencias
               </p>
             </div>
           </div>

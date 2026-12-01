@@ -1409,8 +1409,8 @@ Verificado en el prototipo:
 ### 33.1 Un solo botón según el momento
 | Estado | Quien hace la tarea | Quien revisa | Los demás |
 |---|---|---|---|
-| Por hacer | «Iniciar tarea» (también se inicia sola al arrancar el cronómetro o comentar) | «Aprobar» (sin esperar entrega) | — |
-| En proceso | «Entregar →» (con revisión) o «Terminar» (sin revisión) | «Aprobar»; si ya pidió ajustes: «Esperando ajustes de {Nombre}» | — |
+| Por hacer | «Iniciar tarea» (también se inicia sola al arrancar el cronómetro o comentar) | — (sin botón ni texto; cambio del 27 Nov 2026, ver §34.19 punto 6) | — |
+| En proceso | «Entregar →» (con revisión) o «Terminar» (sin revisión) | — ; si ya pidió ajustes: «Esperando ajustes de {Nombre}» | — |
 | En revisión | — | «Pedir ajustes» y «Aprobar» | «Esperando a {revisores}» |
 | Terminada | «Reabrir» | «Reabrir» | — |
 
@@ -1650,3 +1650,259 @@ Resumen de Indunova: tickets, flujo New Business → proyecto, permisos y fechas
 * El **80 %** (mínimo de horas cargadas) y el **85 %** (lo que se planea en tareas) son **una sola configuración de la organización cada uno**, no números repetidos en el código.
 * **En el prototipo todavía no es así:** la vista de Capacidad usa el perfil, pero el motor de fechas usa 8,4 h fijas (`scheduleEngine.ts`, `teamLoadAdvisor.ts`). Pedimos que producción lo haga bien desde el inicio y que confirme cómo está hoy.
 * **Aceptación:** una persona con 21 h semanales recibe la mitad de horas por día al iniciar un proyecto, su meta diaria es 3,4 h y su capacidad muestra 21 h.
+
+
+### 34.19 Capacidad de semanas futuras y aviso de asignación (27 Nov 2026)
+En Capacidad no hay forma de ver las semanas siguientes, y a la persona asignada no le llega ninguna notificación. **En producción tampoco aparece: hay que construirlo.**
+
+**1. Capacidad: ver semanas futuras (mejora)**
+* En la vista Semana, «Mi Capacidad» y «Organización» tienen **‹ Esta semana ›**: se avanza a «Próxima semana», «En 2 semanas»… y al tocar el texto se vuelve a la semana actual. No se navega hacia atrás (lo pasado está en los tiempos registrados).
+* En la semana elegida, la carga de cada persona es **solo lo que el cronograma pone en esa semana** (mismo reparto que el motor de fechas: desde el inicio de la tarea, llenando la jornada, sin pasar de la fecha límite). Lo ejecutado de una semana futura es 0.
+* «Avance» en una semana futura dice «Semana futura · Planeado para esa semana: N h. El avance se mide cuando empiece.»
+* **Para qué:** quien asigna trabajo para la semana siguiente ve si a esa persona le cabe antes de asignarlo, no cuando ya empezó la semana.
+* **Aceptación:** crear una tarea con inicio y entrega en la semana siguiente → en Capacidad › Organización › Próxima semana las horas disponibles de esa persona bajan en las horas de la tarea, y su «Mi Capacidad» de esa semana las muestra en esos días. La semana actual no cambia.
+* Prototipo: `CapacityView.tsx` (`weekOffset`).
+
+**2. «Nueva tarea»: fecha de inicio y fechas como fecha (mejora + error del prototipo)**
+* El formulario pide **Inicio** (por defecto, hoy) y **Fecha límite**; la fecha límite no puede ser antes del inicio. Sin inicio, ECO asume que la tarea arranca hoy y la carga cae en la semana actual aunque la entrega sea la semana siguiente.
+* Las fechas se guardan como fecha (`AAAA-MM-DD`), no como texto. En el prototipo la entrega se guardaba como texto y Capacidad no podía ubicar la tarea en ninguna semana; además la contaba como «Horas sin asignar». Revisar que producción no tenga el mismo problema.
+* Prototipo: `NewTaskModal.tsx`.
+
+**3. Aviso de asignación a la persona asignada (error: ya pedido en §15.2 punto 2)**
+* **Hoy en producción:** al asignar una tarea, a la persona no le llega la notificación.
+* **Debe ser:** al crear una tarea con responsable, o al cambiar de responsable, le llega a esa persona (y solo a ella) el aviso: «{Quién} te asignó "{Tarea}" ({Cliente} · {Proyecto}). Prioridad {P}, entrega {fecha}.». Al hacer clic se abre la tarea. No se avisa a quien se asigna a sí mismo ni se repite si se vuelve a guardar la tarea sin cambiar de persona.
+* Cada persona ve en la campana solo sus avisos.
+* **Aceptación:** al crear una tarea para otra persona, la campana de quien la crea no cambia; la persona asignada ve 1 aviso nuevo con el texto de arriba; al hacer clic se abre la tarea.
+* Prototipo: `TaskFlowPrototype.tsx` (`notifyAssignment`) y `TaskflowHeader.tsx` (filtro por destinatario).
+
+**4. Una sola «Nueva tarea» (mejora de consistencia)**
+* La tarea que se crea dentro del proyecto (botón «+ Tarea» de un entregable) usa el mismo modal que «Nueva tarea» de Tareas: encabezado morado, mismo orden y mismos nombres (Cliente y proyecto · Elige el entregable · Título de la tarea · Colaborador (ejecuta) y Rol cotizado · Horas cotizadas · Prioridad · Inicio · Fecha límite). Dentro del proyecto, el cliente y el proyecto ya vienen dados y no se editan.
+* Ya no se ofrece «+ Asignar múltiples personas»: **una tarea, un rol, una persona** (si la hacen dos roles, se separan en dos tareas al cotizar). Las tareas antiguas con varias personas se muestran con el aviso y la opción «Dejar una sola persona».
+* Crear o reasignar una tarea desde el proyecto también envía el aviso de asignación del punto 3.
+
+**5. Equipo y revisión en los dos modales de tarea (27 Nov 2026, pedido de Uhura)**
+Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyecto › «+ Tarea»):
+* **«Colaborador *»** (antes «Colaborador (ejecuta)» / «Colaborador(es) y Estimación») y **«Rol cotizado *»** (antes «Rol Cotizado (Consume Horas)»). La lista de personas muestra **solo el nombre**, sin el rol (el rol se ve en «Rol cotizado»); solo se marca «De vacaciones» si aplica.
+* **Rol → persona:** al elegir el rol, ECO pone a la persona de ese rol con **más horas libres en las fechas de la tarea** (en todos sus proyectos y descontando ausencias). Si nadie tiene el rol, una de rol afín.
+* **Persona → rol:** al elegir la persona, ECO pone su rol (primero uno que tenga horas en el entregable; si no, su rol oficial). Si la persona ya cumple el rol elegido, no se cambia.
+* **No cabe antes de la entrega** (reemplaza al aviso de «día lleno», ver §34.20): con la persona, la prioridad y las fechas puestas, ECO agenda la tarea con todo lo que la persona ya tiene. Si no le cabe antes de la entrega: «{Nombre} no tiene espacio antes del {fecha}»; si cabe pero, por ser más prioritaria, deja otra tarea suya sin alcanzar su entrega: «Cabe, pero se corre otra tarea de {Nombre}». Detalle al pasar el mouse y **«Sugerencia:»** hasta 3 personas del rol con espacio (un clic la asigna). Si nadie del rol tiene espacio: «mueve la fecha o habla con el líder». No bloquea.
+* **«Requiere validación»** con su casilla (marcada por defecto) y un ícono «i» que al pasar el mouse explica: marcada, se entrega con «Entregar» y el líder aprueba o pide ajustes; sin marcar, quien la hace la cierra con «Terminar». Solo el líder decide qué tareas van sin revisión.
+* Prototipo: `NewTaskModal.tsx`, `projects/ProjectTasksTab.tsx`, `CapacityAssignWarning.tsx`, `schedule/teamLoadAdvisor.ts` (`bestPersonForRole`), `ui/InfoTip.tsx` (`hover`).
+* Prototipo: `projects/ProjectTasksTab.tsx`.
+
+**6. «Aprobar» solo después de la entrega (error del prototipo, 27 Nov 2026)**
+* **Antes:** quien revisa veía «Aprobar» desde «Por hacer» y «En proceso», y podía aprobar una tarea que nadie había empezado ni entregado.
+* **Debe ser:** «Aprobar» y «Pedir ajustes» aparecen **solo cuando la tarea está «En revisión»**, es decir, cuando quien la hace pulsó «Entregar». Antes de eso, quien revisa no ve ningún botón ni texto extra: el banner ya dice el estado («Por hacer» / «En proceso»). Corrige la tabla de §33.1.
+* Una tarea «sin revisión» la cierra quien la hace con «Terminar»; nadie la aprueba.
+* **Aceptación:** en una tarea «Por hacer» con revisión, quien revisa no ve ningún botón (solo el estado en el banner); cuando quien la hace la inicia y la entrega, quien revisa ve «Pedir ajustes» y «Aprobar».
+* Prototipo: `TaskDetailModal.tsx`. Revisar que producción no tenga el mismo botón temprano.
+
+
+### 34.20 Agenda de cada persona: la entrega es el límite y lo urgente va primero (27 Nov 2026, aprobado por Paola)
+**Por qué:** una fecha de entrega no es el día en que se hace la tarea. Si la persona tiene espacio antes, la tarea se le agenda antes. Y una tarea urgente debe pasar delante de una que tiene más margen. Antes cada tarea llenaba la jornada desde su inicio sin mirar las demás: si un día estaba lleno, igual se apilaba ahí (sobrecarga falsa) y la prioridad no movía nada.
+
+**Reglas (en orden)**
+1. **Orden:** primero lo más prioritario (Urgente → Alta → Media → Baja). A igual prioridad, la que se entrega antes; luego la que empieza antes.
+2. **Primeros días con espacio:** cada tarea ocupa los primeros días con espacio entre su inicio (o hoy, si ya empezó) y su entrega, contando todas las tareas de la persona en todos sus proyectos. Se llena hasta el **85 %** de la jornada (el 15 % es para chats, correos y reuniones). *Actualizado el 28 Nov 2026 (§34.29): ya no se sigue hasta el 100 %; si no cabe al 85 %, es «no cabe».*
+3. **La entrega es el límite:** nunca se agenda después de la entrega. Si no cabe, lo que falta queda en el día de entrega y la tarea se marca «no cabe antes de la entrega».
+4. **Vencidas:** se agendan desde hoy y se marcan.
+5. **Horas que faltan:** se agenda lo que falta (horas de la tarea − horas ya cargadas). Las terminadas quedan donde estaban, como historia.
+6. **Lo urgente corre lo demás, solo:** al entrar una tarea Urgente o Alta, las de menor prioridad con margen se corren a los días siguientes de su ventana. Si alguna ya no alcanza su entrega, aparece en el aviso.
+7. La jornada sale del perfil (capacidad semanal ÷ 5) menos ausencias y festivos (§34.18 punto 2).
+
+**Dónde se ve**
+* **Capacidad:** el «Plan» de cada día y la carga de la semana (Mi Capacidad y Organización) salen de la agenda. «Agendado» lista lo que la agenda pone ese día.
+* **Mi Día:** las tareas van en el orden de la agenda (vencidas, luego prioridad, luego entrega) y cada una dice «Hoy ~N h» (lo que le toca hoy). La carga de hoy es la de la agenda. En «¿Qué requiere mi atención?»: «No te cabe antes del {fecha} · faltan N h» (propias) y, para quien lidera el proyecto, «A {Nombre} no le cabe antes del {fecha}» → «Reasignar o mover».
+* **Al asignar** (los dos modales de tarea y el detalle): aviso «no tiene espacio antes del {fecha}» o «Cabe, pero se corre otra tarea» (§34.19 punto 5). La persona sugerida al elegir el rol es la de más horas libres en esas fechas según la agenda.
+* «Iniciar proyecto» sigue programando las fechas de cada tarea por capacidad (§31); la agenda decide qué día se trabaja cada tarea dentro de su ventana.
+
+**Aceptación**
+* Tareas de igual prioridad que caben antes de su entrega → sin aviso; la que se entrega antes va primero y las demás ocupan los días siguientes con espacio (hasta el 85 % por día).
+* Al crear una tarea Urgente que deja sin espacio a otra de menor prioridad de la misma persona → aviso «Cabe, pero se corre otra tarea de {Nombre}» con «Sugerencia:» de personas del rol con espacio. Al crearla igual: la Urgente va primero; la otra muestra «faltan N h»; en el Mi Día de la persona aparece «No te cabe antes del {fecha} · faltan N h»; el líder del proyecto ve «A {Nombre} no le cabe…».
+* Una tarea con inicio hoy y espacio hoy aparece en Mi Día con «Hoy ~N h» (las horas que la agenda le pone hoy).
+
+**Backend (Indunova):** `GET /api/agenda?userId&from&to` → por día: tareas y horas; y `late[] {taskId, missingHours, due, overdue}`. Se recalcula al crear, mover, reasignar o terminar una tarea, y al cambiar prioridad, horas, fechas, ausencias o la capacidad del perfil. Mismo cálculo en `GET /api/capacity/check` (aviso al asignar) con la prioridad de la tarea nueva.
+* Prototipo: `schedule/personalAgenda.ts` (motor), `schedule/teamLoadAdvisor.ts` (`buildLoadContext`, `checkAssignment`), `CapacityView.tsx`, `MiDiaView.tsx`, `CapacityAssignWarning.tsx`.
+
+
+### 34.21 «Se habilita cuando termine…»: dependencias entre tareas con «go» automático (27 Nov 2026, aprobado por Paola)
+**Por qué:** en los fee mensuales hay cascadas (una tarea se habilita cuando terminan otras) que hoy se coordinan por Google Chat. El «go» se da por chat y nadie lo ve en ECO. Antes el campo «Depende de otra tarea (opcional)» solo mostraba la relación: no avisaba, no esperaba en la agenda y admitía una sola tarea. En proyecto único casi no se usa: la cascada la ordena el cronograma de «Iniciar proyecto».
+
+**Reglas**
+1. **Campo «Se habilita cuando termine…»** (antes «Depende de otra tarea»), en los dos modales de crear tarea y al editar: se eligen **una o varias** tareas abiertas del **mismo proyecto** (`tasks.depends_on_task_ids[]`; `dependency_task_id` queda por compatibilidad). En fee mensual se muestra abierto; en proyecto único, detrás del enlace «+ Se habilita cuando termine otra tarea». Ícono «i» con la explicación.
+2. **Se habilita** cuando **todas** quedan terminadas: aprobadas, o terminadas sin revisión. Entregada a revisión no basta.
+3. **«Go» automático:** en ese momento, a quien hace la tarea le llega «Ya puedes empezar «{Tarea}»» con «Terminó lo que esperaba: {tareas}». Al hacer clic abre la tarea. Reemplaza el mensaje de Google Chat.
+4. **Mientras espera:** en Mi Día va en la sección «En espera · N tareas que se habilitan cuando terminen otras» (con «Espera: {tarea} ({persona})»), no en «¿Qué tengo que hacer hoy?». En el detalle de la tarea: «En espera de: {tareas}. Cuando terminen, te llega «Ya puedes empezar»». Ya habilitada: «Habilitada: terminó {tareas}».
+5. **Agenda (§34.20):** no se agenda antes del día hábil siguiente a la entrega de la última tarea que espera (o de hoy, si esa ya se venció). Si la anterior se corre, esta también; si ya no alcanza su fecha, sale el aviso de siempre.
+6. **No bloquea del todo:** si alguien la inicia antes, ECO avisa «Ojo: todavía espera a {tarea}. Puedes empezar igual.» y deja seguir.
+7. Tres cosas distintas que no se mezclan: **«Se habilita cuando termine…»** (espera a otra tarea del equipo) · **Insumos del cliente** (espera algo del cliente) · **«Marcar bloqueada»** (algo frena la tarea ya, a mano y con motivo).
+
+**Aceptación**
+* Una tarea que se habilita cuando termine otra (de otra persona): en el Mi Día de quien la hace va en «En espera» con «Espera: {tarea} ({persona})», no en lo de hoy. Su agenda no la pone antes del día hábil siguiente a la entrega de la otra. El detalle dice «En espera de: {tarea} ({persona})».
+* Cuando la otra queda terminada → a quien hace la tarea le llega «Ya puedes empezar «{Tarea}»» y la tarea pasa a lo de hoy.
+
+**Aviso de entrega solo a quien revisa (error del prototipo, corregido)**
+* Al entregar a revisión, el aviso «{Nombre} envió un entregable a revisión» le llegaba a **todos**, y también salía al terminar una tarea **sin revisión**. Debe llegar solo a quien revisa, al líder del proyecto y a los mencionados, y solo si la tarea lleva revisión. Revisar que producción lo haga así.
+
+* Prototipo: `tasks/taskDependencies.ts` (reglas), `tasks/DependsOnPicker.tsx` (campo), `NewTaskModal.tsx`, `projects/ProjectTasksTab.tsx`, `TaskDetailModal.tsx`, `MiDiaView.tsx`, `schedule/teamLoadAdvisor.ts` y `CapacityView.tsx` (agenda), `TaskFlowPrototype.tsx` (`notifyUnlocked`, aviso de entrega).
+
+
+### 34.22 Eliminar un entregable: debe desaparecer (error del prototipo, 27 Nov 2026)
+* **Pasaba:** al eliminar un entregable (ícono de basura → «Eliminar entregable»), el entregable no desaparecía. Se guardaba el proyecto sin el entregable y, enseguida, otro guardado (el de las tareas) lo volvía a poner con una copia vieja del proyecto.
+* **Debe ser:** eliminar el entregable y sus tareas es **una sola operación** (`DELETE /api/projects/{id}/deliverables/{del_id}`), que borra el entregable y sus tareas sin horas y, en un proyecto único iniciado, recalcula las fechas de los demás. Lo mismo al eliminar una tarea que obliga a recalcular el cronograma.
+* Reglas que se mantienen: solo el comité operativo puede eliminar entregables; si alguna tarea del entregable tiene horas registradas, no se puede eliminar («se perdería el registro de tiempo»).
+* **Aceptación:** crear un entregable sin tareas, en un fee mensual y en un proyecto único, y eliminarlo → desaparece de la lista y no vuelve al recargar.
+* Prototipo: `projects/ProjectTasksTab.tsx` (`confirmDeleteDeliverable`, `confirmDeleteTask`) y `ProjectsView.tsx` (`onUpdateTasks` con `projectPatch`).
+
+
+### 34.23 Solo quien puede crear tareas ve «Nueva tarea» (27 Nov 2026)
+* **Pasaba (prototipo):** «Nueva tarea» aparecía para todos los perfiles, también para colaboradores y Dirección, aunque la matriz de permisos solo da «crear» en Tareas a `leader`, `client_relationship`, `commercial`, `executive` (Dirección, decisión del 28 Nov 2026) y `system_admin`. Un colaborador podía crear tareas sueltas, sin cotizar y fuera de lo planeado.
+* **Debe ser:** «Nueva tarea» (Tareas y menú móvil), «+ Tarea» y «Nuevo entregable» (Proyecto › Tareas) y «Nueva tarea» rápida (Proyectos) solo se muestran a quien tiene `tareas:create`. El backend rechaza `POST /api/tasks` y `POST /api/projects/{id}/deliverables` de los demás con 403.
+* El colaborador sigue pudiendo ejecutar, entregar, cargar horas, comentar y marcar bloqueos en sus tareas. Si falta una tarea, la pide a su líder.
+* **Dirección crea tareas** (decisión de Uhura, 28 Nov 2026): `executive` pasa a tener `tareas: ['view', 'create']`.
+* **Aceptación:** con el perfil de un colaborador no aparece ningún botón para crear tareas ni entregables; con un líder o con Dirección sí.
+* Prototipo: `TaskFlowPrototype.tsx` (`canCreateTasks`), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx`.
+
+
+### 34.24 Tarea creada desde «Nueva tarea» dentro de su entregable, y consumo del fee por mes (27 Nov 2026)
+**1. La tarea debe quedar en su entregable (error del prototipo)**
+* **Pasaba:** una tarea creada desde Tareas › «Nueva tarea» guardaba solo el nombre del entregable. Existía (le salía a la persona en Mi Día) pero no aparecía dentro del entregable en Proyecto › Tareas.
+* **Debe ser:** la tarea se guarda con `project_id` y `deliverable_id`. Si en el formulario se escribe un entregable nuevo («+ Nuevo entregable…»), se crea en el proyecto. En un fee mensual, la tarea queda en el ciclo (mes) en que empieza (`cycle_key`).
+* **Aceptación:** crear desde Tareas una tarea en un entregable de un fee mensual → el entregable suma esa tarea y la tarea se ve dentro, en Proyecto › Tareas.
+
+**2. Tarjeta de un fee mensual: el mes en curso contra la bolsa del mes (error del prototipo)**
+* **Pasaba:** la tarjeta del fee en la lista de Proyectos sumaba las horas de todo el contrato contra la bolsa de un solo mes y salía en rojo.
+* **Debe ser:** la tarjeta muestra el mes en curso: horas ejecutadas del mes contra la bolsa del mes más lo trasladado. El contrato completo se consulta dentro del proyecto (Ciclo › «Contrato completo»).
+
+* Prototipo: `TaskFlowPrototype.tsx` (`handleAddTask`), `ProjectsView.tsx` (`viewCycleKey`).
+
+
+### 34.25 A quién le llega cada aviso de la agenda y de «Se habilita cuando termine…» (28 Nov 2026, probado en el prototipo)
+Para que no haya diferencias de interpretación, este es el comportamiento exacto que se probó en el prototipo.
+
+**1. «Ya puedes empezar» (§34.21)**
+| Pregunta | Respuesta |
+|---|---|
+| ¿A quién le llega? | A **quien hace la tarea que estaba esperando** (su colaborador). **No** a quien la creó ni a quien marcó «Se habilita cuando termine…» al crearla. |
+| ¿Por dónde? | Campana de notificaciones, con «Ya puedes empezar «{Tarea}»» y «Terminó lo que esperaba: {tareas}». Al hacer clic abre la tarea. |
+| ¿Cuándo? | Cuando **todas** las tareas que espera quedan **terminadas**: aprobadas por quien revisa o, si no llevan revisión, terminadas por quien las hace. **Entregar a revisión no basta.** |
+| ¿Y antes? | La tarea aparece en «En espera» en el Mi Día de esa persona («Espera: {tarea} ({persona})») y no en lo de hoy. |
+
+**2. «No te cabe antes del {fecha}» (§34.20)**
+| Pregunta | Respuesta |
+|---|---|
+| ¿A quién le llega? | A **la persona** a la que no le cabe la tarea («No te cabe antes del {fecha} · faltan N h») y a **quien lidera el proyecto** de esa tarea («A {Nombre} no le cabe antes del {fecha} · faltan N h»). A nadie más. |
+| ¿Por dónde? | En Mi Día, en «¿Qué requiere mi atención?», con «Mover fecha o avisar» (persona) o «Reasignar o mover» (líder), que abren la tarea. **No** va a la campana. |
+| ¿Cuándo? | Apenas la agenda calcula que la tarea ya no alcanza antes de su fecha límite: al crear o mover una tarea más prioritaria o que se entrega antes, al cambiar horas o fechas, por una ausencia, o porque espera a otra tarea que termina después. Desaparece sola cuando vuelve a caber. |
+| ¿Y al crear la tarea? | Quien la crea ve en el formulario «Cabe, pero se corre otra tarea de {Nombre}» o «{Nombre} no tiene espacio antes del {fecha}», con «Sugerencia:» de otras personas del rol (§34.19 punto 5). |
+
+
+### 34.26 La persona que se elige es la que queda, y «libre» en Capacidad = lo que la agenda puede usar (28 Nov 2026)
+Errores encontrados grabando la capacitación, corregidos en el prototipo. Revisar que producción no los tenga.
+
+**1. Colaborador y revisor coherentes al crear una tarea**
+* **Persona por defecto:** al abrir «+ Tarea» en un proyecto, la persona por defecto era siempre la primera de la lista, sin importar el rol. **Debe ser** la persona del rol cotizado con más horas libres en esas fechas (§34.20); si nadie tiene el rol, una de rol afín.
+* ~~**El rol no pisa a la persona elegida**~~ — *reemplazado por §34.30 punto 2 (28 Nov 2026): elegir el rol siempre pone a alguien de ese rol; la persona elegida a mano solo se mantiene si tiene ese rol o uno afín.*
+* **Revisor con nombre real:** la tarea se guarda con el líder del proyecto como persona real, no con el alias del proyecto (nombre con el rol entre paréntesis). En el detalle: «Revisa: {Nombre} · líder del proyecto», con sus iniciales.
+* **Rol por rol oficial:** si la persona tiene rol oficial o profesional del catálogo, solo cuenta ese para saber si «tiene el rol». El cargo informal no cuenta.
+* **Aceptación:** al abrir «+ Tarea» en un entregable, ECO propone a la persona del rol cotizado con más horas libres en esas fechas. Al crear y abrir la tarea, «Colaborador» es la persona elegida y «Revisa» es el líder del proyecto con su nombre real. Lo mismo desde Tareas › «Nueva tarea».
+
+**2. Fee mensual: la tarea nueva queda en un mes visible**
+* Una tarea creada en un fee queda en el mes que se está viendo (o en el mes en curso). Antes tomaba el mes de su fecha de inicio y, si ese mes no estaba en el contrato, no se veía en ningún mes.
+
+**3. «Libre» en Capacidad = lo que todavía se puede planear**
+* La agenda llena cada día hasta el 85 % de la jornada (§34.20). Capacidad mostraba «libre» contra el 100 %: un día ya lleno al 85 % seguía diciendo «+N h libre», pero la agenda ya no ponía nada ahí y la tarea aparecía al día siguiente. **Debe ser:** «+N h libre» hasta el 85 %; al llegar, «Lleno» (ámbar); por encima de la jornada, «+N h de más» (rojo). La regla se explica en el ícono «i» junto al título «Distribución de carga semanal», no en el texto (ver §34.29).
+* **Aceptación:** una tarea con inicio en un día que muestra «+N h libre» se agenda ese día (hasta N h); si el día dice «Lleno», pasa al siguiente día con espacio dentro de su ventana.
+
+* Prototipo: `projects/ProjectTasksTab.tsx`, `NewTaskModal.tsx`, `newbusiness/teamCandidates.ts` (`matchesQuotedRole`), `ProjectsView.tsx`, `TaskFlowPrototype.tsx`, `CapacityView.tsx`.
+
+**4. Capacidad: «ejecutado» del periodo, y los días con lo que se hizo (28 Nov 2026)**
+* **Pasaba (prototipo):** el balance de la semana mostraba horas ejecutadas, pero los cinco días decían «Plan: 0 h · Pendiente». El balance sumaba todo lo que la persona había cargado desde siempre y los días leían otro registro; además, el plan del día solo mostraba tareas abiertas.
+* **Debe ser:**
+  * **Ejecutado = horas registradas en el periodo elegido** (hoy, la semana elegida o el mes en curso), en «Mi Capacidad» y en «Organización». Una sola fuente de registros de tiempo.
+  * **Plan del día:** las tareas abiertas desde hoy según la agenda (§34.20); las **terminadas**, en los días en que se registraron sus horas (con «✓ Terminada» en «Tareas agendadas»); y en días pasados, lo ya trabajado en tareas abiertas. Así un día pasado nunca dice «Hecho: N h» con «Plan: 0 h».
+* **Aceptación:** en una semana con tareas terminadas, el ejecutado del balance es la suma de las horas registradas en esa semana; cada día con horas muestra su plan y lo hecho, con la tarea marcada «✓ Terminada». En Organización, la persona muestra el mismo ejecutado.
+* Prototipo: `CapacityView.tsx` (`allLogs`, `logsOf`, `inPeriod`), `schedule/personalAgenda.ts` (`actualByDay`).
+
+### 34.27 Capacidad: Hoy, Semana y Mes con la misma regla, y calendario del mes (28 Nov 2026, probado en el prototipo)
+Revisión de las tarjetas de «Mi Capacidad» y «Organización» al cambiar entre Hoy, Semana y Mes. Varias medían cosas distintas o no cambiaban con el periodo. Revisar que producción no lo tenga.
+
+**Regla base: el periodo es una lista de días hábiles.** Hoy = hoy (vacío en fin de semana); Semana = lunes a viernes de la semana elegida; Mes = días hábiles del mes en curso. Todo se calcula sobre esos días.
+
+**1. Capacidad del periodo** = días hábiles × jornada (horas semanales del perfil ÷ 5) − ausencias día por día (vacaciones, incapacidades, permisos). Antes el mes era «42 h × 4,2» y Hoy «semanal ÷ 5» aunque fuera sábado; las ausencias usaban una fecha fija.
+
+**2. «Mi balance de horas» / «Capacidad global»**
+* Asignado = horas que la agenda (§34.20) pone en los días del periodo. Antes, en Mes, sumaba todas las tareas de la persona de cualquier fecha.
+* Ejecutado = horas registradas en esos días (§34.26 punto 4). El % al lado es **ejecutado ÷ capacidad**; antes en Organización mostraba el % asignado junto a las horas ejecutadas.
+* Lo que cargó alguien en vacaciones también cuenta como ejecutado (son horas reales). Su asignado sí queda en 0.
+
+**3. «Disponibilidad neta» (personal)** = lo que todavía se puede planear: 85 % de la capacidad neta − asignado (misma regla que la agenda y los días). Al llegar al 85 %: «Lleno» (ámbar). Por encima de la capacidad: «+N h de más» (rojo). En fin de semana con Hoy: «—». Antes se medía contra el 100 % y decía «Carga liviana» aunque la agenda ya no pusiera nada.
+
+**4. «Estado de carga de la organización»** = asignado ÷ capacidad del equipo. Estado por persona con su carga (la mayor entre asignado y ejecutado): menos de 75 % «con disponibilidad»; 75–85 % «En ritmo»; 85–100 % «Al límite»; más de 100 % «Sobrecarga». Cada tarjeta del mapa dice «+N h para planear» (hasta el 85 %), igual que «Libre» en su detalle.
+
+**5. «Tu avance» / «Avance del equipo»: una sola regla**
+* Horas cargadas en los días hábiles **ya cerrados** del periodo vs. la **meta del 80 % de la jornada** (la misma de la racha y de Bucky), descontando ausencias. Hoy no cuenta hasta que termine.
+* ≥ 90 % de la meta: «Vas al día» / «Equipo al día» (verde). Menos: «Tienes horas por cargar» / «Faltan horas por cargar» con las horas que faltan (ámbar). Nada de «Rezagado».
+* Sin días cerrados (lunes en Semana, o Hoy): «Día en curso» con lo cargado hoy. Semana futura: «Semana futura» con lo planeado.
+* Antes: el equipo usaba «día de la semana × 20 %» contra el 85 % de la capacidad y no cambiaba con el periodo; la persona se medía contra un reparto de horas que no era el de su agenda.
+
+**6. Calendario del mes en «Mi Capacidad»**
+* Con **Mes**, «Distribución de carga» pasa de 5 columnas a un calendario: columnas lunes a viernes, una fila por semana, un cuadro pequeño por día hábil del mes.
+* Cada cuadro: número del día, horas del plan, barra y estado. Desde hoy: «N h libre» (verde), «Lleno» (ámbar), «+N h de más» (rojo). Días pasados: barra morada con «Hecho N h» o «Sin registro» (es historia, no semáforo). Ausencia: gris.
+* Al tocar un día se ven abajo «Tareas agendadas» y «Tiempos registrados» de ese día. La selección es por fecha (AAAA-MM-DD), no por nombre de día.
+* Con Hoy y Semana se mantienen las 5 columnas de la semana; con Hoy queda elegido el día de hoy.
+* El encabezado de la página dice el periodo: «Hoy, {día mes}», «Semana {lunes} – {viernes} {año}» o «{Mes} {año}».
+* En celular el calendario mantiene 5 columnas con cuadros compactos (sin texto de estado) y no hay desplazamiento horizontal.
+
+**Aceptación:**
+* Mes: balance, disponibilidad, avance y calendario se calculan sobre los días hábiles del mes en curso; en el calendario, los días pasados muestran «Hecho N h» con lo registrado ese día y los días desde hoy, lo agendado con su estado.
+* Organización, Semana: «Ejecutado» del balance = horas de «Avance del equipo». Hoy en fin de semana: todo en 0 y «Hoy no es día hábil».
+* Prototipo: `CapacityView.tsx` (`periodDays`, `absenceHoursOn`, `myProgress`, `planFree`, `expectedLogged`, `loggedClosed`, `gridDays`, `selectedDayIso`).
+
+### 34.28 Una persona, un rol en todo ECO (28 Nov 2026, probado en el prototipo)
+* **Pasaba:** cada persona tenía tres campos de rol (cargo, rol oficial, rol profesional) que no coincidían, y cada pantalla leía uno distinto: la misma persona salía con un rol en el encabezado y con otro en Capacidad.
+* **Debe ser:** el rol que se muestra es el **rol oficial del catálogo** (el que se cotiza). Si tiene varios, unidos con « / » (Simón: «Trafficker Media / DigiOps Specialist»). Quien no tiene rol cotizable usa su rol interno: CEO (Ana María), Representante Legal (Álvaro), Administrativa (Laura Viviana). El mismo texto en el encabezado, Mi Día, Capacidad, tareas, proyectos, Usuarios, New Business y La Colonia.
+* Al guardar un perfil, cargo = rol oficial = rol profesional (ya lo hacía «Editar perfil»). **Producción:** un solo campo de rol para mostrar, o el mismo cálculo en el backend; revisar los datos de las personas para que coincidan.
+* Consecuencia: las sugerencias de persona por rol usan el rol oficial. Esmeralda es la única Content Creator; Nayeliz (Digital Content Specialist) ya no aparece como «mismo rol» para tareas de Content Creator.
+* Roles por persona: Ana María CEO · Paola Product Lead · Luisa Client Relationship Strategist · Diego Cadavid Creative Strategy Lead · Esmeralda Content Creator · Nayeliz Digital Content Specialist · Laura Isabel Digital Designer · Catalina Directora Comercial · Juan Sebastián Trafficker Media · Oscar Front-End Dev · Sara Rivera Community Manager · Simón Trafficker Media / DigiOps Specialist · Camilo Growth Manager · Juan Camilo Creative Designer · Diego Alejandro Creative Designer · Sara Lagos Creative Designer · Laura Viviana Administrativa · Álvaro Representante Legal.
+* **Aceptación:** para cada persona, el encabezado muestra el mismo rol que Capacidad › Organización y el detalle de sus tareas.
+* Prototipo: `userRoleLabel.ts` (usado en todas las pantallas), `mockData.ts` (usuarios), `types.ts` (`INTERNAL_SYSTEM_ROLES` + «Representante Legal»).
+
+### 34.29 ECO agenda hasta el 85 % de la jornada, en todo (28 Nov 2026, probado en el prototipo)
+Cambia la regla 2 de §34.20. Un solo valor global: `PLANNING_RATIO = 0,85` (8,4 h × 85 % = 7,1 h por día).
+* **Agenda de cada persona:** llena cada día hasta el 85 %. **Ya no usa el 15 % restante** (antes, si no alcanzaba al 85 %, seguía hasta el 100 %). Si no cabe antes de la entrega al 85 %, es «no cabe»: aviso a la persona y a quien lidera (§34.20 regla 3).
+* **Cronograma de «Iniciar proyecto»:** el día de trabajo se elige con 7,1 h por día, no 8,4 h.
+* **Sugerencias de persona** (al crear una tarea y en el proyecto): «N h libres» = 85 % de la jornada − lo agendado.
+* **Mi Día:** «Carga saludable: X h / 7,1 h» (antes «/ 8 h», un valor fijo que además no era la jornada).
+* **Capacidad:** «libre», «Lleno» y «para planear» ya usaban el 85 % (§34.26 y §34.27).
+* No cambia: la meta de registro de tiempo (80 % de la jornada, racha y Bucky) ni la capacidad total del periodo (100 %).
+* **El 85 % no se muestra en la interfaz** (decisión de Uhura, 28 Nov 2026). Las pantallas dicen horas («N h libre», «Lleno», «Puedes planear N h más en este periodo»), nunca el porcentaje ni «el 15 % para chats». La regla solo se explica en el ícono «i» (tooltip): junto al título «Distribución de carga semanal» (o «… · mes») y junto a «Disponibilidad neta». La línea «Jornada de 8,4 h/día…» debajo del título se quitó; la jornada va en el tooltip. Títulos: «Distribución de carga semanal» y, para el día elegido, «Tareas agendadas» (antes «Agendado»).
+* **Aceptación:** si una tarea Urgente llena un día hasta el 85 %, otra tarea de menor prioridad con entrega ese mismo día no recibe más horas ese día y muestra «faltan N h» (no se usa el 15 % restante).
+* Prototipo: `schedule/scheduleEngine.ts` (`PLANNING_RATIO`, `PLANNABLE_DAILY_HOURS`, `placeByCapacity`), `schedule/personalAgenda.ts`, `schedule/teamLoadAdvisor.ts`, `ProjectsView.tsx`, `MiDiaView.tsx`.
+
+### 34.30 Crear tarea: el rol siempre pone a la persona (28 Nov 2026, probado en el prototipo)
+Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas) y a «+ Tarea» (proyecto).
+
+**1. El formulario empieza limpio cada vez que se abre**
+* **Pasaba:** «Nueva tarea» guardaba lo de la tarea anterior (persona, rol, título, fechas) y, sobre todo, la marca «la persona la eligió quien crea la tarea». Al abrirlo otra vez y elegir el rol cotizado, **no se ponía ningún colaborador**.
+* **Debe ser:** al abrir, todo en blanco o en su valor por defecto (horas 4, prioridad Media, inicio hoy, entrega en 5 días, con revisión). El cliente y el proyecto sí se precargan según desde dónde se abre.
+
+**2. Rol y persona siempre coinciden**
+* Elegir el **rol cotizado** pone a la persona de ese rol con más espacio en las fechas de la tarea (§34.20).
+* Si quien crea la tarea ya eligió a una persona a mano, se mantiene **solo si tiene ese rol o un rol afín**. Si no, se cambia por alguien del rol. Antes, una vez elegida la persona, ningún rol la cambiaba: la persona quedaba con un rol que no era el suyo.
+* Elegir la **persona** pone su rol (si ya cumple el rol elegido, se respeta).
+* **Aceptación:** al abrir «Nueva tarea» por segunda vez, el colaborador está vacío y elegir un rol pone a alguien de ese rol. Con una persona elegida a mano, elegir un rol que no tiene (ni afín) la cambia por alguien de ese rol; si tiene ese rol o uno afín, se mantiene. Igual en «+ Tarea» del proyecto.
+
+**3. Vacaciones del perfil solo dentro de sus fechas**
+* **Pasaba:** una marca «de vacaciones» ya vencida en el perfil seguía activa: la persona salía «🏖️ De vacaciones» al asignarle tareas, con aviso de descanso, y con capacidad 0 en Capacidad. La verificación usaba además una fecha fija en vez de hoy.
+* **Debe ser:** las vacaciones cuentan solo entre su inicio y su regreso, en todas las pantallas (lista de personas, aviso al asignar, Capacidad, perfil del equipo, Bucky). Siempre con la fecha de hoy.
+* Prototipo: `NewTaskModal.tsx`, `projects/ProjectTasksTab.tsx`, `copilot/teamLifeEngine.ts` (`isOnVacationOn`), `CapacityView.tsx`, `TaskDetailModal.tsx`, `copilot/TeamHumanProfileModal.tsx`.
+
+### 34.31 Personas que ya no están en Uhura no aparecen en ninguna parte (28 Nov 2026)
+* Melisa Gil ya no está en Uhura. En el prototipo seguía saliendo (inactiva) en Capacidad › Organización, Usuarios, La Colonia, cumpleaños y aniversarios. Se quitó del prototipo por completo (datos, listas y foto).
+* **Producción:** una persona que sale de Uhura queda **inactiva** (no se borra: sus horas y tareas pasadas siguen en los reportes), pero **no aparece** en listas para asignar, Capacidad, Mi Día, «Hoy en el equipo», cumpleaños, aniversarios, La Colonia ni Usuarios activos. Solo un administrador la ve, en Usuarios › inactivos. Revisar que Melisa Gil esté inactiva en producción.
+
+### 34.32 Nombres: «Entregable» en vez de «Fase», «Aprobaciones del cliente» en vez de «Presentaciones» (28 Nov 2026)
+* **«Fase» → «Entregable»** en toda la interfaz: «Iniciar proyecto» (columna «Entregable», «N entregables», insumos «se necesita para este entregable», «Bloquea el entregable»), «Ver cronograma y acuerdos» del cliente, gestión del backlog («Configurar entregables», «Todos los entregables», «Entregable 1…»), «Configuración de Entregables del Proyecto», el aviso de tarea que no cabe («Extender el entregable») y Mi Día («está frenando ese entregable»). El cronograma ya se arma por entregables; «fase» era el mismo concepto con otro nombre. En el código y la API pueden seguir llamándose `phase`.
+* **«Presentaciones al cliente» → «Aprobaciones del cliente»** en «Iniciar proyecto», «Nuevo proyecto» y la vista del cliente: columna «Aprobación», «Añadir aprobación», «Sin aprobaciones: el cliente solo recibe la entrega final». El tipo sigue siendo «Avance» (valida el rumbo, sin aprobación formal) o «Aprobación».
+* Excepción: en «Importar backlog» (pegar desde Excel) la primera columna se llama «Etapa», porque la segunda ya es «Entregable».

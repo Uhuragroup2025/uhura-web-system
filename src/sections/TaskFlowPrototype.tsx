@@ -47,6 +47,7 @@ import { UsersView } from '../components/taskflow/UsersView';
 import { BoardView } from '../components/taskflow/BoardView';
 import { ClientsView } from '../components/taskflow/ClientsView';
 import { ProjectsView, ProjectSummaryItem } from '../components/taskflow/ProjectsView';
+import type { ProjectDeliverable } from '../components/taskflow/types';
 import { NewProjectModal, NewProjectPayload } from '../components/taskflow/NewProjectModal';
 import { InviteUserModal } from '../components/taskflow/InviteUserModal';
 import { NewTaskModal } from '../components/taskflow/NewTaskModal';
@@ -102,7 +103,11 @@ import {
   ArrowRight,
   FileSpreadsheet
 } from 'lucide-react';
+import { isTaskFinished, predecessorsOf, tasksUnlockedBy } from '../components/taskflow/tasks/taskDependencies';
 import { taskDeleteBlock } from '../components/taskflow/deletePermissions';
+import { userRoleLabel } from '../components/taskflow/userRoleLabel';
+import { getTaskStatusLabel } from '../components/taskflow/tasks/taskEngine';
+const PRIORITY_LABEL_ES: Record<string, string> = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' };
 
 // Datos de prueba limpios (19 Nov 2026): un proyecto único en curso y un fee mensual que vence el
 // 30 Nov (para ejercitar la renovación y el arranque de diciembre). Tareas en mockData.initialTasks.
@@ -139,15 +144,15 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     // Presentaciones al cliente (cronograma acordado en el kickoff): checkpoint de wireframes,
     // aprobación del prototipo y de la tienda en staging. Entrega final: 18 Dic.
     phaseSteps: [
-      { id: 'del-batt-1', name: 'Discovery & Arquitectura', productionDays: 4, qaDays: 0, rounds: [] },
-      { id: 'del-batt-2', name: 'UI/UX & Prototipado', productionDays: 4, qaDays: 0, rounds: [
+      { id: 'del-batt-1', name: 'Arquitectura de la tienda aprobada', productionDays: 4, qaDays: 0, rounds: [] },
+      { id: 'del-batt-2', name: 'Diseño de la tienda aprobado', productionDays: 4, qaDays: 0, rounds: [
         { label: 'Wireframes', kind: 'checkpoint', reviewDays: 1, adjustDays: 0, workDays: 0, qaDays: 0 },
         { label: 'Prototipo', kind: 'approval', reviewDays: 3, adjustDays: 2, workDays: 5, qaDays: 1 }
       ] },
-      { id: 'del-batt-3', name: 'Implementación Shopify', productionDays: 6, qaDays: 1, rounds: [
+      { id: 'del-batt-3', name: 'Tienda funcionando en Shopify', productionDays: 6, qaDays: 1, rounds: [
         { label: 'Tienda en staging', kind: 'approval', reviewDays: 2, adjustDays: 1, workDays: 0, qaDays: 0 }
       ] },
-      { id: 'del-batt-4', name: 'QA & Salida', productionDays: 2, qaDays: 0, rounds: [] }
+      { id: 'del-batt-4', name: 'Tienda publicada', productionDays: 2, qaDays: 0, rounds: [] }
     ],
     dependencies: [
       {
@@ -183,13 +188,13 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     ],
     status: 'Activo',
     healthStatus: 'verde',
-    healthNote: 'Discovery cerrado; diseño en curso',
+    healthNote: 'Arquitectura aprobada; diseño y montaje en curso',
     deliverables: [
       {
         id: 'del-batt-1',
         projectId: 'prj-battsaver-1',
-        name: 'Discovery & Arquitectura',
-        description: 'Kickoff, flujos de compra y arquitectura del catálogo',
+        name: 'Arquitectura de la tienda aprobada',
+        description: 'Kickoff, mapa del sitio y flujo de compra, aprobados por el cliente',
         order: 1,
         status: 'completed',
         startDate: '2026-11-03',
@@ -204,27 +209,27 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
       {
         id: 'del-batt-2',
         projectId: 'prj-battsaver-1',
-        name: 'UI/UX & Prototipado',
-        description: 'Wireframes, UI kit, piezas gráficas y prototipo navegable',
+        name: 'Diseño de la tienda aprobado',
+        description: 'Wireframes, UI kit, piezas y prototipo navegable, aprobados por el cliente',
         order: 2,
         status: 'in_progress',
         startDate: '2026-11-09',
-        dueDate: '2026-12-01',
+        dueDate: '2026-12-04',
         roleBudgets: [
-          { id: 'rb-b2a', roleId: 'Digital Designer', roleName: 'Digital Designer', quotedHours: 34 },
+          { id: 'rb-b2a', roleId: 'Digital Designer', roleName: 'Digital Designer', quotedHours: 42 },
           { id: 'rb-b2b', roleId: 'Creative Designer', roleName: 'Creative Designer', quotedHours: 10 }
         ],
-        totalQuotedHours: 44,
-        progressPercentage: 45
+        totalQuotedHours: 52,
+        progressPercentage: 70
       },
       {
         id: 'del-batt-3',
         projectId: 'prj-battsaver-1',
-        name: 'Implementación Shopify',
-        description: 'Tema, checkout, pasarela de pagos y carga del catálogo',
+        name: 'Tienda funcionando en Shopify',
+        description: 'Tema, checkout, pasarela de pagos y catálogo cargado, en staging',
         order: 3,
-        status: 'pending',
-        startDate: '2026-12-02',
+        status: 'in_progress',
+        startDate: '2026-11-27',
         dueDate: '2026-12-16',
         roleBudgets: [
           { id: 'rb-b3a', roleId: 'Front-End Dev', roleName: 'Front-End Dev', quotedHours: 28 },
@@ -236,8 +241,8 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
       {
         id: 'del-batt-4',
         projectId: 'prj-battsaver-1',
-        name: 'QA & Salida',
-        description: 'QA de compra, salida a producción y capacitación',
+        name: 'Tienda publicada',
+        description: 'QA de compra, salida a producción y capacitación al cliente',
         order: 4,
         status: 'pending',
         startDate: '2026-12-17',
@@ -277,17 +282,22 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     status: 'Activo',
     healthStatus: 'verde',
     healthNote: 'Noviembre en curso; el contrato vence el 30 Nov',
-    deliverables: [],
+    // Entregables con nombre de resultado: uno recurrente cada mes, la campaña del mes y lo suelto
+    deliverables: [
+      { id: 'del-yam-parrilla', projectId: 'prj-yam-fee', name: 'Parrilla del mes publicada', description: 'Planeación, copys, piezas, publicación y reporte del mes', order: 1, status: 'in_progress', roleBudgets: [], totalQuotedHours: 26, progressPercentage: 70 },
+      { id: 'del-yam-navidad', projectId: 'prj-yam-fee', name: 'Campaña de Navidad al aire', description: 'Copys, banners, landing y pauta de Navidad, al aire el 1 de diciembre', order: 2, status: 'in_progress', roleBudgets: [], totalQuotedHours: 16, progressPercentage: 30 },
+      { id: 'del-yam-ajustes', projectId: 'prj-yam-fee', name: 'Ajustes y solicitudes del mes', description: 'Lo suelto que pide el cliente: cuenta en la bolsa sin mezclarse con los resultados', order: 3, status: 'in_progress', roleBudgets: [], totalQuotedHours: 2, progressPercentage: 100 }
+    ],
     monthlyCycles: [
       { monthKey: '2026-09', monthLabel: 'Septiembre 2026', quotedHours: 42, executedHours: 40.5, status: 'closed', tasksGenerated: true },
       { monthKey: '2026-10', monthLabel: 'Octubre 2026', quotedHours: 42, executedHours: 43.5, status: 'closed', tasksGenerated: true },
-      { monthKey: '2026-11', monthLabel: 'Noviembre 2026', quotedHours: 42, executedHours: 14.5, status: 'active', tasksGenerated: true }
+      { monthKey: '2026-11', monthLabel: 'Noviembre 2026', quotedHours: 42, executedHours: 28.5, status: 'active', tasksGenerated: true }
     ]
   }
 ];
 
 // ── Persistencia del prototipo: cambios del flujo de las tareas ──────────
-const TASK_PATCH_KEY = 'eco_task_patches_v1';
+const TASK_PATCH_KEY = 'eco_task_patches_v2'; // v2 (27 Nov 2026): datos de ejemplo nuevos
 const TASK_PATCH_FIELDS = ['status', 'completed', 'completedAt', 'deliverables', 'approvedBy', 'approvedAt', 'reviewers', 'reviewersManual', 'requiresReview', 'priority', 'isBlocked', 'blockedReason', 'blockedAt', 'blockerInfo', 'messages', 'acceptanceCriteria'] as const;
 const pickPatch = (t: TaskItem) => Object.fromEntries(TASK_PATCH_FIELDS.map((f) => [f, (t as unknown as Record<string, unknown>)[f]]));
 function applyTaskPatches(seed: TaskItem[]): TaskItem[] {
@@ -751,9 +761,34 @@ export const TaskFlowPrototype: React.FC = () => {
     const mentioned = users
       .filter((u) => u.name && (del.notes || '').includes(`@${u.name}`))
       .map((u) => u.name);
-    if (deliveredTask) {
+    // Solo si la tarea va a revisión, y solo a quien revisa, al líder y a los mencionados (27 Nov 2026).
+    // Antes le llegaba a todo el mundo, también al terminar una tarea sin revisión.
+    const reviewIds = deliveredTask
+      ? Array.from(new Set(
+          // Todos los que revisan: el revisor, los agregados en «Revisa» (y los del proyecto por defecto), los
+          // etiquetados al entregar, el líder y los mencionados (28 Nov 2026; antes solo el primero y el líder)
+          [
+            deliveredTask.reviewer?.name,
+            ...((deliveredTask as TaskItem & { reviewers?: { name?: string }[] }).reviewers || []).map((r) => r?.name),
+            ...(((del as { taggedReviewers?: string[] }).taggedReviewers) || []),
+            del.taggedReviewer,
+            deliveredTask.projectLead?.name,
+            ...mentioned
+          ]
+            .map((n) => {
+              // Acepta alias («Paola (Lead PM)») y nombres cortos
+              const base = (n || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+              if (!base) return undefined;
+              return (users.find((u) => u.name.toLowerCase() === base) || users.find((u) => u.name.toLowerCase().startsWith(base)))?.id;
+            })
+            .filter((id): id is string => Boolean(id))
+        ))
+      : [];
+    if (deliveredTask && deliveredTask.requiresReview !== false) {
       setActiveAlerts((prevAlerts) => [
         {
+          recipientUserIds: reviewIds.length ? reviewIds : undefined,
+          taskId: deliveredTask.id,
           id: `alt-rev-${Date.now()}`,
           type: 'REVISIÓN',
           title: deliveredTask.title,
@@ -815,17 +850,24 @@ export const TaskFlowPrototype: React.FC = () => {
   // Update Task Status from Modal
   const handleUpdateTaskStatus = (taskId: string, newStatus: TaskStatus) => {
     const timestamp = new Date().toISOString();
+    if (newStatus === 'Done') {
+      const before = tasks.find((t) => t.id === taskId);
+      if (before && !isTaskFinished(before)) {
+        const next = tasks.map((t) => (t.id === taskId ? { ...t, status: newStatus, completed: true } : t));
+        notifyUnlocked([taskId], next);
+      }
+    }
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === taskId) {
           const newEntry: TaskActivityLogEntry = {
             id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             type: 'status_change',
-            actorName: 'Paola (Lead PM)',
-            actorInitials: 'PL',
-            actorAvatarBg: '#501f92',
+            actorName: currentUser?.name || 'ECO',
+            actorInitials: currentUser?.initials || 'EC',
+            actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
             timestamp,
-            description: `Estado actualizado a "${newStatus}"`,
+            description: `Estado: ${getTaskStatusLabel(newStatus)}`,
             previousValue: t.status,
             newValue: newStatus
           };
@@ -849,11 +891,11 @@ export const TaskFlowPrototype: React.FC = () => {
         const newEntry: TaskActivityLogEntry = {
           id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           type: 'status_change',
-          actorName: 'Paola (Lead PM)',
-          actorInitials: 'PL',
-          actorAvatarBg: '#501f92',
+          actorName: currentUser?.name || 'ECO',
+          actorInitials: currentUser?.initials || 'EC',
+          actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
           timestamp,
-          description: `Estado actualizado a "${newStatus}"`,
+          description: `Estado: ${getTaskStatusLabel(newStatus)}`,
           previousValue: prev.status,
           newValue: newStatus
         };
@@ -879,11 +921,11 @@ export const TaskFlowPrototype: React.FC = () => {
           const newEntry: TaskActivityLogEntry = {
             id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             type: 'priority_change',
-            actorName: 'Paola (Lead PM)',
-            actorInitials: 'PL',
-            actorAvatarBg: '#501f92',
+            actorName: currentUser?.name || 'ECO',
+            actorInitials: currentUser?.initials || 'EC',
+            actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
             timestamp,
-            description: `Prioridad actualizada a "${newPriority}"`,
+            description: `Prioridad: ${PRIORITY_LABEL_ES[String(newPriority).toLowerCase()] || newPriority}`,
             previousValue: t.priority,
             newValue: newPriority
           };
@@ -902,11 +944,11 @@ export const TaskFlowPrototype: React.FC = () => {
         const newEntry: TaskActivityLogEntry = {
           id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           type: 'priority_change',
-          actorName: 'Paola (Lead PM)',
-          actorInitials: 'PL',
-          actorAvatarBg: '#501f92',
+          actorName: currentUser?.name || 'ECO',
+          actorInitials: currentUser?.initials || 'EC',
+          actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
           timestamp,
-          description: `Prioridad actualizada a "${newPriority}"`,
+          description: `Prioridad: ${PRIORITY_LABEL_ES[String(newPriority).toLowerCase()] || newPriority}`,
           previousValue: prev.priority,
           newValue: newPriority
         };
@@ -1082,27 +1124,10 @@ export const TaskFlowPrototype: React.FC = () => {
       );
       const addedNames = nextNames.filter((n) => !prevNames.has(n.toLowerCase()));
       if (addedNames.length > 0) {
-        const prioLabel =
-          existingTask.priority === 'High' || existingTask.priority === 'urgent'
-            ? 'Alta'
-            : existingTask.priority === 'Low' || existingTask.priority === 'low'
-            ? 'Baja'
-            : 'Media';
-        setActiveAlerts((prevAlerts) => [
-          {
-            id: `alt-${Date.now()}`,
-            type: 'ASIGNACIÓN',
-            title: existingTask.title,
-            client: existingTask.clientName || 'ECO',
-            description: `Asignado a ${addedNames.join(', ')} · Prioridad ${prioLabel}`,
-            impactLevel: prioLabel === 'Alta' ? 'alto' : 'medio',
-            severity: prioLabel === 'Alta' ? 'high' : 'info',
-            read: false,
-            timeAgo: 'Ahora',
-            date: 'Hoy'
-          },
-          ...prevAlerts
-        ]);
+        const added = [assignee, ...(collaborators || [])].filter(
+          (p): p is NonNullable<typeof p> => Boolean(p && p.name && addedNames.some((n) => n.toLowerCase() === p.name.toLowerCase()))
+        );
+        notifyAssignment(existingTask, added);
       }
     }
 
@@ -1114,9 +1139,9 @@ export const TaskFlowPrototype: React.FC = () => {
             newLogs.unshift({
               id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               type: 'assignee_change',
-              actorName: 'Paola (Lead PM)',
-              actorInitials: 'PL',
-              actorAvatarBg: '#501f92',
+              actorName: currentUser?.name || 'ECO',
+              actorInitials: currentUser?.initials || 'EC',
+              actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
               timestamp,
               description: `Responsable reasignado: ${t.assignee?.name || 'Sin asignar'} → ${assignee.name}`,
               previousValue: t.assignee?.name,
@@ -1127,9 +1152,9 @@ export const TaskFlowPrototype: React.FC = () => {
             newLogs.unshift({
               id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               type: 'reviewer_change',
-              actorName: 'Paola (Lead PM)',
-              actorInitials: 'PL',
-              actorAvatarBg: '#501f92',
+              actorName: currentUser?.name || 'ECO',
+              actorInitials: currentUser?.initials || 'EC',
+              actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
               timestamp,
               description: `Revisor asignado: ${reviewer.name}`,
               previousValue: t.reviewer?.name,
@@ -1161,9 +1186,9 @@ export const TaskFlowPrototype: React.FC = () => {
           newLogs.unshift({
             id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             type: 'assignee_change',
-            actorName: 'Paola (Lead PM)',
-            actorInitials: 'PL',
-            actorAvatarBg: '#501f92',
+            actorName: currentUser?.name || 'ECO',
+            actorInitials: currentUser?.initials || 'EC',
+            actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
             timestamp,
             description: `Responsable reasignado: ${prev.assignee?.name || 'Sin asignar'} → ${assignee.name}`,
             previousValue: prev.assignee?.name,
@@ -2684,10 +2709,139 @@ export const TaskFlowPrototype: React.FC = () => {
   };
 
   // Add task
+  /**
+   * Aviso de asignación (§15.2, 27 Nov 2026): le llega a la persona asignada, no a todos, con el texto de
+   * producción: «{Quién} te asignó "{Tarea}" ({Cliente} · {Proyecto}). Prioridad {P}, entrega {fecha}.»
+   * Al hacer clic abre la tarea. No avisa a quien se asigna a sí mismo.
+   */
+  const notifyAssignment = (task: TaskItem, people: { id?: string; name?: string }[]) => {
+    const ids = Array.from(
+      new Set(
+        people
+          .map((p) => p.id || users.find((u) => u.name.toLowerCase() === (p.name || '').toLowerCase())?.id)
+          .filter((id): id is string => Boolean(id) && id !== currentUser?.id)
+      )
+    );
+    if (ids.length === 0) return;
+    const prio =
+      task.priority === 'urgent' ? 'Urgente'
+      : task.priority === 'High' || task.priority === 'high' ? 'Alta'
+      : task.priority === 'Low' || task.priority === 'low' ? 'Baja'
+      : 'Media';
+    const due = /^\d{4}-\d{2}-\d{2}/.test(task.dueDate || '')
+      ? new Date(`${task.dueDate!.slice(0, 10)}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })
+      : '';
+    const where = [task.clientName, task.projectName].filter(Boolean).join(' · ');
+    setActiveAlerts((prev) => [
+      {
+        id: `alt-asig-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'ASIGNACIÓN',
+        title: task.title,
+        client: task.clientName || 'ECO',
+        description: `${currentUser?.name || 'Alguien'} te asignó "${task.title}"${where ? ` (${where})` : ''}. Prioridad ${prio}${due ? `, entrega ${due}` : ''}.`,
+        impactLevel: prio === 'Alta' || prio === 'Urgente' ? 'alto' : 'medio',
+        severity: prio === 'Alta' || prio === 'Urgente' ? 'high' : 'info',
+        read: false,
+        timeAgo: 'Ahora',
+        date: 'Hoy',
+        recipientUserIds: ids,
+        taskId: task.id
+      },
+      ...prev
+    ]);
+  };
+
+  /**
+   * «Se habilita cuando termine…» (27 Nov 2026): cuando terminan todas las tareas que otra espera, a quien
+   * la hace le llega «Ya puedes empezar». Reemplaza el «go» que se daba por Google Chat.
+   */
+  const notifyUnlocked = (finishedIds: string[], next: TaskItem[]) => {
+    const unlocked = new Map<string, TaskItem>();
+    finishedIds.forEach((fid) => tasksUnlockedBy(fid, next).forEach((t) => unlocked.set(t.id, t)));
+    unlocked.forEach((t) => {
+      const who = t.assignee?.id || users.find((u) => u.name.toLowerCase() === (t.assignee?.name || '').toLowerCase())?.id;
+      if (!who) return;
+      const preds = predecessorsOf(t, next).map((p) => p.title);
+      setActiveAlerts((prev) => [
+        {
+          id: `alt-go-${t.id}-${Date.now()}`,
+          type: 'ASIGNACIÓN',
+          title: `Ya puedes empezar «${t.title}»`,
+          client: t.clientName || 'ECO',
+          description: `Terminó lo que esperaba: ${preds.join(' y ')}.${t.projectName ? ` (${t.projectName})` : ''}`,
+          impactLevel: 'medio',
+          severity: 'info',
+          read: false,
+          timeAgo: 'Ahora',
+          date: 'Hoy',
+          recipientUserIds: [who],
+          taskId: t.id
+        },
+        ...prev
+      ]);
+    });
+  };
+
+  /** Tareas guardadas desde un proyecto: avisa a quien queda como responsable de una tarea nueva o reasignada. */
+  const handleProjectTasksUpdate = (next: TaskItem[]) => {
+    const prevById = new Map(tasks.map((t) => [t.id, t] as const));
+    const finished: string[] = [];
+    next.forEach((t) => {
+      const before = prevById.get(t.id);
+      const who = (x?: TaskItem) => (x?.assignee?.name || '').toLowerCase();
+      if (!before) notifyAssignment(t, [t.assignee, ...(t.collaborators || [])].filter(Boolean) as { id?: string; name?: string }[]);
+      else if (who(t) && who(t) !== who(before)) notifyAssignment(t, [t.assignee]);
+      if (before && !isTaskFinished(before) && isTaskFinished(t)) finished.push(t.id);
+    });
+    setTasks(next);
+    if (finished.length) notifyUnlocked(finished, next);
+  };
+
+  // Crear tareas (27 Nov 2026): solo quien tiene «crear» en Tareas (líder, Comercial, Relación con clientes,
+  // system_admin). El colaborador ejecuta lo que se cotizó y planeó; si falta algo, lo pide a su líder.
+  const canCreateTasks = !currentUser || can(currentUser, 'create', 'tareas');
+
   const handleAddTask = (newTask: TaskItem) => {
     // Queda quién la creó: puede eliminarla mientras no tenga horas ni esté entregada (26 Nov 2026)
-    const stamped: TaskItem = newTask.createdByUserId ? newTask : { ...newTask, createdByUserId: currentUser?.id, createdByName: currentUser?.name };
+    let stamped: TaskItem = newTask.createdByUserId ? newTask : { ...newTask, createdByUserId: currentUser?.id, createdByName: currentUser?.name };
+    // Vincular al proyecto y a su entregable (27 Nov 2026). «Nueva tarea» guardaba solo el nombre del entregable
+    // y la tarea no aparecía dentro del entregable en Proyecto › Tareas. Si el entregable es nuevo, se crea.
+    const prj = projectsList.find((p) => p.id === stamped.projectId || p.name.toLowerCase() === (stamped.projectName || '').toLowerCase());
+    if (prj) {
+      stamped = { ...stamped, projectId: prj.id };
+      const frenteName = (stamped.frente || '').trim();
+      if (!stamped.deliverableId && frenteName) {
+        const existing = (prj.deliverables || []).find((d) => d.name.trim().toLowerCase() === frenteName.toLowerCase());
+        if (existing) {
+          stamped = { ...stamped, deliverableId: existing.id };
+        } else {
+          const newDel: ProjectDeliverable = {
+            id: `del-${prj.id}-${Date.now()}`,
+            projectId: prj.id,
+            name: frenteName,
+            order: (prj.deliverables || []).length + 1,
+            status: 'pending',
+            roleBudgets: [],
+            totalQuotedHours: 0,
+            totalExecutedHours: 0,
+            progressPercentage: 0
+          };
+          setProjectsList((prev) => prev.map((p) => (p.id === prj.id ? { ...p, deliverables: [...(p.deliverables || []), newDel] } : p)));
+          stamped = { ...stamped, deliverableId: newDel.id };
+        }
+      }
+      // Fee mensual: la tarea cuenta en el mes en que empieza
+      if (prj.projectType === 'fee_monthly' && !stamped.cycleKey) {
+        // El mes en que empieza, si está en el contrato; si no, el mes en curso (si no, no se vería en ningún mes)
+        const startKey = (stamped.scheduledDate || stamped.startDate || new Date().toISOString()).slice(0, 7);
+        const cycles = prj.monthlyCycles || [];
+        const inContract = cycles.some((c) => c.monthKey === startKey);
+        const activeKey = cycles.find((c) => c.status === 'active')?.monthKey || cycles[cycles.length - 1]?.monthKey;
+        stamped = { ...stamped, cycleKey: inContract || !activeKey ? startKey : activeKey };
+      }
+    }
     setTasks((prev) => [stamped, ...prev]);
+    notifyAssignment(stamped, [stamped.assignee, ...(stamped.collaborators || [])].filter(Boolean) as { id?: string; name?: string }[]);
   };
 
   // Add user
@@ -3136,7 +3290,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 {currentView === 'proyectos' && (
                   <ProjectsView
                     tasks={tasks}
-                    onUpdateAllTasks={setTasks}
+                    onUpdateAllTasks={handleProjectTasksUpdate}
                     clients={clients}
                     onUpdateClient={handleUpdateClient}
                     projectsList={projectsList}
@@ -3148,10 +3302,10 @@ export const TaskFlowPrototype: React.FC = () => {
                       setNewProjectPreselectedClientId(null);
                       setIsNewProjectModalOpen(true);
                     }}
-                    onOpenNewTaskModalWithProject={(projectName, clientName) => {
+                    onOpenNewTaskModalWithProject={canCreateTasks ? (projectName, clientName) => {
                       setNewTaskPreselectedContext({ projectName, clientName });
                       setIsNewTaskModalOpen(true);
-                    }}
+                    } : undefined}
                     activeTimer={activeTimer}
                     onStartTimer={handleStartTimer}
                     onPauseResumeTimer={handlePauseResumeTimer}
@@ -3184,7 +3338,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     users={users}
                     projects={projectsList}
                     onToggleTask={handleToggleTask}
-                    onOpenNewTaskModal={() => setIsNewTaskModalOpen(true)}
+                    onOpenNewTaskModal={canCreateTasks ? () => setIsNewTaskModalOpen(true) : undefined}
                     activeTimer={activeTimer}
                     onStartTimer={handleStartTimer}
                     onPauseResumeTimer={handlePauseResumeTimer}
@@ -3388,7 +3542,7 @@ export const TaskFlowPrototype: React.FC = () => {
                         assignee: {
                           id: assignedUser.id,
                           name: assignedUser.name,
-                          role: assignedUser.jobTitle || assignedUser.officialRole || assignedUser.role || 'Leader',
+                          role: userRoleLabel(assignedUser, 'Leader'),
                           avatarBg: assignedUser.avatarBg || 'bg-[#501f92]',
                           initials: assignedUser.initials || assignedUser.name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
                         }
@@ -3462,7 +3616,7 @@ export const TaskFlowPrototype: React.FC = () => {
             setManualLogDefaultTaskId(undefined);
             setIsManualLogModalOpen(true);
           }}
-          onOpenNewTaskModal={() => setIsNewTaskModalOpen(true)}
+          onOpenNewTaskModal={canCreateTasks ? () => setIsNewTaskModalOpen(true) : undefined}
           hasActiveTimer={Boolean(activeTimer)}
           currentUser={currentUser}
         />
@@ -3572,6 +3726,7 @@ export const TaskFlowPrototype: React.FC = () => {
         preselectedClientName={newTaskPreselectedContext?.clientName}
         projectsList={projectsList}
         clientsList={clients}
+        currentUserName={currentUser?.name}
       />
 
       <NewProjectModal

@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { allocateTaskHours } from './schedule/scheduleEngine';
+import { planPersonAgenda, agendaHoursIn, AGENDA_FILL_RATIO, type AgendaResult } from './schedule/personalAgenda';
+import { earliestStartAfterDependencies } from './tasks/taskDependencies';
 import { formatDate, formatDateRange } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
-import { nextColombianHoliday } from './health/projectHealthEngine';
+import { nextColombianHoliday, isColombianHoliday } from './health/projectHealthEngine';
 import {
   Clock,
   User,
@@ -34,6 +35,10 @@ import { TaskItem, TimeLog, ActiveTimerState, UserItem, TeamAbsenceEvent } from 
 import { initialUsers, initialAbsenceEvents } from './mockData';
 import { UserAvatar } from './UserAvatar';
 import { getUserAccessLevel, ROLE_PERMISSIONS_MATRIX } from './auth/permissions';
+import { userRoleLabel } from './userRoleLabel';
+import { InfoTip } from './ui/InfoTip';
+import { isOnVacationOn } from './copilot/teamLifeEngine';
+import { getTaskStatusLabel } from './tasks/taskEngine';
 
 export type CapacityTimeframe = 'today' | 'week' | 'month';
 export type CapacityPerspective = 'personal' | 'team' | 'org';
@@ -122,7 +127,15 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   const [perspective, setPerspective] = useState<CapacityPerspective>(getInitialPerspective);
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
   const [selectedUserDetail, setSelectedUserDetail] = useState<string | null>(null);
-  const [selectedDayDetail, setSelectedDayDetail] = useState<string | null>(null);
+  /** Día elegido en «Mi Capacidad» (AAAA-MM-DD). Sin elegir: hoy, o el día más cercano del periodo. */
+  const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
+  // Semanas futuras (27 Nov 2026): 0 = esta semana; 1 = la próxima… Un líder que asigna trabajo para la
+  // semana siguiente necesita ver si a esa persona le cabe. No se navega hacia atrás: lo pasado está en Tiempos.
+  const [weekOffset, setWeekOffset] = useState(0);
+  const isFutureWeek = timeframe === 'week' && weekOffset > 0;
+  useEffect(() => {
+    if (timeframe !== 'week') setWeekOffset(0);
+  }, [timeframe]);
 
   // Sincronizar perspectiva si cambia el usuario en sesión (ej. DevQaRoleSimulator)
   useEffect(() => {
@@ -135,7 +148,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
   // Usuario actual en sesión
   const currentUserName = currentUser ? currentUser.name : 'Paola Monsalve';
-  const currentUserRole = currentUser ? (currentUser.jobTitle || currentUser.role) : 'Product Lead';
+  const currentUserRole = currentUser ? userRoleLabel(currentUser) : 'Product Lead';
 
   // Semana laboral vigente (Lunes a Viernes de la semana actual)
   const { weekDays, todayIdx, weekRangeLabel } = useMemo(() => {
@@ -143,7 +156,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     const jsDay = now.getDay(); // 0=Dom, 1=Lun, ..., 6=Sáb
     const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
     const monday = new Date(now);
-    monday.setDate(now.getDate() + diffToMonday);
+    monday.setDate(now.getDate() + diffToMonday + weekOffset * 7);
 
     const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
     const monthsShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -160,19 +173,20 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         dayName,
         date: `${dayNum} ${monthsShort[monthIdx]}`,
         fullDate: `${year}-${mm}-${dd}`,
-        isHoliday: false,
+        isHoliday: isColombianHoliday(`${year}-${mm}-${dd}`),
         holidayName: ''
       };
     });
 
-    const currentIdx = jsDay >= 1 && jsDay <= 5 ? jsDay - 1 : -1; // fin de semana: ninguna columna es «hoy»
+    // fin de semana o semana futura: ninguna columna es «hoy»
+    const currentIdx = weekOffset === 0 && jsDay >= 1 && jsDay <= 5 ? jsDay - 1 : -1;
     const first = days[0];
     const last = days[4];
     const year = monday.getFullYear();
     const label = `Semana ${first.date} - ${last.date} ${year}`;
 
     return { weekDays: days, todayIdx: currentIdx, weekRangeLabel: label };
-  }, []);
+  }, [weekOffset]);
 
   // Ronda 3: demanda sin asignar (tareas abiertas sin responsable). No es carga de nadie todavía,
   // pero es trabajo vendido que hay que cubrir: se muestra por rol cotizado en «Organización».
@@ -182,7 +196,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     const byRole = new Map<string, { role: string; pending: number; week: number; tasks: number; projects: Set<string> }>();
     tasks.forEach((t) => {
       if (t.status === 'Done' || (t as any).completed) return;
-      const unassigned = (!t.assigneeIds || t.assigneeIds.length === 0) && (!t.assignee?.id || /^sin asignar/i.test(t.assignee?.name || ''));
+      // Sin responsable = sin id NI nombre (las tareas creadas desde «Nueva tarea» traen el nombre, no el id)
+      const who = (t.assignee?.name || '').trim();
+      const unassigned = (!t.assigneeIds || t.assigneeIds.length === 0) && !t.assignee?.id && (!who || who === '-' || /^sin asignar/i.test(who));
       if (!unassigned) return;
       const pending = Math.max(0, (t.budgetedHours || 0) - (t.consumedSeconds || 0) / 3600);
       if (pending <= 0) return;
@@ -206,50 +222,53 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     };
   }, [tasks, weekDays]);
 
-  // Helper para calcular disponibilidad de un usuario según periodo
-  const getUserConfiguredCapacity = (configuredWeeklyHours: number, period: CapacityTimeframe) => {
-    const dailyBase = configuredWeeklyHours / 5;
-    if (period === 'today') {
-      return Number(dailyBase.toFixed(1));
-    }
-    if (period === 'week') {
-      const holidayCountInWeek = weekDays.filter(d => d.isHoliday).length;
-      return Number((configuredWeeklyHours - (holidayCountInWeek * dailyBase)).toFixed(1));
-    }
-    // Mes (aprox. 4.2 semanas laborables)
-    return Number((configuredWeeklyHours * 4.2).toFixed(1));
-  };
+  // ── Periodo elegido, en días hábiles (28 Nov 2026) ──────────────────────────────────────────
+  // Todas las tarjetas (balance, disponibilidad, avance) y el mapa de personas usan los MISMOS días:
+  // Hoy = hoy (si es hábil) · Semana = lunes a viernes de la semana elegida · Mes = días hábiles del mes en curso.
+  // Antes el mes era «42 h × 4,2» y las asignadas eran todas las tareas, de cualquier fecha.
+  const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayIsoP = isoLocal(new Date());
+  /** Lunes a viernes del mes en curso (con festivos, para dibujar el calendario completo). */
+  const monthWeekdays = useMemo(() => {
+    const [y, m] = todayIsoP.split('-').map(Number);
+    const out: string[] = [];
+    const d = new Date(y, m - 1, 1, 12);
+    while (d.getMonth() === m - 1) { if (d.getDay() !== 0 && d.getDay() !== 6) out.push(isoLocal(d)); d.setDate(d.getDate() + 1); }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayIsoP]);
+  const periodDays = useMemo(() => {
+    const isWeekend = (iso: string) => { const g = new Date(`${iso}T12:00:00`).getDay(); return g === 0 || g === 6; };
+    // Días hábiles = lunes a viernes sin festivos de Colombia
+    if (timeframe === 'today') return isWeekend(todayIsoP) || isColombianHoliday(todayIsoP) ? [] : [todayIsoP];
+    if (timeframe === 'week') return weekDays.map((d) => d.fullDate).filter((iso) => !isColombianHoliday(iso));
+    return monthWeekdays.filter((iso) => !isColombianHoliday(iso));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeframe, weekDays, todayIsoP, monthWeekdays]);
+  const periodDaySet = useMemo(() => new Set(periodDays), [periodDays]);
+  const allAbsences = absenceEvents && absenceEvents.length > 0 ? absenceEvents : initialAbsenceEvents;
+  /** Horas de ausencia de una persona en un día (vacaciones, incapacidad, permiso…). */
+  const absenceHoursOn = (userId: string, iso: string, daily: number) =>
+    Math.min(daily, allAbsences
+      .filter((a) => a.userId === userId && a.status === 'active' && iso >= a.startDate && iso <= a.endDate)
+      .reduce((sum, a) => sum + ((a as { allDay?: boolean }).allDay ? daily : (a.impactHoursPerDay || daily)), 0));
+
+  // Capacidad del periodo = días hábiles del periodo × jornada (capacidad semanal del perfil ÷ 5)
+  const getUserConfiguredCapacity = (configuredWeeklyHours: number, _period?: CapacityTimeframe) =>
+    Number((periodDays.length * (configuredWeeklyHours / 5)).toFixed(1));
 
   // Disponibilidad configurada para el usuario actual desde su perfil
   const myConfiguredWeeklyHours = currentUser?.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS;
   const periodLegalCapacity = getUserConfiguredCapacity(myConfiguredWeeklyHours, timeframe);
   const myDailyCapacity = Number((myConfiguredWeeklyHours / 5).toFixed(1));
 
-  // Deducción de ausencias para el usuario actual
+  // Deducción de ausencias para el usuario actual, día por día del periodo
   const myAbsenceDeduction = useMemo(() => {
     if (!currentUser) return 0;
-    const effectiveAbsences = absenceEvents && absenceEvents.length > 0 ? absenceEvents : initialAbsenceEvents;
-    const userAbsences = effectiveAbsences.filter(
-      (a) => a.userId === currentUser.id && a.status === 'active'
-    );
-    let deduction = 0;
-    userAbsences.forEach((abs) => {
-      const dailyImpact = abs.impactHoursPerDay || (myConfiguredWeeklyHours / 5);
-      if (timeframe === 'today') {
-        const todayIso = '2026-09-16';
-        if (todayIso >= abs.startDate && todayIso <= abs.endDate) deduction += dailyImpact;
-      } else if (timeframe === 'week') {
-        weekDays.forEach((day) => {
-          if (!day.isHoliday && day.fullDate >= abs.startDate && day.fullDate <= abs.endDate) {
-            deduction += dailyImpact;
-          }
-        });
-      } else if (timeframe === 'month') {
-        deduction += (abs.businessDaysImpact || 5) * dailyImpact;
-      }
-    });
-    return deduction;
-  }, [currentUser, absenceEvents, myConfiguredWeeklyHours, timeframe, weekDays]);
+    const daily = myConfiguredWeeklyHours / 5;
+    return Number(periodDays.reduce((sum, d) => sum + absenceHoursOn(currentUser.id, d, daily), 0).toFixed(1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, allAbsences, myConfiguredWeeklyHours, periodDays]);
 
   const myNetCapacity = Math.max(0, periodLegalCapacity - myAbsenceDeduction);
 
@@ -270,20 +289,43 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     );
   }, [tasks, currentUser]);
 
-  const myTimeLogs = useMemo(() => {
-    if (!currentUser) {
-      return timeLogs.filter(l => 
-        l.userName?.toLowerCase().includes('paola') || 
-        l.userInitials === 'PL' || l.userId === 'u-pao'
-      );
+  // Horas registradas (28 Nov 2026): una sola fuente para el balance, los días y la lista. Antes el balance
+  // sumaba todo lo cargado desde siempre (p. ej. 25,5 h de septiembre a hoy) y los días leían otro registro,
+  // así que la semana salía vacía con «61 % ejecutado». Ahora: registros generales + los de cada tarea.
+  const allLogs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: TimeLog[] = [];
+    [...(timeLogs || []), ...tasks.flatMap((t) => t.timeLogs || [])].forEach((l) => {
+      if (!l || seen.has(l.id)) return;
+      seen.add(l.id);
+      out.push(l);
+    });
+    return out;
+  }, [timeLogs, tasks]);
+  const logsOf = (u?: { id: string; name: string } | null) => {
+    if (!u) return allLogs.filter((l) => l.userName?.toLowerCase().includes('paola') || l.userId === 'u-2');
+    const n = u.name.toLowerCase();
+    return allLogs.filter((l) => l.userId === u.id || (!l.userId && l.userName?.toLowerCase() === n) || l.userName?.toLowerCase() === n);
+  };
+  const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const todayIsoLocal = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  /** Día del registro en AAAA-MM-DD («2026-11-24», «Hoy…», «24 nov»). */
+  const logIso = (l: TimeLog): string => {
+    const raw = (l.date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    if (/^hoy/i.test(raw)) return todayIsoLocal;
+    const m = raw.toLowerCase().match(/(\d{1,2})\s+([a-záéíóú]{3})/);
+    if (m) {
+      const mi = MONTHS_ES.indexOf(m[2].slice(0, 3));
+      if (mi >= 0) return `${todayIsoLocal.slice(0, 4)}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
     }
-    const cName = currentUser.name.toLowerCase();
-    const cId = currentUser.id.toLowerCase();
-    return timeLogs.filter(l => 
-      l.userId?.toLowerCase() === cId ||
-      l.userName?.toLowerCase().includes(cName)
-    );
-  }, [timeLogs, currentUser]);
+    return '';
+  };
+  /** ¿El día cae en el periodo elegido (hoy, la semana elegida o el mes en curso)? */
+  const inPeriod = (iso: string) => Boolean(iso) && periodDaySet.has(iso);
+  const myTimeLogs = useMemo(() => logsOf(currentUser || null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allLogs, currentUser]);
 
   // Helper: horas planificadas que corresponden a un usuario en una tarea (respeta assigneeAllocations o prorratea bolsa)
   const getUserTaskPlannedHours = (t: TaskItem, u?: { id: string; name: string }): number => {
@@ -309,38 +351,56 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     return Number((totalTaskHours / count).toFixed(1));
   };
 
+  // Agenda de una persona (27 Nov 2026, `personalAgenda.ts`): lo más prioritario primero y cada tarea en
+  // los primeros días con espacio antes de su entrega. La entrega es el límite, no el día de trabajo.
+  const agendaIso = (v?: string | null) => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v));
+  const agendaFor = (list: TaskItem[], u: { id: string; name: string } | undefined, dailyCap: number): AgendaResult =>
+    planPersonAgenda(
+      list.map((t) => ({
+        id: t.id,
+        hours: getUserTaskPlannedHours(t, u),
+        loggedHours: (t.consumedSeconds || 0) / 3600,
+        start: earliestStartAfterDependencies(t, tasks) || (agendaIso(t.scheduledDate) ? t.scheduledDate : t.dueDate),
+        due: agendaIso(t.dueDate) ? t.dueDate : t.scheduledDate,
+        priority: String(t.priority || ''),
+        done: Boolean(t.completed) || t.status === 'Done' || t.status === 'completed',
+        // Terminadas: en los días en que se registraron sus horas
+        actualByDay: (() => {
+          const m = new Map<string, number>();
+          logsOf(u || null).filter((l) => l.taskId === t.id).forEach((l) => { const iso = logIso(l); if (iso) m.set(iso, (m.get(iso) || 0) + (l.durationSeconds || 0) / 3600); });
+          return m;
+        })()
+      })),
+      // Jornada del día menos ausencias (vacaciones, permisos); los festivos ya no son días hábiles
+      { capacityOf: (d) => (u ? Math.max(0, dailyCap - absenceHoursOn(u.id, d, dailyCap)) : dailyCap), todayIso: todayIsoP }
+    );
+  const myAgenda = useMemo(
+    () => agendaFor(myTasks, currentUser || undefined, (currentUser?.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS) / 5),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [myTasks, currentUser, allLogs, allAbsences, todayIsoP]
+  );
+
   // Horas asignadas (presupuestadas de tareas activas/pendientes)
   // Vista semanal: solo lo que el cronograma pone en ESTA semana (mismo reparto que el motor:
   // desde el día de trabajo hasta la fecha límite). QA 22 Nov 2026: antes sumaba todas las tareas
   // asignadas, de cualquier fecha, contra la capacidad de una semana (119 % «de sobrecarga» sin plan).
   const myAssignedHours = useMemo(() => {
-    if (timeframe === 'week' && weekDays.length) {
-      const ok = (v?: string | null) => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v));
-      const total = myTasks.reduce((acc, t) => {
-        const start = ok(t.scheduledDate) ? t.scheduledDate!.slice(0, 10) : ok(t.dueDate) ? t.dueDate!.slice(0, 10) : null;
-        const due = ok(t.dueDate) ? t.dueDate!.slice(0, 10) : start;
-        if (!start || !due) return acc;
-        const plan = allocateTaskHours(getUserTaskPlannedHours(t, currentUser), start, due);
-        return acc + weekDays.reduce((s2, d) => s2 + (plan.get(d.fullDate) || 0), 0);
-      }, 0);
-      return Number(total.toFixed(1));
-    }
-    return Number(
-      myTasks.reduce((acc, t) => acc + getUserTaskPlannedHours(t, currentUser), 0).toFixed(1)
-    );
-  }, [myTasks, currentUser, timeframe, weekDays]);
+    // Lo que la agenda pone en los días del periodo (hoy, la semana elegida o el mes)
+    return agendaHoursIn(myAgenda.byDay, periodDays);
+  }, [myAgenda, periodDays]);
 
   // Horas ejecutadas (horas reales consumidas/trackeadas)
-  const myExecutedHours = useMemo(() => {
-    const fromLogs = myTimeLogs.reduce((acc, l) => acc + (l.durationSeconds / 3600), 0);
-    const fromTasks = myTasks.reduce((acc, t) => acc + ((t.consumedSeconds || 0) / 3600), 0);
-    return Number(Math.max(fromLogs, fromTasks).toFixed(1));
-  }, [myTimeLogs, myTasks]);
+  // Solo lo registrado en el periodo elegido (hoy, la semana elegida o el mes en curso)
+  const myExecutedHours = useMemo(
+    () => Number(myTimeLogs.filter((l) => inPeriod(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0).toFixed(1)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [myTimeLogs, timeframe, weekDays]
+  );
 
   // Carga ejecutada y asignada real
   const myCurrentExecuted = useMemo(() => {
-    return myExecutedHours;
-  }, [myExecutedHours]);
+    return isFutureWeek ? 0 : myExecutedHours;
+  }, [myExecutedHours, isFutureWeek]);
 
   const myCurrentAssigned = useMemo(() => {
     return Number(myAssignedHours.toFixed(1));
@@ -349,9 +409,34 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   // Cálculos de salud de capacidad
   const myUtilizationPercent = myNetCapacity > 0 ? Math.round((myCurrentAssigned / myNetCapacity) * 100) : 0;
   const myExecutedPercent = myNetCapacity > 0 ? Math.round((myCurrentExecuted / myNetCapacity) * 100) : 0;
-  const myAvailableHours = Number((myNetCapacity - myCurrentAssigned).toFixed(1));
+  // Disponibilidad (28 Nov 2026): lo que queda para planear hasta el 85 % (como la agenda y los días).
+  // Entre el 85 % y el 100 % la jornada está «llena»; por encima del 100 % hay horas de más.
+  const myPlannable = Number((myNetCapacity * AGENDA_FILL_RATIO).toFixed(1));
+  // Lo que se puede planear se cuenta desde hoy: los días que ya pasaron no tienen espacio para planear
+  const remainingDays = periodDays.filter((d) => d >= todayIsoP);
+  const myRemainingPlannable = Number(remainingDays.reduce((sum, d) => {
+    const daily = myConfiguredWeeklyHours / 5;
+    return sum + Math.max(0, daily - (currentUser ? absenceHoursOn(currentUser.id, d, daily) : 0)) * AGENDA_FILL_RATIO;
+  }, 0).toFixed(1));
+  const myRemainingAssigned = agendaHoursIn(myAgenda.byDay, remainingDays);
+  const myAvailableHours = Number(Math.max(0, myRemainingPlannable - myRemainingAssigned).toFixed(1));
+  const periodClosed = periodDays.length > 0 && remainingDays.length === 0;
+  const myOverHours = Number(Math.max(0, myCurrentAssigned - myNetCapacity).toFixed(1));
   const isOverloaded = myCurrentAssigned > myNetCapacity;
-  const isOptimal = myUtilizationPercent >= 70 && myUtilizationPercent <= 100;
+  const isFullPlan = !isOverloaded && !periodClosed && myRemainingPlannable > 0 && myAvailableHours <= 0.05;
+
+  // Avance personal: horas cargadas vs. la meta del 80 % de la jornada en los días hábiles ya cerrados
+  // del periodo (la misma meta de la racha y de Bucky). Hoy no cuenta hasta que termine.
+  const myProgress = useMemo(() => {
+    const closed = periodDays.filter((d) => d < todayIsoP);
+    const closedSet = new Set(closed);
+    const daily = myConfiguredWeeklyHours / 5;
+    const expected = closed.reduce((s, d) => s + Math.max(0, daily - (currentUser ? absenceHoursOn(currentUser.id, d, daily) : 0)) * 0.8, 0);
+    const logged = myTimeLogs.filter((l) => closedSet.has(logIso(l))).reduce((s, l) => s + (l.durationSeconds || 0) / 3600, 0);
+    const today = myTimeLogs.filter((l) => logIso(l) === todayIsoP).reduce((s, l) => s + (l.durationSeconds || 0) / 3600, 0);
+    return { closedDays: closed.length, expected: Number(expected.toFixed(1)), logged: Number(logged.toFixed(1)), today: Number(today.toFixed(1)), todayInPeriod: periodDaySet.has(todayIsoP) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodDays, periodDaySet, todayIsoP, myTimeLogs, myConfiguredWeeklyHours, currentUser, allAbsences]);
 
   // Helper para asignar departamento organizacional según perfil/área oficial de Uhura Group
   const resolveUserDept = (u: UserItem): string => {
@@ -412,12 +497,11 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     ) {
       return 'Área Administrativa';
     }
-    // 6. Área Creatividad (Diego Cadavid, Esmeralda, Sara Rivera, Melisa Gil, Juan Camilo Torres, Diego Alejandro Flores, Sara María Lagos)
+    // 6. Área Creatividad (Diego Cadavid, Esmeralda, Sara Rivera, Juan Camilo Torres, Diego Alejandro Flores, Sara María Lagos)
     if (
       name.includes('diego') ||
       name.includes('esmeralda') ||
       name.includes('sara') ||
-      name.includes('melisa') ||
       name.includes('torres') ||
       role.includes('creative') ||
       role.includes('community') ||
@@ -442,48 +526,19 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
       // Calcular deducción por ausencias estructuradas (vacaciones, licencias)
       // Regla canónica ECO: Por cada día hábil de ausencia: availableCapacity -= impactHoursPerDay (excluyendo fines de semana y festivos)
-      let absenceDeduction = 0;
-      let activeAbsence: TeamAbsenceEvent | undefined;
-
-      const userAbsences = effectiveAbsences.filter(
-        a => a.userId === user.id && a.status === 'active'
+      // Ausencias día por día del periodo (vacaciones, incapacidades, permisos)
+      const memberDaily = memberWeeklyHours / 5;
+      const absenceDeduction = Number(periodDays.reduce((sum, d) => sum + absenceHoursOn(user.id, d, memberDaily), 0).toFixed(1));
+      const activeAbsence: TeamAbsenceEvent | undefined = effectiveAbsences.find(
+        (a) => a.userId === user.id && a.status === 'active' && periodDays.some((d) => d >= a.startDate && d <= a.endDate)
       );
 
-      userAbsences.forEach(abs => {
-        const dailyImpact = abs.impactHoursPerDay || (memberWeeklyHours / 5);
-
-        if (timeframe === 'today') {
-          const todayIso = '2026-09-16'; // Fecha simulada de trabajo (Miércoles)
-          const isHoliday = COLOMBIA_HOLIDAYS_2026.some(h => h.date === todayIso);
-          if (!isHoliday && todayIso >= abs.startDate && todayIso <= abs.endDate) {
-            absenceDeduction += dailyImpact;
-            activeAbsence = abs;
-          }
-        } else if (timeframe === 'week') {
-          weekDays.forEach(day => {
-            // Regla: No contar fines de semana (weekDays solo tiene L-V) ni festivos
-            if (!day.isHoliday) {
-              if (day.fullDate >= abs.startDate && day.fullDate <= abs.endDate) {
-                absenceDeduction += dailyImpact;
-                activeAbsence = abs;
-              }
-            }
-          });
-        } else if (timeframe === 'month') {
-          // Mes: usar impacto en días hábiles (businessDaysImpact o cálculo)
-          const businessDays = abs.businessDaysImpact || 5;
-          absenceDeduction += businessDays * dailyImpact;
-          activeAbsence = abs;
-        }
-      });
-
       // Compatibilidad con vacationStatus preexistente en perfil
-      if (absenceDeduction === 0 && user.vacationStatus?.onVacation) {
-        absenceDeduction = baseCap;
-      }
+      // Solo si las vacaciones del perfil cubren todo el periodo (antes bastaba la marca, aunque fueran de septiembre)
+      const vacationAll = absenceDeduction === 0 && periodDays.length > 0 && periodDays.every((d) => isOnVacationOn(user.vacationStatus, d));
 
       // Capacidad neta disponible tras deducir ausencias
-      const netCapacity = Math.max(0, Number((baseCap - absenceDeduction).toFixed(1)));
+      const netCapacity = vacationAll ? 0 : Math.max(0, Number((baseCap - absenceDeduction).toFixed(1)));
 
       // Carga planificada/asignada desde tareas reales (Staffing)
       const userTasks = tasks.filter(t => 
@@ -491,32 +546,36 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         t.assignee?.name?.toLowerCase().includes(user.name.toLowerCase()) ||
         t.collaborators?.some(c => c.name?.toLowerCase().includes(user.name.toLowerCase()))
       );
-      const tasksBudgeted = userTasks.reduce((sum, t) => sum + getUserTaskPlannedHours(t, user), 0);
+      // Semana: solo lo que el cronograma pone en la semana elegida (como «Mi Capacidad»). Antes sumaba todas
+      // sus tareas, de cualquier fecha, y por eso la semana siguiente se veía igual que esta.
+      const memberAgenda = agendaFor(userTasks, user, memberWeeklyHours / 5);
+      const tasksBudgeted = agendaHoursIn(memberAgenda.byDay, periodDays);
       let assigned = Number(tasksBudgeted.toFixed(1));
 
       // Horas ejecutadas reales (TimeLogs del usuario o consumedSeconds de sus tareas)
-      const userTimeLogs = (timeLogs || []).filter(l =>
-        l.userId === user.id ||
-        l.userName?.toLowerCase().includes(user.name.toLowerCase())
-      );
-      const fromLogs = userTimeLogs.reduce((acc, l) => acc + (l.durationSeconds / 3600), 0);
-      const fromTasks = userTasks.reduce((acc, t) => acc + ((t.consumedSeconds || 0) / 3600), 0);
-      let executed = Number(Math.max(fromLogs, fromTasks).toFixed(1));
+      // Solo lo registrado en el periodo elegido (misma fuente que «Mi Capacidad»)
+      const executed = isFutureWeek ? 0 : Number(logsOf(user).filter((l) => inPeriod(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0).toFixed(1));
 
-      // Si está en período de vacaciones completo, su carga planificada activa es 0h
-      if (netCapacity === 0 && absenceDeduction > 0) {
+      // Si está en período de vacaciones completo, su carga planificada activa es 0h. Lo que haya cargado sí
+      // cuenta: son horas reales (antes se borraban y «Ejecutado» no cuadraba con «Avance del equipo»).
+      if (netCapacity === 0 && (absenceDeduction > 0 || vacationAll)) {
         assigned = 0;
-        executed = 0;
       }
 
-      if (timeframe === 'today') {
-        assigned = Number((assigned / 5).toFixed(1));
-        executed = Number((executed / 5).toFixed(1));
-      }
 
       const effectiveLoad = Number(Math.max(assigned, executed).toFixed(1));
       const utilPercent = netCapacity > 0 ? Math.round((effectiveLoad / netCapacity) * 100) : 0;
       const diffHours = Number((netCapacity - effectiveLoad).toFixed(1));
+      // Lo que todavía se puede planear (hasta el 85 %, como la agenda y los días de «Mi Capacidad»)
+      // Lo que se puede planear desde hoy (los días pasados ya no tienen espacio), menos ausencias
+      const memberRemaining = periodDays.filter((d) => d >= todayIsoP);
+      const remainingPlannable = vacationAll ? 0 : memberRemaining.reduce((sum, d) => sum + Math.max(0, memberDaily - absenceHoursOn(user.id, d, memberDaily)) * AGENDA_FILL_RATIO, 0);
+      const planFree = Number(Math.max(0, remainingPlannable - agendaHoursIn(memberAgenda.byDay, memberRemaining)).toFixed(1));
+      // Avance: horas cargadas vs. la meta del 80 % de la jornada en los días hábiles YA cerrados del periodo
+      const closedDays = periodDays.filter((d) => d < todayIsoP);
+      const expectedLogged = Number(closedDays.reduce((sum, d) => sum + Math.max(0, memberDaily - absenceHoursOn(user.id, d, memberDaily)) * 0.8, 0).toFixed(1));
+      const closedSet = new Set(closedDays);
+      const loggedClosed = Number(logsOf(user).filter((l) => closedSet.has(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0).toFixed(1));
 
       // Estado de capacidad bajo regla realista (85% capacidad productiva = 35.7h de 42h; 15% = 6.3h chats/mails/reuniones):
       // - available: < 75% (< 31.5h)
@@ -524,8 +583,8 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       // - tight: 86% a 100% (35.8h - 42.0h) -> Al Límite / Atención
       // - overloaded: > 100% (> 42.0h) -> Sobrecarga crítica
       let status: 'optimal' | 'available' | 'overloaded' | 'tight' = 'optimal';
-      if (netCapacity === 0 && absenceDeduction > 0) {
-        status = 'available'; // En descanso aprobado
+      if (periodDays.length === 0 || (netCapacity === 0 && (absenceDeduction > 0 || vacationAll))) {
+        status = 'available'; // En descanso aprobado, o el periodo no tiene días hábiles (fin de semana)
       } else if (effectiveLoad > netCapacity) {
         status = 'overloaded';
       } else if (effectiveLoad > netCapacity * 0.85) {
@@ -539,7 +598,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       return {
         id: user.id,
         name: user.name,
-        role: user.jobTitle || user.officialRole || 'Equipo Uhura',
+        role: userRoleLabel(user, 'Equipo Uhura'),
         initials: user.initials,
         avatarBg: user.avatarBg,
         avatarUrl: user.avatarUrl,
@@ -553,10 +612,18 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         activeAbsence,
         utilPercent,
         diffHours,
+        planFree,
+        // Tareas con horas en el periodo elegido (para el detalle de la persona)
+        periodTasks: Array.from(memberAgenda.byTask.entries())
+          .map(([id, m]) => ({ id, hours: agendaHoursIn(m, periodDays) }))
+          .filter((x) => x.hours > 0)
+          .sort((a, b) => b.hours - a.hours),
+        expectedLogged,
+        loggedClosed,
         status
       };
     });
-  }, [users, absenceEvents, tasks, timeframe]);
+  }, [users, absenceEvents, tasks, timeframe, weekDays, isFutureWeek, allLogs]);
 
   const effectiveUsers = useMemo(() => {
     return users && users.length > 0 ? users : initialUsers;
@@ -602,6 +669,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     const totalAssigned = Number(list.reduce((acc, m) => acc + m.assigned, 0).toFixed(0));
     const totalExecuted = Number(list.reduce((acc, m) => acc + m.executed, 0).toFixed(0));
     const totalAvailable = Number((totalCapacity - totalAssigned).toFixed(0));
+    const totalExpectedLogged = Number(list.reduce((acc, m) => acc + (m.expectedLogged || 0), 0).toFixed(1));
+    const totalLoggedClosed = Number(list.reduce((acc, m) => acc + (m.loggedClosed || 0), 0).toFixed(1));
+    const executedPercent = totalCapacity > 0 ? Math.round((totalExecuted / totalCapacity) * 100) : 0;
     const avgUtilization = totalCapacity > 0 ? Math.round((totalAssigned / totalCapacity) * 100) : 0;
     const overloadedCount = list.filter(m => m.status === 'overloaded').length;
     const tightCount = list.filter(m => m.status === 'tight').length;
@@ -614,6 +684,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       totalAssigned,
       totalExecuted,
       totalAvailable,
+      totalExpectedLogged,
+      totalLoggedClosed,
+      executedPercent,
       avgUtilization,
       overloadedCount,
       tightCount,
@@ -652,47 +725,37 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   // Plan real por día: reparte las horas de cada tarea abierta entre los días hábiles de su ventana
   // (inicio → vencimiento). Tareas sin fechas no se ubican en ningún día (no se inventan fechas).
   const isoOk = (v?: string | null) => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v));
-  const businessDaysBetween = (from: string, to: string) => {
-    let n = 0;
-    const d = new Date(`${from}T00:00:00Z`);
-    const end = new Date(`${to}T00:00:00Z`);
-    while (d <= end && n < 400) {
-      const wd = d.getUTCDay();
-      if (wd !== 0 && wd !== 6) n++;
-      d.setUTCDate(d.getUTCDate() + 1);
-    }
-    return Math.max(1, n);
+  // Plan de cada día = lo que la agenda pone ese día: abiertas (desde hoy, por prioridad y entrega) y
+  // terminadas (donde se trabajaron), así los días pasados no salen vacíos.
+  const loggedOn = (iso: string) =>
+    Number(myTimeLogs.filter((l) => logIso(l) === iso).reduce((sum, l) => sum + (l.durationSeconds || 0) / 3600, 0).toFixed(1));
+  // Días pasados: lo trabajado es la historia del día (incluye horas cargadas en tareas de otros), así un día
+  // pasado nunca dice «Plan 0 h · Hecho N h».
+  const plannedOn = (iso: string) => {
+    const plan = myTasks.reduce((sum, t) => sum + (myAgenda.byTask.get(t.id)?.get(iso) || 0), 0);
+    return Number((iso < todayIsoP ? Math.max(plan, loggedOn(iso)) : plan).toFixed(1));
   };
-  /** Horas que una tarea planifica para un día (prorrateo por días hábiles entre inicio y entrega). */
-  // Agenda por capacidad: las horas se ubican desde el día de trabajo (scheduledDate) llenando la
-  // jornada, sin pasar de la fecha límite (mismo reparto que usa el motor del cronograma).
-  const taskPlanForDay = (t: TaskItem, dayIso: string): number => {
-    const start = isoOk(t.scheduledDate) ? t.scheduledDate!.slice(0, 10) : isoOk(t.dueDate) ? t.dueDate!.slice(0, 10) : null;
-    const due = isoOk(t.dueDate) ? t.dueDate!.slice(0, 10) : start;
-    if (!start || !due || dayIso < start || dayIso > due) return 0;
-    return allocateTaskHours(getUserTaskPlannedHours(t, currentUser), start, due).get(dayIso) || 0;
-  };
-  /** Plan de la semana hasta hoy (incluye tareas ya completadas): base del ritmo personal. */
-  const plannedThroughToday = useMemo(() => {
-    const limit = todayIdx < 0 ? weekDays.length - 1 : todayIdx;
-    return Number(
-      weekDays
-        .slice(0, limit + 1)
-        .reduce((sum, day) => sum + myTasks.reduce((acc, t) => acc + taskPlanForDay(t, day.fullDate), 0), 0)
-        .toFixed(1)
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myTasks, weekDays, todayIdx, currentUser]);
 
-  const plannedByDay = useMemo(() => {
-    return weekDays.map((day) => {
-      const total = myTasks
-        .filter((t) => !t.completed)
-        .reduce((sum, t) => sum + taskPlanForDay(t, day.fullDate), 0);
-      return Number(total.toFixed(1));
+  // Días que se ven en «Mi Capacidad» (28 Nov 2026): Hoy y Semana → la semana (lunes a viernes);
+  // Mes → todos los días hábiles del mes en un calendario de cuadros pequeños.
+  const MONTHS_LONG = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const DAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const gridDays = useMemo(() => {
+    const isos = timeframe === 'month' ? monthWeekdays : weekDays.map((d) => d.fullDate);
+    return isos.map((iso) => {
+      const dt = new Date(`${iso}T12:00:00`);
+      return { iso, dayName: DAY_NAMES[dt.getDay()], dayNum: dt.getDate(), weekday: dt.getDay(), label: `${dt.getDate()} ${MONTHS_ES[dt.getMonth()]}` };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myTasks, weekDays, currentUser]);
+  }, [timeframe, monthWeekdays, weekDays]);
+  const activeDayIso = useMemo(() => {
+    if (selectedDayIso && gridDays.some((d) => d.iso === selectedDayIso)) return selectedDayIso;
+    if (gridDays.some((d) => d.iso === todayIsoP)) return todayIsoP;
+    // Fin de semana o semana pasada: el último día hábil antes de hoy; semana futura: el primer día
+    const past = gridDays.filter((d) => d.iso < todayIsoP);
+    return past.length ? past[past.length - 1].iso : gridDays[0]?.iso || '';
+  }, [selectedDayIso, gridDays, todayIsoP]);
+  const monthGridLabel = (() => { const [y, m] = todayIsoP.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; })();
 
   // Detalle del usuario seleccionado en drawer
   const selectedMemberObj = useMemo(() => {
@@ -702,7 +765,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      <PageHeader title="Capacidad" description={`Disponibilidad y carga · ${weekRangeLabel}`} />
+      <PageHeader title="Capacidad" description={`Disponibilidad y carga · ${timeframe === 'month' ? monthGridLabel.charAt(0).toUpperCase() + monthGridLabel.slice(1) : timeframe === 'today' ? `Hoy, ${Number(todayIsoP.slice(8))} ${MONTHS_ES[Number(todayIsoP.slice(5, 7)) - 1]}` : weekRangeLabel}`} />
       {/* 1. Header Superior de Control de Capacidad */}
       <div className="bg-white p-3 sm:p-4 rounded-2xl border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         {/* Izquierda: Selector de Perspectiva (Mi Capacidad vs Equipo vs Organización) */}
@@ -769,6 +832,39 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
               Mes
             </button>
           </div>
+
+          {/* Navegar semanas (27 Nov 2026): ver si a alguien le cabe lo que se le asigna para más adelante */}
+          {timeframe === 'week' && (
+            <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0" role="group" aria-label="Cambiar de semana">
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => Math.max(0, w - 1))}
+                disabled={weekOffset === 0}
+                className="p-1.5 rounded-lg text-[#334155] hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
+                aria-label="Semana anterior"
+                title="Semana anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeekOffset(0)}
+                className={`px-2 py-1 rounded-lg whitespace-nowrap cursor-pointer ${weekOffset === 0 ? 'text-[#0f172a]' : 'text-[#501f92] hover:bg-white'}`}
+                title={weekOffset === 0 ? weekRangeLabel : 'Volver a esta semana'}
+              >
+                {weekOffset === 0 ? 'Esta semana' : weekOffset === 1 ? 'Próxima semana' : `En ${weekOffset} semanas`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => w + 1)}
+                className="p-1.5 rounded-lg text-[#334155] hover:bg-white cursor-pointer"
+                aria-label="Semana siguiente"
+                title="Semana siguiente"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -793,11 +889,11 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                 {perspective === 'personal' ? myCurrentAssigned.toFixed(1) : currentSummary.totalAssigned}h
               </span>
               <span className="text-xs text-[#64748b] font-medium">
-                asignadas de <strong className="text-[#0f172a] font-mono">{perspective === 'personal' ? periodLegalCapacity.toFixed(1) : currentSummary.totalCapacity}h</strong> disponibles
+                asignadas de <strong className="text-[#0f172a] font-mono">{perspective === 'personal' ? myNetCapacity.toFixed(1) : currentSummary.totalCapacity}h</strong> disponibles
               </span>
             </div>
             <p className="text-xs text-[#64748b] mt-0.5">
-              <strong className="text-[#501f92] font-mono">{perspective === 'personal' ? myCurrentExecuted.toFixed(1) : currentSummary.totalExecuted}h</strong> ya ejecutadas/cargadas ({perspective === 'personal' ? myExecutedPercent : currentSummary.avgUtilization}%)
+              <strong className="text-[#501f92] font-mono">{perspective === 'personal' ? myCurrentExecuted.toFixed(1) : currentSummary.totalExecuted}h</strong> ya ejecutadas/cargadas ({perspective === 'personal' ? myExecutedPercent : currentSummary.executedPercent}%)
             </p>
           </div>
 
@@ -838,7 +934,14 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#64748b] uppercase tracking-wider">
               {perspective === 'personal'
-                ? 'Disponibilidad Neta'
+                ? (
+                  <span className="inline-flex items-center gap-1">
+                    Disponibilidad Neta
+                    <InfoTip label="Disponibilidad neta" hover>
+                      Horas que todavía puedes planear en el periodo. ECO planea hasta el {Math.round(AGENDA_FILL_RATIO * 100)} % de tu jornada ({myPlannable}h de {myNetCapacity}h, sin ausencias); el resto queda para correos, chats y reuniones.
+                    </InfoTip>
+                  </span>
+                )
                 : perspective === 'team'
                 ? 'Estado de Carga de Mi Equipo'
                 : 'Estado de Carga de la Organización'}
@@ -861,20 +964,26 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
               <div>
                 <div className="flex items-baseline gap-2">
                   <span className={`text-2xl font-extrabold font-mono ${
-                    isOverloaded ? 'text-[#dc2626]' : 'text-[#10b981]'
+                    isOverloaded ? 'text-[#dc2626]' : isFullPlan ? 'text-[#d97706]' : 'text-[#10b981]'
                   }`}>
-                    {myAvailableHours > 0 ? `+${myAvailableHours}h` : `${myAvailableHours}h`}
+                    {periodDays.length === 0 || periodClosed || (myRemainingPlannable <= 0 && !isOverloaded) ? '—' : isOverloaded ? `+${myOverHours}h de más` : isFullPlan ? 'Lleno' : `${myAvailableHours}h`}
                   </span>
                   <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] text-[#334155]">
                     {myUtilizationPercent}% utilización
                   </span>
                 </div>
                 <p className="text-xs text-[#64748b] mt-1">
-                  {isOverloaded
-                    ? `Sobrecarga de ${Math.abs(myAvailableHours)}h sobre el límite legal de ${periodLegalCapacity}h.`
-                    : isOptimal
-                    ? `Carga balanceada. Cuentas con ${myAvailableHours}h para nuevas tareas o imprevistos.`
-                    : `Carga liviana. Tienes ${myAvailableHours}h de disponibilidad en el periodo.`}
+                  {periodDays.length === 0
+                    ? (timeframe === 'today' ? 'Hoy no es día hábil.' : 'No hay días hábiles en este periodo.')
+                    : periodClosed
+                    ? 'Este periodo ya pasó: no queda nada por planear.'
+                    : myRemainingPlannable <= 0 && !isOverloaded
+                    ? 'No tienes días disponibles en este periodo (vacaciones o permisos).'
+                    : isOverloaded
+                    ? `Tienes ${myCurrentAssigned}h agendadas y tu jornada del periodo es de ${myNetCapacity}h. Habla con tu líder para mover o repartir.`
+                    : isFullPlan
+                    ? 'Ya no queda espacio para planear más en este periodo.'
+                    : `Puedes planear ${myAvailableHours}h más en este periodo.`}
                 </p>
               </div>
             ) : (
@@ -907,67 +1016,78 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
           </div>
         </div>
 
-        {/* KPI 3: Tu avance / Avance del equipo */}
+        {/* KPI 3: Tu avance / Avance del equipo (28 Nov 2026)
+            Misma regla para la persona y para el equipo: horas cargadas en los días hábiles YA cerrados del
+            periodo vs. la meta del 80 % de la jornada (la de la racha y Bucky), descontando ausencias. Hoy no
+            cuenta hasta que termine. Antes el equipo se medía con «día de la semana × 20 %» contra el 85 % y
+            no cambiaba con Hoy/Semana/Mes, y la persona se medía contra un plan que no era el de su agenda. */}
         {(() => {
-          const dayOfWeek = new Date().getDay(); // 0=Dom, 1=Lun..5=Vie, 6=Sab
-          const businessDayIndex = dayOfWeek === 0 || dayOfWeek === 6 ? 5 : dayOfWeek;
-          const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-          const expectedWeekPct = businessDayIndex * 20;
-          const baseCap = perspective === 'personal' ? periodLegalCapacity : currentSummary.totalCapacity;
-          const productiveTarget = Number((baseCap * 0.85).toFixed(1));
-          const execHours = perspective === 'personal' ? myCurrentExecuted : currentSummary.totalExecuted;
-          // Personal: el ritmo se mide contra lo PLANEADO hasta hoy (tareas agendadas), no contra la
-          // capacidad: sin tareas planeadas no se puede estar «rezagado».
-          const isPersonalPacing = perspective === 'personal';
-          const noPlanYet = isPersonalPacing && plannedThroughToday <= 0;
-          const actualPacingPct = isPersonalPacing
-            ? (plannedThroughToday > 0 ? Math.round((execHours / plannedThroughToday) * 100) : 0)
-            : productiveTarget > 0 ? Math.round((execHours / productiveTarget) * 100) : 0;
-          const pacingDelta = isPersonalPacing ? actualPacingPct - 100 : actualPacingPct - expectedWeekPct;
-          // Textos amables (19 Nov 2026): nada de «Rezagado»
-          const pacingLabel = noPlanYet
-            ? 'Sin plan aún'
-            : pacingDelta > 10
-              ? (isPersonalPacing ? 'Vas adelantado' : 'Equipo adelantado')
-              : pacingDelta < -10
-                ? (isPersonalPacing ? 'Tienes horas por cargar' : 'Faltan horas por cargar')
-                : (isPersonalPacing ? 'Vas al día' : 'Equipo al día');
-          const pacingBadgeClass =
-            pacingDelta > 10
-              ? 'text-[#059669] bg-[#ecfdf5] border-[#a7f3d0]'
-              : pacingDelta < -10
-              ? 'text-[#d97706] bg-[#fffbeb] border-[#fde68a]'
-              : 'text-[#1d4ed8] bg-[#eff6ff] border-[#bfdbfe]';
-
-          return (
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#64748b] uppercase tracking-wider">{perspective === 'personal' ? 'Tu avance' : 'Avance del equipo'}</span>
-                <div className="w-8 h-8 rounded-xl bg-[#eff6ff] text-[#2563eb] flex items-center justify-center">
-                  <TrendingUp className="w-4 h-4" />
+          const isPersonal = perspective === 'personal';
+          const title = isPersonal ? 'Tu avance' : 'Avance del equipo';
+          const expected = isPersonal ? myProgress.expected : currentSummary.totalExpectedLogged;
+          const logged = isPersonal ? myProgress.logged : currentSummary.totalLoggedClosed;
+          const closedDays = isPersonal ? myProgress.closedDays : periodDays.filter((d) => d < todayIsoP).length;
+          const pct = expected > 0 ? Math.round((logged / expected) * 100) : 0;
+          const missing = Number(Math.max(0, expected - logged).toFixed(1));
+          const header = (
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#64748b] uppercase tracking-wider">{title}</span>
+              <div className="w-8 h-8 rounded-xl bg-[#eff6ff] text-[#2563eb] flex items-center justify-center">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+          );
+          if (isFutureWeek) {
+            const planned = isPersonal ? myCurrentAssigned : currentSummary.totalAssigned;
+            return (
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
+                {header}
+                <div>
+                  <span className="text-2xl font-extrabold text-[#0f172a]">Semana futura</span>
+                  <p className="text-xs text-[#64748b] mt-1 leading-relaxed">
+                    Planeado para esa semana: <strong className="font-mono text-[#0f172a]">{planned}h</strong>. El avance se mide cuando empiece.
+                  </p>
                 </div>
               </div>
-
+            );
+          }
+          if (closedDays === 0 || expected <= 0) {
+            const todayLogged = isPersonal
+              ? myProgress.today
+              : Number(displayedMembers.reduce((s, m) => s + logsOf(m).filter((l) => logIso(l) === todayIsoP).reduce((a, l) => a + (l.durationSeconds || 0) / 3600, 0), 0).toFixed(1));
+            return (
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
+                {header}
+                <div>
+                  <span className="text-2xl font-extrabold text-[#0f172a]">{closedDays > 0 ? 'Sin meta en el periodo' : 'Día en curso'}</span>
+                  <p className="text-xs text-[#64748b] mt-1 leading-relaxed">
+                    {periodDays.length === 0 ? 'Hoy no es día hábil. ' : closedDays > 0 ? 'Los días cerrados del periodo fueron ausencias (vacaciones o permisos): no hay horas por cargar. ' : 'Todavía no hay días cerrados en este periodo. '}
+                    {periodDays.includes(todayIsoP) && (
+                      <>Hoy {isPersonal ? 'llevas' : 'el equipo lleva'} <strong className="font-mono text-[#0f172a]">{todayLogged}h</strong> cargadas. El avance se mide al cerrar el día (meta: 80 % de la jornada).</>
+                    )}
+                  </p>
+                </div>
+              </div>
+            );
+          }
+          const onTrack = pct >= 90;
+          const label = onTrack ? (isPersonal ? 'Vas al día' : 'Equipo al día') : (isPersonal ? 'Tienes horas por cargar' : 'Faltan horas por cargar');
+          const badge = onTrack ? 'text-[#059669] bg-[#ecfdf5] border-[#a7f3d0]' : 'text-[#d97706] bg-[#fffbeb] border-[#fde68a]';
+          return (
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
+              {header}
               <div>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-[#0f172a]">{pacingLabel}</span>
-                  {!noPlanYet && (
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border ${pacingBadgeClass}`}>
-                      {pacingDelta >= 0 ? `+${pacingDelta}%` : `${pacingDelta}%`} vs {isPersonalPacing ? 'lo planeado' : 'esperado'}
-                    </span>
-                  )}
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-2xl font-extrabold text-[#0f172a]">{label}</span>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border ${badge}`}>{pct}% de la meta</span>
                 </div>
                 <p className="text-xs text-[#64748b] mt-1 leading-relaxed">
-                  {isPersonalPacing ? (
-                    noPlanYet ? (
-                      <>No tienes tareas agendadas hasta hoy ({dayNames[dayOfWeek]}): nada que medir todavía.</>
-                    ) : (
-                      <>Planeado hasta hoy ({dayNames[dayOfWeek]}): <strong className="font-mono text-[#0f172a]">{plannedThroughToday}h</strong> · cargado: <strong className="font-mono text-[#0f172a]">{execHours.toFixed(1)}h</strong>.</>
-                    )
-                  ) : (
-                    <>Semana al <strong>{expectedWeekPct}%</strong> ({dayNames[dayOfWeek]}). Meta productiva (85%): <strong className="font-mono text-[#0f172a]">{productiveTarget}h</strong>.</>
-                  )}
+                  {closedDays === 1 ? '1 día cerrado' : `${closedDays} días cerrados`}: {isPersonal ? 'cargaste' : 'el equipo cargó'} <strong className="font-mono text-[#0f172a]">{logged}h</strong> de <strong className="font-mono text-[#0f172a]">{expected}h</strong> (meta: 80 % de la jornada, sin ausencias).
+                  {missing > 0 && !onTrack && <> Faltan <strong className="font-mono text-[#0f172a]">{missing}h</strong>.</>}
                 </p>
+                <div className="h-1.5 w-full bg-[#f1f5f9] rounded-full overflow-hidden mt-2">
+                  <div className={`h-full ${onTrack ? 'bg-[#10b981]' : 'bg-[#f59e0b]'}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                </div>
               </div>
             </div>
           );
@@ -983,38 +1103,23 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
           <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#f1f5f9]">
               <div>
-                <h3 className="text-sm font-bold text-[#0f172a]">Distribución de Carga Semanal</h3>
-                <p className="text-xs text-[#64748b]">Disponibilidad configurada de {myDailyCapacity}h/día ({myConfiguredWeeklyHours}h/semana) · Lunes a Viernes</p>
+                <h3 className="text-sm font-bold text-[#0f172a] inline-flex items-center gap-1">
+                  {timeframe === 'month' ? `Distribución de carga · ${monthGridLabel}` : 'Distribución de carga semanal'}
+                  <InfoTip label="Cuánto se planea por día" hover>
+                    Tu jornada es de {myDailyCapacity}h por día ({myConfiguredWeeklyHours}h por semana). ECO planea hasta {Number((myDailyCapacity * AGENDA_FILL_RATIO).toFixed(1))}h por día; el resto queda para correos, chats y reuniones. «Libre» es lo que todavía se puede planear; «Lleno», que ya no cabe más ese día.
+                  </InfoTip>
+                </h3>
               </div>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] text-[#334155]">
-                {weekRangeLabel}
+                {timeframe === 'month' ? `${periodDays.length} días hábiles` : weekRangeLabel}
               </span>
             </div>
 
             {/* 5 Columnas de Días */}
             {(() => {
-              const defaultTodayName = weekDays[todayIdx]?.dayName || 'Lunes';
-              const activeDayName = selectedDayDetail || defaultTodayName;
-
-              const getLogsForDayIndex = (idx: number) => {
-                const isTodayCol = idx === todayIdx;
-                const targetDay = weekDays[idx];
-                const dayDateStr = (targetDay?.date || '').toLowerCase();
-                const fullDateStr = (targetDay?.fullDate || '').toLowerCase();
-                return myTimeLogs.filter((l) => {
-                  const dLow = (l.date || '').toLowerCase().trim();
-                  if (isTodayCol && dLow.startsWith('hoy')) return true;
-                  if (dayDateStr && dLow.includes(dayDateStr)) return true;
-                  if (fullDateStr && dLow.includes(fullDateStr)) return true;
-                  return false;
-                });
-              };
-
-              const dayIdx = Math.max(
-                0,
-                weekDays.findIndex((d) => d.dayName === activeDayName)
-              );
-              const dayLogs = getLogsForDayIndex(dayIdx);
+              const activeDay = gridDays.find((d) => d.iso === activeDayIso);
+              const activeDayName = activeDay ? `${activeDay.dayName.toLowerCase()} ${activeDay.label}` : 'día';
+              const dayLogs = myTimeLogs.filter((l) => logIso(l) === activeDayIso);
 
               const groupedByTask = new Map<
                 string,
@@ -1041,33 +1146,104 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                 dayEntries.reduce((sum, item) => sum + item.hours, 0).toFixed(1)
               );
 
+              // Estado de un día: «Libre» = lo que todavía se puede planear (hasta el 85 %), igual que la agenda.
+              const dayState = (iso: string) => {
+                const plan = plannedOn(iso);
+                const holiday = isColombianHoliday(iso);
+                const absent = holiday ? myDailyCapacity : currentUser ? absenceHoursOn(currentUser.id, iso, myDailyCapacity) : 0;
+                const cap = Math.max(0, myDailyCapacity - absent);
+                const plannable = cap * AGENDA_FILL_RATIO;
+                const isOver = plan > cap + 0.05;
+                const isFull = !isOver && plan >= plannable - 0.05;
+                return { plan, done: loggedOn(iso), cap, plannable, isOver, isFull, holiday, absent: cap === 0, free: Number(Math.max(0, plannable - plan).toFixed(1)), over: Number(Math.max(0, plan - cap).toFixed(1)) };
+              };
+
               return (
                 <>
+                  {timeframe === 'month' ? (
+                    <div>
+                      <div className="grid grid-cols-5 gap-1.5 mb-1.5">
+                        {['Lun', 'Mar', 'Mié', 'Jue', 'Vie'].map((n) => (
+                          <span key={n} className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider text-center">{n}</span>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5" data-testid="capacity-month-grid">
+                        {Array.from({ length: Math.max(0, (gridDays[0]?.weekday || 1) - 1) }).map((_, i) => (
+                          <div key={`pad-${i}`} />
+                        ))}
+                        {gridDays.map((day) => {
+                          const st = dayState(day.iso);
+                          const isToday = day.iso === todayIsoP;
+                          const isSelected = day.iso === activeDayIso;
+                          const isPast = day.iso < todayIsoP;
+                          // Días pasados = historia (lo que se trabajó), en morado; desde hoy, el semáforo del plan
+                          const color = st.absent ? 'bg-[#cbd5e1]' : isPast ? 'bg-[#8a4dff]' : st.isOver ? 'bg-[#dc2626]' : st.isFull ? 'bg-[#f59e0b]' : 'bg-[#10b981]';
+                          return (
+                            <button
+                              key={day.iso}
+                              type="button"
+                              onClick={() => setSelectedDayIso(day.iso)}
+                              title={`${day.dayName} ${day.label}: plan ${st.plan}h · hecho ${st.done}h`}
+                              className={`p-1.5 sm:p-2 rounded-lg border text-left transition-all cursor-pointer min-w-0 ${
+                                isSelected
+                                  ? 'bg-[#faf5ff] border-[#501f92] ring-2 ring-[#501f92]/20'
+                                  : isToday
+                                  ? 'bg-[#fcfaff] border-[#8a4dff]'
+                                  : st.isOver && !isPast
+                                  ? 'bg-[#fffbfa] border-[#fecdd3]'
+                                  : 'bg-[#f8fafc] border-[#e2e8f0] hover:border-[#cbd5e1]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className={`text-[11px] font-bold ${isPast ? 'text-[#94a3b8]' : 'text-[#0f172a]'}`}>{day.dayNum}</span>
+                                {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#8a4dff]" title="Hoy" />}
+                              </div>
+                              <div className="text-[10px] font-mono font-bold text-[#0f172a] leading-tight mt-0.5">{st.holiday ? 'Festivo' : st.absent ? 'Ausente' : `${st.plan}h`}</div>
+                              <div className="h-1 w-full bg-[#e2e8f0] rounded-full overflow-hidden mt-1">
+                                <div className={`h-full ${color}`} style={{ width: `${st.plannable > 0 ? Math.min(100, (st.plan / st.plannable) * 100) : 0}%` }} />
+                              </div>
+                              <div className={`hidden sm:block text-[9px] mt-0.5 truncate ${isPast ? 'text-[#64748b]' : st.isOver ? 'text-[#dc2626] font-semibold' : st.isFull ? 'text-[#b45309] font-semibold' : 'text-[#64748b]'}`}>
+                                {st.absent ? '' : isPast ? (st.done > 0 ? `Hecho ${st.done}h` : 'Sin registro') : st.isOver ? `+${st.over}h de más` : st.isFull ? 'Lleno' : `${st.free}h libre`}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-3 flex-wrap text-[10px] text-[#64748b] mt-2">
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#10b981]" /> Con espacio</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f59e0b]" /> Lleno</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#dc2626]" /> De más</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#cbd5e1]" /> Ausencia</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#8a4dff]" /> Ya pasó (lo trabajado)</span>
+                        <span>Toca un día para ver qué tiene agendado y lo registrado.</span>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                    {weekDays.map((day, idx) => {
-                      const dayAssigned = plannedByDay[idx] || 0;
-                      const logsForCol = getLogsForDayIndex(idx);
-                      const loggedColHours = Number(
-                        logsForCol.reduce((sum, l) => sum + (l.durationSeconds || 0) / 3600, 0).toFixed(1)
-                      );
-                      const dayExecuted = loggedColHours; // solo horas registradas reales
+                    {gridDays.map((day) => {
+                      const st = dayState(day.iso);
+                      const dayAssigned = st.plan;
+                      const dayExecuted = st.done; // solo horas registradas reales
+                      const { isOver, isFull } = st;
+                      const isToday = day.iso === todayIsoP;
 
-                      const isOver = dayAssigned > myDailyCapacity;
-                      const freeHours = Number((myDailyCapacity - dayAssigned).toFixed(1));
-                      const isToday = idx === todayIdx;
-
-                      const dayBarColor = isOver
+                      const isPastDay = day.iso < todayIsoP;
+                      const dayBarColor = isPastDay
+                        ? 'bg-[#8a4dff]'
+                        : isOver
                         ? 'bg-[#dc2626]'
+                        : isFull
+                        ? 'bg-[#f59e0b]'
                         : isToday
                         ? 'bg-[#8a4dff]'
                         : 'bg-[#10b981]';
 
-                      const isSelected = activeDayName === day.dayName;
+                      const isSelected = activeDayIso === day.iso;
 
                       return (
                         <div
-                          key={day.fullDate}
-                          onClick={() => setSelectedDayDetail(day.dayName)}
+                          key={day.iso}
+                          onClick={() => setSelectedDayIso(day.iso)}
                           className={`p-3 rounded-xl border transition-all cursor-pointer ${
                             isSelected
                               ? 'bg-[#faf5ff] border-[#501f92] shadow-xs ring-2 ring-[#501f92]/20'
@@ -1084,26 +1260,27 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                               <span className="w-2 h-2 rounded-full bg-[#8a4dff] animate-pulse" title="Hoy" />
                             )}
                           </div>
-                          <p className="text-[11px] text-[#64748b] mb-2">{day.date}</p>
+                          <p className="text-[11px] text-[#64748b] mb-2">{day.label}</p>
 
                           {/* Barra del Día */}
                           <div className="space-y-1">
                             <div className="flex justify-between text-[10px] font-mono">
                               <span className="text-[#64748b]">Plan:</span>
                               <span className={`font-bold ${isOver ? 'text-[#dc2626]' : 'text-[#0f172a]'}`}>
-                                {dayAssigned}h
+                                {st.holiday ? 'Festivo' : st.absent ? 'Ausente' : `${dayAssigned}h`}
                               </span>
                             </div>
                             <div className="h-2 w-full bg-[#e2e8f0] rounded-full overflow-hidden">
                               <div
-                                style={{ width: `${Math.min(100, (dayAssigned / myDailyCapacity) * 100)}%` }}
+                                style={{ width: `${st.plannable > 0 ? Math.min(100, (dayAssigned / st.plannable) * 100) : 0}%` }}
                                 className={`h-full rounded-full transition-all duration-300 ${dayBarColor}`}
                               />
                             </div>
                             <div className="flex justify-between text-[9px] text-[#64748b] pt-0.5">
-                              <span>{dayExecuted > 0 ? `Hecho: ${dayExecuted}h` : 'Pendiente'}</span>
-                              <span className={isOver ? 'text-[#dc2626] font-semibold' : 'text-[#059669]'}>
-                                {isOver ? `+${(dayAssigned - myDailyCapacity).toFixed(1)}h` : `+${freeHours}h libre`}
+                              <span>{st.holiday ? '' : dayExecuted > 0 ? `Hecho: ${dayExecuted}h` : isPastDay ? 'Sin registro' : st.absent ? 'Ausencia' : 'Pendiente'}</span>
+                              {/* Día pasado = historia: no se muestra espacio libre ni «de más» */}
+                              <span className={isPastDay ? 'text-[#94a3b8]' : isOver ? 'text-[#dc2626] font-semibold' : isFull ? 'text-[#b45309] font-semibold' : 'text-[#059669]'}>
+                                {st.absent || isPastDay ? '' : isOver ? `+${st.over}h de más` : isFull ? 'Lleno' : `+${st.free}h libre`}
                               </span>
                             </div>
                           </div>
@@ -1111,20 +1288,20 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                       );
                     })}
                   </div>
+                  )}
 
                   {/* Agendado para el día seleccionado: para ver qué viene y adelantar trabajo */}
                   {(() => {
-                    const dayIso = weekDays[dayIdx]?.fullDate || '';
+                    const dayIso = activeDayIso;
                     const scheduled = myTasks
-                      .filter((t) => !t.completed && t.status !== 'Done')
-                      .map((t) => ({ task: t, hours: taskPlanForDay(t, dayIso) }))
+                      .map((t) => ({ task: t, hours: Number((myAgenda.byTask.get(t.id)?.get(dayIso) || 0).toFixed(1)) }))
                       .filter((x) => x.hours > 0)
                       .sort((a, b) => b.hours - a.hours);
                     return (
                       <div className="pt-3 border-t border-[#f1f5f9] space-y-2">
                         <div className="flex items-center justify-between">
                           <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider">
-                            Agendado
+                            Tareas agendadas
                           </h4>
                           <span className="text-xs font-mono font-bold text-[#64748b]">
                             {scheduled.reduce((a, x) => a + x.hours, 0).toFixed(1)}h planeadas
@@ -1132,7 +1309,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                         </div>
                         {scheduled.length === 0 ? (
                           <p className="text-xs text-[#94a3b8] py-2.5 text-center bg-[#f8fafc] rounded-xl border border-[#e2e8f0]">
-                            Nada agendado el {activeDayName.toLowerCase()}.
+                            No hay tareas agendadas el {activeDayName}.
                           </p>
                         ) : (
                           <div className="space-y-1.5">
@@ -1144,8 +1321,11 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                                 className="w-full p-2.5 rounded-xl bg-white hover:bg-[#f2ecfb]/60 border border-[#e2e8f0] hover:border-[#8a4dff]/40 flex items-center justify-between gap-3 transition-colors cursor-pointer text-left group"
                               >
                                 <span className="min-w-0">
-                                  <span className="block text-xs font-semibold text-[#0f172a] group-hover:text-[#501f92] truncate">{task.title}</span>
-                                  <span className="block text-[10.5px] text-[#64748b] truncate">{task.projectName || task.clientName || ''}{isoOk(task.dueDate) ? ` · entrega ${task.dueDate!.slice(0, 10)}` : ''}</span>
+                                  <span className="block text-xs font-semibold text-[#0f172a] group-hover:text-[#501f92] truncate">
+                                    {task.title}
+                                    {(task.completed || task.status === 'Done') && <span className="ml-1.5 text-[10px] font-bold text-[#059669]">✓ Terminada</span>}
+                                  </span>
+                                  <span className="block text-[10.5px] text-[#64748b] truncate">{task.projectName || task.clientName || ''}{isoOk(task.dueDate) ? ` · entrega ${Number(task.dueDate!.slice(8, 10))} ${MONTHS_ES[Number(task.dueDate!.slice(5, 7)) - 1]}` : ''}</span>
                                 </span>
                                 <span className="font-mono text-xs font-bold text-[#334155] bg-[#f8fafc] px-2 py-0.5 rounded-lg border border-[#e2e8f0] shrink-0">
                                   {hours.toFixed(1)}h
@@ -1166,7 +1346,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                         <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider">
                           Tiempos registrados
                         </h4>
-                      {dayIdx === todayIdx && (
+                      {activeDayIso === todayIsoP && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f2ecfb] text-[#501f92]">
                           Hoy
                         </span>
@@ -1179,7 +1359,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
                   {dayEntries.length === 0 ? (
                     <p className="text-xs text-[#94a3b8] py-3 text-center bg-[#f8fafc] rounded-xl border border-[#e2e8f0]">
-                      Sin tiempos registrados el {activeDayName.toLowerCase()}.
+                      Sin tiempos registrados el {activeDayName}.
                     </p>
                   ) : (
                     <div className="space-y-1.5">
@@ -1382,7 +1562,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   : isTight
                   ? `⚡ Al Límite (${member.utilPercent}%)`
                   : isAvailable
-                  ? `+${member.diffHours}h disponibles`
+                  ? `+${member.planFree}h para planear`
                   : `En Ritmo (${member.utilPercent}%)`;
 
                 return (
@@ -1487,7 +1667,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                       {/* Pie: Horas Libres */}
                       <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#f1f5f9]">
                         <span className={member.diffHours >= 0 ? 'text-[#059669] font-bold' : 'text-[#dc2626] font-bold'}>
-                          Libre: {member.diffHours >= 0 ? `${member.diffHours}h` : `0h (+${Math.abs(member.diffHours)}h extra)`}
+                          Libre: {member.diffHours >= 0 ? `${member.planFree}h para planear` : `0h (+${Math.abs(member.diffHours)}h de más)`}
                         </span>
                         <span className="text-[#501f92] font-semibold hover:underline">Ver tareas →</span>
                       </div>
@@ -1572,24 +1752,20 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider">
-                  Tareas Asignadas
+                  Tareas del periodo
                 </h4>
-                <span className="text-[11px] text-[#501f92] font-semibold">Semana en curso</span>
+                <span className="text-[11px] text-[#501f92] font-semibold">{timeframe === 'month' ? monthGridLabel.charAt(0).toUpperCase() + monthGridLabel.slice(1) : timeframe === 'today' ? 'Hoy' : weekRangeLabel}</span>
               </div>
 
+              {/* Solo las tareas con horas en el periodo elegido, con sus horas de ese periodo (28 Nov 2026) */}
               <div className="space-y-2">
-                {tasks
-                  .filter(t =>
-                    t.assignee?.id === selectedMemberObj.id ||
-                    t.assignee?.name?.toLowerCase().includes(selectedMemberObj.name.toLowerCase()) ||
-                    t.collaborators?.some(c => c.name?.toLowerCase().includes(selectedMemberObj.name.toLowerCase()))
-                  )
-                  .concat(
-                    tasks.filter(t => t.assignee?.initials === selectedMemberObj.initials)
-                  )
-                  .filter((v, i, a) => a.findIndex(t => t.id === v.id) === i)
-                  .slice(0, 5)
-                  .map((task) => (
+                {selectedMemberObj.periodTasks.length === 0 && (
+                  <p className="text-xs text-[#94a3b8] p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]">No tiene tareas en este periodo.</p>
+                )}
+                {selectedMemberObj.periodTasks.map(({ id, hours }) => {
+                  const task = tasks.find((t) => t.id === id);
+                  if (!task) return null;
+                  return (
                     <div
                       key={task.id}
                       onClick={() => {
@@ -1600,16 +1776,17 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-[#0f172a] group-hover:text-[#501f92] truncate">{task.title}</span>
-                        <span className="font-mono text-[11px] font-bold text-[#501f92]">{task.budgetedHours || task.estimatedHours || 0}h</span>
+                        <span className="font-mono text-[11px] font-bold text-[#501f92]">{hours}h</span>
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-[#64748b]">
                         <span>{task.projectName || task.clientName || 'Proyecto'}</span>
                         <span className="px-1.5 py-0.5 rounded bg-white border border-[#e2e8f0] font-medium">
-                          {task.status}
+                          {getTaskStatusLabel(task.status)}
                         </span>
                       </div>
                     </div>
-                  ))}
+                  );
+                })}
               </div>
             </div>
 
