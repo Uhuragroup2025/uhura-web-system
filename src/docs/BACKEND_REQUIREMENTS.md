@@ -2004,7 +2004,15 @@ Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simu
 * **Margen:** P&G del proyecto con lo facturado contra el costo real (costo por hora ÷ 150 h, §34.33).
 * Permisos: Dirección y Administración ven montos completos; Comercial ve el facturado y el margen agregado, no el costo por persona.
 
-**5. Preguntas para Indunova**
+**5. Cómo se ve en el prototipo (rama `uhura/alegra-2026-12-01`)**
+* **Usuarios › Integraciones › Alegra** (administración): estado de la conexión, última sincronización, «Sincronizar ahora» y «Por conciliar»: NIT sin cliente en ECO («Unir con el cliente…») y facturas sin código de proyecto («Asignar al proyecto…»). Al unir un NIT, sus facturas desde que ECO está en uso piden proyecto.
+* **Dirección y Finanzas:** el cumplimiento del mes y del año se calcula con lo **facturado en Alegra**; al lado, vendido del mes (indicador), por cobrar y cuántos documentos hay por conciliar.
+* **Ficha del cliente:** facturado 2026, 2025 y por cobrar; tabla de facturas con proyecto, «Histórico» (antes de ECO) o «Por conciliar».
+* **Resumen del proyecto** (no lo ven colaboradores): valor vendido o fee, facturado, por cobrar, **ejecutado no facturado** y fechas de facturación (hitos) con su estado: facturado (número), próximo, se factura hoy o sin facturar con fecha pasada.
+* Reglas del prototipo: facturado = subtotal sin IVA; por cobrar = total con IVA menos pagos de las abiertas; anuladas no cuentan; notas crédito restan; USD × TRM de la factura. Ejecutado (proyecto único) = valor vendido × horas ejecutadas ÷ cotizadas (máx. 100 %); ejecutado (fee) = fee × meses transcurridos. Ejecutado no facturado = ejecutado − facturado.
+* Prototipo: `billing/alegraBilling.ts` (datos de ejemplo y reglas), `billing/AlegraIntegrationCard.tsx`, `billing/ProjectBillingCard.tsx`, `DireccionFinanzasView.tsx`, `ClientDetailView.tsx`. En producción no hay datos de ejemplo: sin conexión, el stub de §17.2.
+
+**6. Preguntas para Indunova**
 * ¿Usan la API de Alegra o una exportación? ¿Hay límite de llamadas para importar el histórico?
 * ¿En qué campo de la factura de Alegra conviene poner el código del proyecto?
 * ¿Cuánto tarda la importación inicial y cómo muestran el resultado del cruce por NIT?

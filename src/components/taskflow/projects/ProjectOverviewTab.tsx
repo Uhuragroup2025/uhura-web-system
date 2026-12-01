@@ -33,6 +33,7 @@ import { evaluateProjectHealth, calculateBusinessDays, addBusinessDays } from '.
 import { ProjectTeamTab } from './ProjectTeamTab';
 import { FeeContractSection } from './FeeContractSection';
 import { can } from '../auth/permissions';
+import { ProjectBillingCard } from '../billing/ProjectBillingCard';
 
 interface ProjectOverviewTabProps {
   project: ProjectSummaryItem & {
@@ -170,8 +171,18 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
     setReforecastNote('');
   };
 
+  // Facturación (Alegra): solo quien maneja dinero del proyecto, no colaboradores (1 Dic 2026)
+  const canSeeBilling = !currentUser || ['leader', 'commercial', 'client_relationship', 'executive', 'administrative', 'system_admin'].includes(currentUser.accessLevel || '');
   return (
     <div className="space-y-6">
+      {canSeeBilling && !isInternal && (
+        <ProjectBillingCard
+          projectId={project.id}
+          isFee={!isFixed}
+          budgetedHours={project.budgetedHours || 0}
+          consumedHours={project.consumedHours || 0}
+        />
+      )}
       {/* FEE MENSUAL: contrato, ciclos y renovación */}
       {!isFixed && project.contractStartDate && (
         <FeeContractSection

@@ -3613,6 +3613,8 @@ export const TaskFlowPrototype: React.FC = () => {
                     onUpdateUser={handleUpdateUser}
                     absenceEvents={absenceEvents}
                     onAddAbsenceEvent={(ev) => setAbsenceEvents((prev) => [...prev, ev])}
+                    clients={clients}
+                    projects={projectsList}
                   />
                 )}
 

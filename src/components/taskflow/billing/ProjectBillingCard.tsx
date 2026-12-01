@@ -1,0 +1,96 @@
+/**
+ * Facturación del proyecto (Resumen del proyecto). Prototipo, 1 Dic 2026 (§34.35).
+ * Valor vendido, facturado en Alegra (por el código del proyecto en la factura), fechas de facturación y
+ * «ejecutado no facturado». Solo lo ven quienes manejan dinero del proyecto (no colaboradores).
+ *
+ * Ejecutado = proyecto único: valor vendido × avance en horas (horas ejecutadas ÷ cotizadas, máx. 100 %);
+ *             fee mensual: fee × meses transcurridos del contrato (incluido el mes en curso).
+ * Ejecutado no facturado = ejecutado − facturado (si es positivo).
+ */
+import React from 'react';
+import { Receipt } from 'lucide-react';
+import {
+  useAlegra, invoicesForProject, sumCop, invoicedCop, receivableCop, BILLING_MILESTONES, PROJECT_SOLD_VALUE, formatCop
+} from './alegraBilling';
+import { todayLocalIso } from '../schedule/scheduleEngine';
+
+interface Props {
+  projectId: string;
+  isFee: boolean;
+  budgetedHours: number;
+  consumedHours: number;
+}
+
+export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours }) => {
+  const alegra = useAlegra();
+  const value = PROJECT_SOLD_VALUE[projectId];
+  const invoices = invoicesForProject(projectId, alegra);
+  const milestones = BILLING_MILESTONES.filter((m) => m.projectId === projectId);
+  if (!value && invoices.length === 0 && milestones.length === 0) return null;
+  const today = todayLocalIso();
+  const invoiced = sumCop(invoices);
+  const receivable = sumCop(invoices, receivableCop);
+  let executed = 0;
+  if (value?.monthlyFee && value.feeSince) {
+    const [y0, m0] = value.feeSince.split('-').map(Number);
+    const [y1, m1] = today.split('-').map(Number);
+    executed = value.monthlyFee * Math.max(0, (y1 - y0) * 12 + (m1 - m0) + 1);
+  } else if (value) {
+    executed = value.sold * Math.min(1, budgetedHours > 0 ? consumedHours / budgetedHours : 0);
+  }
+  const executedNotInvoiced = Math.max(0, executed - invoiced);
+  const toInvoice = value ? Math.max(0, (isFee ? executed : value.sold) - invoiced) : 0;
+
+  return (
+    <section className="bg-white rounded-2xl border border-[#e2e8f0] p-5 space-y-3" aria-label="Facturación del proyecto">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-[#0f172a] flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#501f92]" /> Facturación (Alegra)</h3>
+        <span className="text-[11px] text-[#64748b]">Por el código del proyecto en la factura · valores sin IVA</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">{isFee ? 'Fee mensual' : 'Valor vendido'}</span><strong className="text-[#0f172a]">{value ? formatCop(isFee ? value.monthlyFee || 0 : value.sold) : '—'}</strong></div>
+        <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">Facturado</span><strong className="text-[#0f172a]">{formatCop(invoiced)}</strong>{receivable > 0 && <span className="block text-[10px] text-[#64748b]">Por cobrar {formatCop(receivable)}</span>}</div>
+        <div className={`p-2.5 rounded-xl border ${executedNotInvoiced > 0 ? 'bg-[#fffbeb] border-[#fde68a]' : 'bg-[#f8fafc] border-[#e2e8f0]'}`}><span className="block text-[10px] text-[#64748b]">Ejecutado no facturado</span><strong className={executedNotInvoiced > 0 ? 'text-[#b45309]' : 'text-[#0f172a]'}>{formatCop(executedNotInvoiced)}</strong></div>
+        <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">{isFee ? 'Por facturar a la fecha' : 'Por facturar del contrato'}</span><strong className="text-[#0f172a]">{formatCop(toInvoice)}</strong></div>
+      </div>
+
+      {milestones.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-[#e2e8f0]">
+          <table className="w-full text-xs">
+            <thead className="bg-[#f8fafc] text-[#64748b] text-left">
+              <tr><th className="px-3 py-2 font-semibold">Fecha de facturación</th><th className="px-3 py-2 font-semibold">Hito</th><th className="px-3 py-2 font-semibold text-right">Valor</th><th className="px-3 py-2 font-semibold">Estado</th></tr>
+            </thead>
+            <tbody className="divide-y divide-[#f1f5f9]">
+              {milestones.map((m) => {
+                const inv = m.invoiceNumber ? invoices.find((i) => i.number === m.invoiceNumber) : undefined;
+                const late = !inv && m.date < today;
+                return (
+                  <tr key={`${m.projectId}-${m.label}`}>
+                    <td className="px-3 py-2 whitespace-nowrap">{m.date}</td>
+                    <td className="px-3 py-2">{m.label}</td>
+                    <td className="px-3 py-2 text-right font-mono">{formatCop(m.amount)}</td>
+                    <td className="px-3 py-2">
+                      {inv
+                        ? <span className="text-[#047857] font-semibold">Facturado · {inv.number}{inv.status === 'paid' ? ' · pagado' : ' · por cobrar'}</span>
+                        : late
+                        ? <span className="text-[#b45309] font-semibold">Sin facturar (fecha pasada)</span>
+                        : m.date === today
+                        ? <span className="text-[#1d4ed8] font-semibold">Se factura hoy</span>
+                        : <span className="text-[#64748b]">Próximo</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {invoices.some((i) => i.kind === 'credit_note' || i.status === 'void') && (
+        <p className="text-[10.5px] text-[#94a3b8]">
+          Incluye {invoices.filter((i) => i.kind === 'credit_note').map((i) => `nota crédito ${i.number} (${formatCop(invoicedCop(i))})`).join(', ')}
+          {invoices.some((i) => i.status === 'void') ? `${invoices.some((i) => i.kind === 'credit_note') ? '; ' : ''}anuladas que no cuentan: ${invoices.filter((i) => i.status === 'void').map((i) => i.number).join(', ')}` : ''}.
+        </p>
+      )}
+    </section>
+  );
+};

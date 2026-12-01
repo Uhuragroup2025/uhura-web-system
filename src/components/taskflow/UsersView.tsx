@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
 import { userRoleLabel } from './userRoleLabel';
+import { AlegraIntegrationCard } from './billing/AlegraIntegrationCard';
+import type { ClientProfile, ProjectSummaryItem } from './types';
 
 interface UsersViewProps {
   users: UserItem[];
@@ -36,6 +38,9 @@ interface UsersViewProps {
   onSelectUser?: (userId: string | null) => void;
   absenceEvents?: TeamAbsenceEvent[];
   onAddAbsenceEvent?: (event: TeamAbsenceEvent) => void;
+  /** Para la integración con Alegra (clientes y proyectos de ECO). */
+  clients?: ClientProfile[];
+  projects?: ProjectSummaryItem[];
 }
 
 // Datos simulados del prototipo (sin credenciales ni URLs reales)
@@ -60,7 +65,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
   selectedUserId: initialSelectedUserId = null,
   onSelectUser,
   absenceEvents = [],
-  onAddAbsenceEvent
+  onAddAbsenceEvent,
+  clients = [],
+  projects = []
 }) => {
   // Integraciones: system_admin gestiona; executive consulta; el resto no ve la pestaña.
   const viewerLevel = currentUser ? getUserAccessLevel(currentUser) : 'collaborator';
@@ -243,6 +250,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
       </div>
 
       {activeTab === 'integrations' && canSeeIntegrations ? (
+        <div className="space-y-4">
+        <AlegraIntegrationCard clients={clients} projects={projects} canManage={canManageIntegrations} />
         <GoogleCalendarIntegrationCard
           state={calendarState}
           unmatched={unmatchedEvents}
@@ -252,6 +261,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           onChangeState={setCalendarState}
           onResolveUnmatched={handleResolveUnmatched}
         />
+        </div>
       ) : activeTab === 'directory' ? (
         <>
           {/* Filter Row */}
