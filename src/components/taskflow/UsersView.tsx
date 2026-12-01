@@ -24,6 +24,9 @@ import {
   Plug
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
+import { userRoleLabel } from './userRoleLabel';
+import { AlegraIntegrationCard } from './billing/AlegraIntegrationCard';
+import type { ClientProfile, ProjectSummaryItem } from './types';
 
 interface UsersViewProps {
   users: UserItem[];
@@ -35,6 +38,9 @@ interface UsersViewProps {
   onSelectUser?: (userId: string | null) => void;
   absenceEvents?: TeamAbsenceEvent[];
   onAddAbsenceEvent?: (event: TeamAbsenceEvent) => void;
+  /** Para la integración con Alegra (clientes y proyectos de ECO). */
+  clients?: ClientProfile[];
+  projects?: ProjectSummaryItem[];
 }
 
 // Datos simulados del prototipo (sin credenciales ni URLs reales)
@@ -59,7 +65,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
   selectedUserId: initialSelectedUserId = null,
   onSelectUser,
   absenceEvents = [],
-  onAddAbsenceEvent
+  onAddAbsenceEvent,
+  clients = [],
+  projects = []
 }) => {
   // Integraciones: system_admin gestiona; executive consulta; el resto no ve la pestaña.
   const viewerLevel = currentUser ? getUserAccessLevel(currentUser) : 'collaborator';
@@ -228,7 +236,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
             )}
           </div>
 
-          {activeTab === 'directory' && (
+          {/* Invitar personas: solo el administrador del sistema (30 Nov 2026) */}
+          {activeTab === 'directory' && viewerLevel === 'system_admin' && (
             <button
               onClick={onInviteUser}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] text-white text-xs font-bold hover:bg-[#381566] shadow-2xs transition-all cursor-pointer"
@@ -241,6 +250,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
       </div>
 
       {activeTab === 'integrations' && canSeeIntegrations ? (
+        <div className="space-y-4">
+        <AlegraIntegrationCard clients={clients} projects={projects} canManage={canManageIntegrations} />
         <GoogleCalendarIntegrationCard
           state={calendarState}
           unmatched={unmatchedEvents}
@@ -250,6 +261,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           onChangeState={setCalendarState}
           onResolveUnmatched={handleResolveUnmatched}
         />
+        </div>
       ) : activeTab === 'directory' ? (
         <>
           {/* Filter Row */}
@@ -341,8 +353,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
                               <p className="text-xs text-[#6b7280]">
                                 {user.email || <span className="italic text-[#94a3b8]">Sin correo</span>}
                               </p>
-                              {user.jobTitle && (
-                                <p className="text-[11px] font-medium text-[#501f92] mt-0.5">{user.jobTitle}</p>
+                              {userRoleLabel(user) && (
+                                <p className="text-[11px] font-medium text-[#501f92] mt-0.5">{userRoleLabel(user)}</p>
                               )}
                             </div>
                           </div>
@@ -391,7 +403,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                                   </div>
                                   <div className="min-w-0">
                                     <p className="font-semibold text-xs text-[#111827] truncate">{leaderObj.name}</p>
-                                    <p className="text-[10px] text-[#6b7280] truncate">{leaderObj.jobTitle || leaderObj.role}</p>
+                                    <p className="text-[10px] text-[#6b7280] truncate">{userRoleLabel(leaderObj)}</p>
                                   </div>
                                 </div>
                               );

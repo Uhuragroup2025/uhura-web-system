@@ -52,11 +52,17 @@ import {
 import { getUserAccessLevel, can } from './auth/permissions';
 import { makePersonMatcher, getTaskRelation, isProjectResponsible, makeTaskProjectResolver, isScheduledForDay, makeTaskComparator, isUrgentTask, taskScheduleDate } from './auth/taskVisibility';
 import { initialUsers, initialAbsenceEvents } from './mockData';
+import { buildLoadContext } from './schedule/teamLoadAdvisor';
+import { priorityRank } from './schedule/personalAgenda';
+import { PLANNING_RATIO, todayLocalIso } from './schedule/scheduleEngine';
+import { isWaitingOnDependencies, pendingPredecessors } from './tasks/taskDependencies';
 import { processTeamLifeEvents } from './copilot/teamLifeEngine';
 import { calculateBusinessDays, nextColombianHoliday } from './health/projectHealthEngine';
 import { TeamHumanProfileModal } from './copilot/TeamHumanProfileModal';
 import { UserAvatar } from './UserAvatar';
 import { getOperationalQuote } from './newbusiness/quoteRules';
+import { userRoleLabel } from './userRoleLabel';
+import { STREAK_MIN_RATIO } from './time/dayStreak';
 
 export interface MiDiaViewProps {
   tasks: TaskItem[];
@@ -108,7 +114,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   onToggleTask,
   onQuickLogHours,
   loggedHoursToday = 5.5,
-  configuredCapacityHours = 8.0,
+  configuredCapacityHours = 8,
   targetDayHours = 8.0,
   onNavigateToView,
   onOpenOpportunity,
@@ -167,11 +173,19 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     return Boolean(p && myProjectIds.has(p.id));
   };
 
-  const todayIsoForTasks = new Date().toISOString().split('T')[0];
+  const todayIsoForTasks = todayLocalIso();
   // Mi Día = solo lo que el cronograma pone para hoy (incluye ventana en curso y vencidas).
   // La prioridad «urgente» no mete una tarea al día: solo la ordena primero.
   const isTodayOrDue = (t: TaskItem) => isScheduledForDay(t, todayIsoForTasks);
-  const compareTasks = useMemo(() => makeTaskComparator(todayIsoForTasks), [todayIsoForTasks]);
+  // Orden de Mi Día = orden de la agenda (27 Nov 2026): vencidas, luego prioridad (Urgente → Baja), luego entrega
+  const compareTasks = useMemo(() => {
+    const byDate = makeTaskComparator(todayIsoForTasks);
+    return (a: TaskItem, b: TaskItem) => {
+      if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
+      const overdue = (t: TaskItem) => { const d = taskScheduleDate(t); return d && d < todayIsoForTasks && !t.completed ? 0 : 1; };
+      return overdue(a) - overdue(b) || priorityRank(String(a.priority || '')) - priorityRank(String(b.priority || '')) || byDate(a, b);
+    };
+  }, [todayIsoForTasks]);
 
   const assignedTasks = useMemo(() => {
     return tasks
@@ -180,7 +194,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         if (activeTimer?.taskId === t.id) return true;
         const relation = getTaskRelation(t, identity, matchesMe);
         if (relation === 'reviewer') return true;
-        if (relation === 'owner' && isTodayOrDue(t)) return true;
+        // «Se habilita cuando termine…»: mientras espera, va en «En espera», no en lo de hoy
+        if (relation === 'owner' && isTodayOrDue(t) && !isWaitingOnDependencies(t, tasks)) return true;
         return false;
       })
       .sort(compareTasks);
@@ -194,7 +209,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const upcomingTasks = useMemo(() => {
     if (activeUserTasks.some((t) => !t.completed && getTaskRelation(t, identity, matchesMe) === 'owner')) return [];
     return tasks
-      .filter((t) => !t.completed && !t.isArchived && getTaskRelation(t, identity, matchesMe) === 'owner' && !activeUserTasks.includes(t))
+      .filter((t) => !t.completed && !t.isArchived && t.status !== 'Review' && getTaskRelation(t, identity, matchesMe) === 'owner' && !activeUserTasks.includes(t) && !isWaitingOnDependencies(t, tasks)) // entregadas (en revisión) no se «adelantan»
       .sort(compareTasks)
       .slice(0, 5);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,6 +225,17 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     [tasks, identity, matchesMe]
   );
   const [showFollowed, setShowFollowed] = useState(false);
+
+  // En espera: mis tareas que se habilitan cuando terminen otras (27 Nov 2026)
+  const waitingTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => !t.isArchived && getTaskRelation(t, identity, matchesMe) === 'owner' && isWaitingOnDependencies(t, tasks))
+        .sort(compareTasks),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, identity, matchesMe, compareTasks]
+  );
+  const [showWaiting, setShowWaiting] = useState(true);
 
   // 3. MATRIZ DE PERSPECTIVA POR ROL — EVALUACIÓN DE ELEMENTOS DE ATENCIÓN
   // #146 (en producción, orbit-00092-jns): tareas propias abiertas urgentes, que inician hoy o
@@ -279,6 +305,29 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessLevel, activeUserTasks, tasks, myProjectIds]);
 
+  // Agenda de cada persona (27 Nov 2026): cuánto le toca hoy a cada tarea y qué no cabe antes de su entrega
+  const loadCtx = useMemo(
+    () => buildLoadContext({ allTasks: tasks, users: effectiveUserList, absences: absenceEvents && absenceEvents.length > 0 ? absenceEvents : initialAbsenceEvents }),
+    [tasks, effectiveUserList, absenceEvents]
+  );
+  const myKey = identity?.id || '';
+  const agendaToday = (t: TaskItem) => Number((loadCtx.agendaOf(myKey).byTask.get(t.id)?.get(todayIsoForTasks) || 0).toFixed(1));
+  // No cabe antes de la entrega: las propias y, para quien lidera, las de sus proyectos
+  const lateTasks = useMemo(() => {
+    const out: { task: TaskItem; missingHours: number; due: string; overdue: boolean; mine: boolean; person: string }[] = [];
+    loadCtx.agendas.forEach((ag, key) => {
+      ag.late.forEach((l) => {
+        const t = loadCtx.taskById.get(l.id);
+        if (!t || t.isArchived) return;
+        const mine = key === myKey;
+        if (!mine && (accessLevel === 'collaborator' || !inMyScope(t))) return;
+        out.push({ task: t, missingHours: l.missingHours, due: l.due, overdue: l.overdue, mine, person: t.assignee?.name || '' });
+      });
+    });
+    return out.sort((a, b) => Number(b.mine) - Number(a.mine) || a.due.localeCompare(b.due));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadCtx, myKey, accessLevel, myProjectIds]);
+
   // New Business que requiere acción (cotizaciones pendientes de aprobación o briefs por dimensionar)
   const newBusinessActions = useMemo(() => {
     if (!['leader', 'commercial', 'executive', 'system_admin'].includes(accessLevel)) {
@@ -307,7 +356,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     if (!['client_relationship', 'commercial', 'leader', 'executive', 'system_admin'].includes(accessLevel)) {
       return { clientDependencies: [], laterDependenciesCount: 0 };
     }
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = todayLocalIso();
     const allDeps: Array<ProjectDependency & { projectId: string; projectName: string; clientName: string; phaseName?: string; delayDays: number; daysLeft: number }> = [];
     let later = 0;
 
@@ -352,6 +401,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     ownBlockedTasks.length +
     (accessLevel !== 'collaborator' ? teamBlockedTasks.length : 0) +
     overtimeRisks.length +
+    lateTasks.length +
     newBusinessActions.length +
     fiscalPendingActions.length;
 
@@ -370,14 +420,19 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   }, [timeLogs, currentUser, currentUserId, currentUserName]);
 
   // Horas asignadas de tareas activas
+  // Carga de hoy = lo que la agenda pone hoy (antes: 2 h por tarea sin horas y la tarea completa en un día)
   const assignedHoursToday = useMemo(() => {
-    return activeUserTasks
-      .filter((t) => !t.completed)
-      .reduce((sum, t) => sum + (t.budgetedHours || 2), 0);
-  }, [activeUserTasks]);
+    return Number((loadCtx.agendaOf(myKey).byDay.get(todayIsoForTasks) || 0).toFixed(1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadCtx, myKey]);
 
-  const availableCapacityHours = Math.max(0, configuredCapacityHours - assignedHoursToday);
-  const isOverCapacity = assignedHoursToday > configuredCapacityHours;
+  // Lo que se planea en un día = 85 % de la jornada de la persona (regla global). Antes: 8 h fijas.
+  const dayJornada = currentUser?.capacityHours ? currentUser.capacityHours / 5 : configuredCapacityHours;
+  const plannableToday = Number((dayJornada * PLANNING_RATIO).toFixed(1));
+  const availableCapacityHours = Math.max(0, plannableToday - assignedHoursToday);
+  const isOverCapacity = assignedHoursToday > plannableToday + 0.05;
+  // Meta de registro del día = 80 % de la jornada (la misma de la racha y del cierre del día)
+  const logGoalHours = Number(((currentUser?.capacityHours ? currentUser.capacityHours / 5 : targetDayHours) * STREAK_MIN_RATIO).toFixed(1));
 
   const isExecutive = accessLevel === 'executive';
 
@@ -391,7 +446,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   }, [absenceEvents]);
 
   // Fecha de referencia canónica de ECO UAT actual: 19 de Octubre 2026
-  const referenceDateStr = new Date().toISOString().slice(0, 10); // fecha real de hoy
+  const referenceDateStr = todayLocalIso(); // fecha real de hoy (hora local)
 
   // Radar de ausencias próximas (próximos 14 días o activas)
   const upcomingVacations = useMemo(() => {
@@ -421,7 +476,9 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         (new Date(endDateEffective).getTime() - new Date(abs.startDate).getTime()) / (1000 * 60 * 60 * 24)
       ) + 1;
 
-      if (diffDays >= 0 && diffDays <= 14) {
+      // Las que empiezan en los próximos 14 días y las que ya están en curso (antes solo las futuras)
+      const ongoing = diffDays < 0 && endDateEffective >= referenceDateStr;
+      if ((diffDays >= 0 && diffDays <= 14) || ongoing) {
         list.push({
           id: abs.id,
           userId: abs.userId,
@@ -429,7 +486,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
           user: targetUser,
           startDate: abs.startDate,
           endDate: endDateEffective,
-          daysRemaining: diffDays,
+          daysRemaining: ongoing ? -1 : diffDays,
           title: abs.title,
           notes: abs.notes,
           isUrgent: diffDays <= 3,
@@ -643,7 +700,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                           {dep.phaseName ? ` · para ${dep.phaseName}` : ''}
                           {dep.delayDays > 0
                             ? dep.blocking
-                              ? ' · está frenando esa fase'
+                              ? ' · está frenando ese entregable'
                               : ' · vencido'
                             : dep.daysLeft === 0
                               ? ' · se necesita hoy'
@@ -740,6 +797,29 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                     </div>
                   );
                 })}
+
+                {/* 4b. No cabe antes de la entrega (agenda, 27 Nov 2026) */}
+                {lateTasks.map(({ task: t, missingHours, due, overdue, mine, person }) => (
+                  <div
+                    key={`late-${t.id}`}
+                    onClick={() => onOpenTaskDetail(t.id)}
+                    className="p-3 rounded-xl bg-white border border-[#e2e8f0] hover:border-[#fca5a5] hover:bg-[#fef2f2]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cursor-pointer transition-all group shadow-2xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <Clock className="w-4 h-4 text-[#dc2626] shrink-0" />
+                      <span className="font-bold text-[#0f172a] group-hover:text-[#dc2626] transition-colors truncate">{t.title}</span>
+                      <span className="px-2 py-0.5 rounded-lg bg-[#fef2f2] text-[#b91c1c] font-bold border border-[#fecaca] text-[10px] shrink-0">
+                        {overdue
+                          ? `Vencida · ${mine ? 'te faltan' : 'faltan'} ${missingHours} h`
+                          : `${mine ? 'No te cabe' : `A ${person.split(' ')[0]} no le cabe`} antes del ${formatDate(due)} · faltan ${missingHours} h`}
+                      </span>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg text-[#dc2626] group-hover:bg-[#fef2f2] text-xs font-semibold transition-colors self-start sm:self-auto shrink-0 inline-flex items-center gap-1">
+                      <span>{mine ? 'Mover fecha o avisar' : 'Reasignar o mover'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    </span>
+                  </div>
+                ))}
 
                 {/* 5. New business: Brief asignado / Scoping pendiente */}
                 {newBusinessActions.map((opp) => {
@@ -897,7 +977,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 >
                   {isOverCapacity
                     ? `⚠️ Carga alta: ${assignedHoursToday.toFixed(1)}h planificadas`
-                    : `🟢 Carga saludable: ${assignedHoursToday.toFixed(1)}h / ${configuredCapacityHours}h`}
+                    : `🟢 Carga saludable: ${assignedHoursToday.toFixed(1)}h / ${plannableToday}h`}
                 </span>
               </div>
             </div>
@@ -995,6 +1075,12 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                                 </span>
                               )}
 
+                              {!task.completed && agendaToday(task) > 0 && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]" title="Horas que tu agenda pone hoy para esta tarea (por prioridad y entrega)">
+                                  Hoy ~{agendaToday(task)} h
+                                </span>
+                              )}
+
                               {task.isRework && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#fee2e2] text-[#991b1b]">
                                   Ajuste R{task.reworkRound || 1}
@@ -1064,6 +1150,39 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* En espera: se habilitan cuando terminen otras tareas; llega «Ya puedes empezar» */}
+            {waitingTasks.length > 0 && (
+              <div className="pt-3 border-t border-[#f1f5f9]">
+                <button
+                  type="button"
+                  onClick={() => setShowWaiting(!showWaiting)}
+                  className="w-full flex items-center justify-between text-xs font-semibold text-[#92400e] hover:text-[#0f172a] cursor-pointer"
+                  aria-expanded={showWaiting}
+                >
+                  <span>En espera · {waitingTasks.length} tarea{waitingTasks.length !== 1 ? 's' : ''} que se habilita{waitingTasks.length !== 1 ? 'n' : ''} cuando terminen otras</span>
+                  <ChevronRight className={`w-4 h-4 transition-transform ${showWaiting ? 'rotate-90' : ''}`} />
+                </button>
+                {showWaiting && (
+                  <ul className="mt-2 space-y-1.5">
+                    {waitingTasks.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTaskDetail(t.id)}
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#fffbeb] hover:bg-[#fef3c7] text-left text-xs cursor-pointer"
+                        >
+                          <span className="flex-1 min-w-0 truncate text-[#334155] font-semibold">{t.title}</span>
+                          <span className="shrink-0 text-[#92400e] truncate max-w-[55%]">
+                            Espera: {pendingPredecessors(t, tasks).map((p) => `${p.title}${p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}`).join(' · ')}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
 
@@ -1144,20 +1263,20 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
               <div className="p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-[#0f172a]">
-                    Horas registradas hoy: <span className="font-mono text-sm text-[#501f92]">{loggedHoursToday.toFixed(1)}h</span> / {targetDayHours.toFixed(1)}h
+                    Horas registradas hoy: <span className="font-mono text-sm text-[#501f92]">{loggedHoursToday.toFixed(1)}h</span> / {logGoalHours.toFixed(1)}h
                   </span>
                   <span className="text-[#64748b] font-medium text-[11px]">
-                    {loggedHoursToday >= targetDayHours
-                      ? '✓ Jornada cubierta'
-                      : `${(targetDayHours - loggedHoursToday).toFixed(1)}h para objetivo`}
+                    {loggedHoursToday >= logGoalHours
+                      ? '✓ Referencia del día cumplida'
+                      : `${(logGoalHours - loggedHoursToday).toFixed(1)}h para la referencia del día`}
                   </span>
                 </div>
 
                 <div className="w-full h-2.5 bg-[#e2e8f0] rounded-full overflow-hidden">
                   <div
-                    style={{ width: `${Math.min(100, (loggedHoursToday / targetDayHours) * 100)}%` }}
+                    style={{ width: `${Math.min(100, (loggedHoursToday / (logGoalHours || 1)) * 100)}%` }}
                     className={`h-full rounded-full transition-all duration-300 ${
-                      loggedHoursToday >= targetDayHours ? 'bg-[#10b981]' : 'bg-[#8a4dff]'
+                      loggedHoursToday >= logGoalHours ? 'bg-[#10b981]' : 'bg-[#8a4dff]'
                     }`}
                   />
                 </div>
@@ -1193,7 +1312,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         <aside className="w-full xl:w-84 shrink-0 space-y-4">
           {/* Próximo festivo (antes en Capacidad): ayuda a planear la semana */}
           {(() => {
-            const next = nextColombianHoliday(new Date().toISOString().slice(0, 10));
+            const next = nextColombianHoliday(todayLocalIso());
             if (!next) return null;
             const label = new Date(`${next}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
             return (
@@ -1233,7 +1352,9 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
               <div className="space-y-3">
                 {upcomingVacations.map((vac) => {
                   const isSoon = vac.daysRemaining <= 2; // resalta solo por cercanía, nunca por persona
-                  const daysBadgeText = vac.daysRemaining === 0
+                  const daysBadgeText = vac.daysRemaining < 0
+                    ? 'En curso'
+                    : vac.daysRemaining === 0
                     ? 'Inicia hoy'
                     : vac.daysRemaining === 1
                     ? 'Mañana'
@@ -1272,7 +1393,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                             {vac.userName}
                           </h4>
                           <p className="text-[11px] text-[#64748b] truncate mt-0.5">
-                            {vac.user?.jobTitle || ''}
+                            {userRoleLabel(vac.user)}
                           </p>
                           <p className="text-[11px] font-medium text-[#334155] mt-1">
                             <strong>{formatDate(vac.startDate)} al {formatDate(vac.endDate)}</strong>
@@ -1282,7 +1403,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
                       {/* Prompt funcional y empático */}
                       <div className="mt-3 text-[11px] text-[#475569] leading-relaxed">
-                        <strong className="text-[#0f172a]">Para tener en cuenta:</strong> {vac.userName.split(' ')[0]} estará ausente. Si compartes tareas o clientes, coordina entregas antes de esa fecha.
+                        <strong className="text-[#0f172a]">Para tener en cuenta:</strong> {vac.daysRemaining < 0 ? `${vac.userName.split(' ')[0]} está ausente ahora. Si compartes tareas o clientes, coordina con su líder hasta que regrese.` : `${vac.userName.split(' ')[0]} estará ausente. Si compartes tareas o clientes, coordina entregas antes de esa fecha.`}
                       </div>
                     </div>
                   );

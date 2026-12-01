@@ -115,7 +115,7 @@ export const Components: React.FC = () => {
 
   const sampleTabs = [
     { id: 'tareas', label: 'Tareas', icon: <FolderKanban className="w-4 h-4" />, badge: 14 },
-    { id: 'backlog', label: 'Backlog', icon: <Layers className="w-4 h-4" />, badge: '5 fases' },
+    { id: 'backlog', label: 'Backlog', icon: <Layers className="w-4 h-4" />, badge: '5 entregables' },
     { id: 'horas', label: 'Horas', icon: <Clock className="w-4 h-4" />, badge: '128h' },
     { id: 'equipo', label: 'Equipo', icon: <LayoutGrid className="w-4 h-4" /> },
     { id: 'config', label: 'Ajustes', icon: <Settings className="w-4 h-4" />, disabled: true }

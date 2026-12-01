@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, Monitor } from 'lucide-react';
 import type { HardwareAsset, ProjectSummaryItem, UserItem } from '../types';
 import { ChipMultiSelect } from './ChipMultiSelect';
+import { COST_PRODUCTIVE_HOURS_PER_MONTH } from '../costRules';
 
-/** Horas productivas por mes para depreciación: 42 h/semana × 52 / 12. */
-export const PRODUCTIVE_HOURS_PER_MONTH = (42 * 52) / 12;
+/** Horas productivas por mes (misma base que el costo por hora de las personas): 150 h = 85 % de 176 h. */
+export const PRODUCTIVE_HOURS_PER_MONTH = COST_PRODUCTIVE_HOURS_PER_MONTH;
 
 export function hardwareMonthlyDepreciation(a: Pick<HardwareAsset, 'purchaseValue' | 'usefulLifeMonths'>): number | null {
   if (!a.usefulLifeMonths || a.usefulLifeMonths <= 0) return null;

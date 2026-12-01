@@ -35,6 +35,8 @@ import {
   OrbitView
 } from './types';
 import { formatCurrency, formatHours } from '../../utils/formatters';
+import { can } from './auth/permissions';
+import { COMPANY_INVOICED_BY_MONTH, useAlegra, pendingReconciliation, allInvoices, receivableCop, sumCop, formatMillions, projectMargins } from './billing/alegraBilling';
 
 interface DireccionFinanzasViewProps {
   opportunities?: NewBusinessOpportunity[];
@@ -42,6 +44,8 @@ interface DireccionFinanzasViewProps {
   tasks?: TaskItem[];
   timeLogs?: TimeLog[];
   currentUser?: UserItem;
+  /** Personas con su historial de compensación: solo para el margen agregado (nunca se muestra el costo por persona). */
+  users?: UserItem[];
   onNavigateToView?: (view: OrbitView, targetId?: string | null) => void;
   onSelectOpportunity?: (oppId: string) => void;
 }
@@ -60,6 +64,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
   tasks = [],
   timeLogs = [],
   currentUser,
+  users = [],
   onNavigateToView,
   onSelectOpportunity
 }) => {
@@ -124,20 +129,22 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
   }, [clients]);
 
   // TOTAL COMERCIAL CALCULADO POR ECO PARA EL MES SELECCIONADO
-  const computedCommercialForSelectedMonthCOP = useMemo(() => {
-    if (selectedMonth === '2026-01') return 365000000;
-    if (selectedMonth === '2026-02') return 340000000;
-    if (selectedMonth === '2026-03') return 410000000;
-    if (selectedMonth === '2026-04') return 330000000;
-    if (selectedMonth === '2026-05') return 295000000;
-    if (selectedMonth === '2026-06') return 380000000;
-    if (selectedMonth === '2026-07') return 430000000;
-    if (selectedMonth === '2026-08') return 320000000;
-    if (selectedMonth === '2026-09') return 305000000;
-    if (selectedMonth === '2026-10') return 360000000;
-    if (selectedMonth === '2026-12') return monthlyActiveFeesCOP;
-    return soldFromNewBusinessCOP + monthlyActiveFeesCOP;
-  }, [selectedMonth, soldFromNewBusinessCOP, monthlyActiveFeesCOP]);
+  // Cumplimiento sobre lo FACTURADO en Alegra (Dirección, 30 Nov 2026: así se liquidan comisiones). Lo vendido
+  // (New Business ganado + fees activos) se muestra aparte como indicador.
+  const computedCommercialForSelectedMonthCOP = useMemo(() => COMPANY_INVOICED_BY_MONTH[selectedMonth] ?? 0, [selectedMonth]);
+  const soldIndicatorThisMonthCOP = soldFromNewBusinessCOP + monthlyActiveFeesCOP;
+  const alegra = useAlegra();
+  const alegraPending = useMemo(() => pendingReconciliation(clients, alegra), [clients, alegra]);
+  const receivableTotalCOP = useMemo(() => sumCop(allInvoices(alegra), receivableCop), [alegra]);
+  // Margen agregado por proyecto y total (§34.33): Comercial lo ve; el costo por persona no se muestra a nadie aquí
+  const marginRows = useMemo(() => projectMargins(tasks, timeLogs, users, alegra), [tasks, timeLogs, users, alegra]);
+  const marginTotals = useMemo(() => {
+    const invoiced = marginRows.reduce((a, r) => a + r.invoiced, 0);
+    const cost = marginRows.reduce((a, r) => a + r.hoursCost, 0);
+    const hours = marginRows.reduce((a, r) => a + r.hours, 0);
+    const noCost = marginRows.reduce((a, r) => a + r.hoursWithoutCost, 0);
+    return { invoiced, noCost, hours, pct: invoiced > 0 && hours - noCost > 0 ? Math.round(((invoiced - cost) / invoiced) * 100) : null };
+  }, [marginRows]);
 
   // TOTAL COMERCIAL EFECTIVO (Si Dirección aplicó ajuste manual, tiene precedencia para salvar el delay con contabilidad)
   const isManuallyAdjusted = manualMonthAdjustments[selectedMonth] !== undefined;
@@ -155,18 +162,11 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
   const currentKey = getCurrentMonthKey();
   const monthsData = useMemo(() => {
     const rawMonths = [
-      { key: '2026-01', label: 'Ene', value: 365000000, closed: true },
-      { key: '2026-02', label: 'Feb', value: 340000000, closed: true },
-      { key: '2026-03', label: 'Mar', value: 410000000, closed: true },
-      { key: '2026-04', label: 'Abr', value: 330000000, closed: true },
-      { key: '2026-05', label: 'May', value: 295000000, closed: true },
-      { key: '2026-06', label: 'Jun', value: 380000000, closed: true },
-      { key: '2026-07', label: 'Jul', value: 430000000, closed: true },
-      { key: '2026-08', label: 'Ago', value: 320000000, closed: true },
-      { key: '2026-09', label: 'Sep', value: 305000000, closed: true },
-      { key: '2026-10', label: 'Oct', value: 360000000, closed: true },
-      { key: '2026-11', label: 'Nov', value: soldFromNewBusinessCOP + monthlyActiveFeesCOP, closed: false },
-      { key: '2026-12', label: 'Dic', value: monthlyActiveFeesCOP, closed: false, future: true }
+      // Facturado por mes (Alegra, sin IVA)
+      ...['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].map((label, i) => {
+        const key = `2026-${String(i + 1).padStart(2, '0')}`;
+        return { key, label, value: COMPANY_INVOICED_BY_MONTH[key] ?? 0, closed: key < getCurrentMonthKey(), future: key > getCurrentMonthKey() };
+      })
     ];
 
     return rawMonths.map((m) => {
@@ -182,7 +182,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
       else status = 'rojo';
       return { ...m, value: finalValue, pct, status, current: isCur, future: isFut };
     });
-  }, [soldFromNewBusinessCOP, monthlyActiveFeesCOP, monthlyTargetCOP, currentKey, manualMonthAdjustments]);
+  }, [monthlyTargetCOP, currentKey, manualMonthAdjustments]);
 
   // CÁLCULO ANUAL ACUMULADO (YTD: Meses transcurridos hasta el mes actual)
   const ytdMetrics = useMemo(() => {
@@ -420,7 +420,8 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                   ✕
                 </button>
               </div>
-            ) : (
+            ) : (!currentUser || can(currentUser, 'edit', 'direccion-finanzas')) && (
+              // Ajustar la meta anual: solo quien puede editar Dirección y Finanzas (30 Nov 2026)
               <button
                 type="button"
                 onClick={() => {
@@ -533,7 +534,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                 {/* 1. Total Comercial Mes */}
                 <div className="p-3 bg-white rounded-xl border border-[#e9d5ff]/60 relative">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold text-[#64748b] block">Total Comercial Mes</span>
+                    <span className="text-[10px] font-semibold text-[#64748b] block">Facturado del mes (Alegra)</span>
                     {/* Botón para ajustar o restaurar */}
                     {isManuallyAdjusted ? (
                       <button
@@ -663,7 +664,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
 
               <div className="space-y-2 my-2">
                 <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#f8fafc] border border-[#f1f5f9]">
-                  <span className="text-xs text-[#64748b]">Total acumulado vendido:</span>
+                  <span className="text-xs text-[#64748b]">Total acumulado facturado:</span>
                   <strong className="text-xs sm:text-sm font-black text-[#0f172a] font-mono">
                     {formatCurrency(ytdMetrics.ytdSoldTotal)}
                   </strong>
@@ -698,29 +699,57 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
           </div>
         </div>
 
-        {/* TARJETA FACTURADO REAL (ALEGRA PENDING) */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-[#e2e8f0] text-[#475569] shrink-0">
-              <PlugZap className="w-4 h-4 text-[#475569]" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold text-[#0f172a]">
-                  Facturación Real Cobrada (Integración Contable Alegra)
-                </span>
-                <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-[#e2e8f0] text-[#475569] uppercase">
-                  Pending Alegra
-                </span>
-              </div>
-              <p className="text-[11px] text-[#64748b] mt-0.5">
-                Al activar la integración oficial, este campo consumirá el webhook de facturas electrónicas para contrastar lo vendido vs. cobrado en tiempo real.
-              </p>
-            </div>
+        {/* ALEGRA: facturado, vendido como indicador, por cobrar y por conciliar (1 Dic 2026, §34.35) */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PlugZap className="w-4 h-4 text-[#047857]" />
+            <span className="text-xs font-bold text-[#0f172a]">Alegra · el cumplimiento se mide sobre lo facturado</span>
+            <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] uppercase">Conectado</span>
           </div>
-          <span className="text-xs font-mono font-bold text-[#94a3b8] px-3 py-1 rounded-xl bg-white border border-[#e2e8f0] shrink-0 self-start sm:self-auto">
-            Hook preparado · /api/alegra/invoices
-          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="p-2.5 rounded-xl bg-white border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">Facturado {selectedMonthReadable}</span><strong className="text-[#0f172a]">{formatMillions(computedCommercialForSelectedMonthCOP)}</strong></div>
+            <div className="p-2.5 rounded-xl bg-white border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">Vendido {selectedMonthReadable} (indicador)</span><strong className="text-[#0f172a]">{formatMillions(soldIndicatorThisMonthCOP)}</strong></div>
+            <div className="p-2.5 rounded-xl bg-white border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">Por cobrar (con IVA)</span><strong className="text-[#0f172a]">{formatMillions(receivableTotalCOP)}</strong></div>
+            <button type="button" onClick={() => onNavigateToView?.('usuarios' as OrbitView)} className="p-2.5 rounded-xl bg-white border border-[#fde68a] text-left cursor-pointer hover:bg-[#fffbeb]" title="Usuarios › Integraciones › Alegra">
+              <span className="block text-[10px] text-[#92400e]">Por conciliar</span><strong className="text-[#92400e]">{alegraPending.clients.length + alegraPending.invoices.length}</strong>
+            </button>
+          </div>
+          <p className="text-[10.5px] text-[#94a3b8]">Facturado sin IVA; anuladas no cuentan y las notas crédito restan. Las comisiones se liquidan sobre lo facturado.</p>
+        </div>
+
+        {/* MARGEN AGREGADO (§34.33): facturado − costo de las horas registradas. Sin costo por persona. */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Margen agregado">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#0f172a]">Margen agregado por proyecto (desde que ECO está en uso)</span>
+            <span className="text-xs font-bold text-[#0f172a]">Total: {marginTotals.pct === null ? '—' : `${marginTotals.pct} %`}{marginTotals.noCost > 0 && marginTotals.pct !== null ? ' (parcial)' : ''}</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-[10px] text-[#64748b]">
+                  <th className="py-1 pr-2 font-semibold">Proyecto</th>
+                  <th className="py-1 pr-2 font-semibold text-right">Facturado</th>
+                  <th className="py-1 pr-2 font-semibold text-right">Horas</th>
+                  <th className="py-1 font-semibold text-right">Margen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {marginRows.map((r) => (
+                  <tr key={r.projectId} className="border-t border-[#e2e8f0]">
+                    <td className="py-1.5 pr-2 text-[#0f172a]">{r.projectName}</td>
+                    <td className="py-1.5 pr-2 text-right font-mono">{formatMillions(r.invoiced)}</td>
+                    <td className="py-1.5 pr-2 text-right font-mono">{Math.round(r.hours)} h</td>
+                    <td className={`py-1.5 text-right font-bold ${r.marginPct === null ? 'text-[#94a3b8]' : r.marginPct < 25 ? 'text-[#dc2626]' : 'text-[#047857]'}`}>
+                      {r.marginPct === null ? 'Sin costos' : `${r.marginPct} %`}{r.marginPct !== null && r.hoursWithoutCost > 0 ? ' (parcial)' : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[10.5px] text-[#94a3b8]">
+            Margen = facturado sin IVA − costo de las horas registradas. El costo de cada hora sale del salario que Administración registra en la ficha de la persona (÷ 150 h); aquí no se muestra el costo de nadie. «Sin costos»: todavía no hay salarios registrados para quienes trabajaron en el proyecto. «Parcial»: algunas horas aún no tienen costo.
+          </p>
         </div>
       </div>
 

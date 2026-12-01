@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserItem, OrbitAccessLevel } from '../types';
 import { Shield, Sparkles, ChevronUp, ChevronDown, Check, UserCheck, AlertTriangle } from 'lucide-react';
 import { setHubSpotConnected, useHubSpotConnected } from '../newbusiness/hubspotConnection';
+import { userRoleLabel } from '../userRoleLabel';
 
 interface DevQaRoleSimulatorProps {
   currentUser: UserItem;
@@ -20,7 +21,7 @@ const DEMO_COLLABORATOR_USER: UserItem = {
   status: 'Active',
   tasksCount: 6,
   joinedDate: 'Mar 2024',
-  capacityHours: 42,
+  capacityHours: 40,
   utilizedPercent: 85,
   jobTitle: 'Front-End / Digital Specialist',
   officialRole: 'Front-End Dev',
@@ -39,7 +40,7 @@ const DEMO_SYSTEM_ADMIN_USER: UserItem = {
   status: 'Active',
   tasksCount: 0,
   joinedDate: 'Ene 2024',
-  capacityHours: 42,
+  capacityHours: 40,
   utilizedPercent: 0,
   jobTitle: 'Administrador del Sistema',
   accessLevel: 'system_admin'
@@ -72,7 +73,7 @@ export const DevQaRoleSimulator: React.FC<DevQaRoleSimulatorProps> = ({
     ...confirmedUsers.map((u) => ({
       label: u.name,
       user: u,
-      badge: `${u.professionalRole || u.jobTitle} · ${u.accessLevel}`,
+      badge: `${userRoleLabel(u)} · ${u.accessLevel}`,
       badgeColor:
         u.accessLevel === 'executive'
           ? 'bg-purple-100 text-purple-800 border-purple-200'

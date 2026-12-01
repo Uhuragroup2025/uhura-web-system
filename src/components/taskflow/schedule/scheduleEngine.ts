@@ -136,7 +136,26 @@ export interface PlannedSchedule {
 // que ya tiene agendado en todos sus proyectos. Si no cabe en ningún día, queda el día con más
 // espacio y se reporta un conflicto para que el líder reasigne o mueva fechas.
 
-export const DEFAULT_DAILY_CAPACITY = 8.4; // 42 h / 5
+/**
+ * «Hoy» en la hora local de quien usa ECO (Colombia), AAAA-MM-DD (28 Nov 2026). Antes se tomaba en UTC:
+ * después de las 7 p. m. la agenda creía que ya era mañana (tareas «vencidas» y «no cabe» falsos).
+ */
+export const todayLocalIso = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Jornada real (Dirección, 30 Nov 2026): 40 h a la semana, 8 h por día hábil. */
+export const DEFAULT_WEEKLY_HOURS = 40;
+export const DEFAULT_DAILY_CAPACITY = DEFAULT_WEEKLY_HOURS / 5; // 8 h
+/**
+ * Regla global de planeación (30 Nov 2026, antes 85 %): ECO agenda hasta el 80 % de la jornada real de cada
+ * persona (8 h → 6,4 h; 40 h → 32 h a la semana). El resto queda para coordinación, seguimiento e imprevistos. Aplica a la agenda personal, al cronograma de
+ * «Iniciar proyecto», a las sugerencias de persona y a «libre» en Capacidad y Mi Día. Un solo valor.
+ */
+export const PLANNING_RATIO = 0.8;
+/** Horas que se pueden planear en un día de jornada completa (8 h × 80 % = 6,4 h). */
+export const PLANNABLE_DAILY_HOURS = Number((DEFAULT_DAILY_CAPACITY * PLANNING_RATIO).toFixed(2));
 
 export interface CapacityContext {
   /** Persona que ejecuta cada tarea (clave usada en `existingLoad`, p. ej. el nombre). */
@@ -172,7 +191,7 @@ export function businessDaysInRange(from: string, to: string): string[] {
  * Reparte las horas de una tarea desde su día de trabajo, llenando hasta la capacidad diaria
  * (sin pasar de su fecha límite; lo que sobra va al último día). Base de «Plan» en Capacidad.
  */
-export function allocateTaskHours(hours: number, workDay: string, dueDate: string, dailyCapacity = DEFAULT_DAILY_CAPACITY): Map<string, number> {
+export function allocateTaskHours(hours: number, workDay: string, dueDate: string, dailyCapacity = PLANNABLE_DAILY_HOURS): Map<string, number> {
   const out = new Map<string, number>();
   if (!(hours > 0) || !workDay) return out;
   const days = businessDaysInRange(workDay, dueDate && dueDate >= workDay ? dueDate : workDay);
@@ -190,7 +209,7 @@ export function allocateTaskHours(hours: number, workDay: string, dueDate: strin
 export function buildExistingLoad(
   tasks: Pick<TaskItem, 'id' | 'budgetedHours' | 'scheduledDate' | 'dueDate' | 'completed' | 'status' | 'assignee'>[],
   excludeIds: Set<string>,
-  dailyCapacity = DEFAULT_DAILY_CAPACITY
+  dailyCapacity = PLANNABLE_DAILY_HOURS
 ): Map<string, Map<string, number>> {
   const load = new Map<string, Map<string, number>>();
   tasks.forEach((t) => {
@@ -218,7 +237,8 @@ export function placeByCapacity(
 ): string {
   const person = ctx.assigneeOf(taskId);
   if (!person || !(hours > 0)) return windowStart;
-  const cap = ctx.dailyCapacity || DEFAULT_DAILY_CAPACITY;
+  // Hasta el 85 % de la jornada (regla global)
+  const cap = (ctx.dailyCapacity || DEFAULT_DAILY_CAPACITY) * PLANNING_RATIO;
   const days = businessDaysInRange(windowStart, windowEnd);
   const perDay = ctx.existingLoad.get(person) || new Map<string, number>();
   const free = days.map((d) => Math.max(0, cap - (perDay.get(d) || 0)));

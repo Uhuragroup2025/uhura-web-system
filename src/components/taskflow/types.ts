@@ -761,6 +761,7 @@ export type StandardUhuraRole = typeof STANDARD_UHURA_ROLES[number];
  */
 export const INTERNAL_SYSTEM_ROLES = [
   'CEO',
+  'Representante Legal',
   'Administrativa',
   'Admin de Sistema'
 ] as const;
@@ -993,6 +994,8 @@ export interface TaskItem {
   baselineDueDate?: string;
   dependencyTaskId?: string;
   dependencyTaskTitle?: string;
+  /** «Se habilita cuando termine…» (27 Nov 2026): tareas del mismo proyecto que deben quedar terminadas antes. */
+  dependsOnTaskIds?: string[];
   // Historial de auditoría y eventos de actividad
   activityLog?: TaskActivityLogEntry[];
 }
@@ -1042,6 +1045,10 @@ export interface UserItem {
   workCalendar?: 'CO' | 'MX';          // Calendario laboral (festivos que descuentan capacidad)
   workCalendarSince?: string | null;   // Vigente desde (las semanas anteriores no se recalculan)
   profileHistory?: UserProfileAuditEntry[]; // Previsualización; el historial autoritativo es del backend
+  /** Permiso aparte para ver y registrar salarios (Dirección y Administración, 30 Nov 2026). No lo da ser administrador del sistema. */
+  canViewCompensation?: boolean;
+  /** Historial de compensación (salario y tipo de contrato por vigencia). Solo con `canViewCompensation`. */
+  compensationHistory?: UserCompensationHistoryEntry[];
   loginUsername?: string;              // Usuario de ingreso (único, sin espacios)
   lastLoginAt?: string | null;         // Último ingreso (ISO)
   hasPassword?: boolean;               // Tiene contraseña asignada (el valor nunca viaja al frontend)
@@ -1115,7 +1122,8 @@ export interface UserCompensationHistoryEntry {
   effectiveFrom: string;           // Fecha inicio vigencia (YYYY-MM-DD)
   effectiveTo?: string | null;     // Fecha fin (null = vigente actual)
   baseSalaryCop: number;           // Salario base mensual en COP
-  benefitFactor: number;           // Factor prestacional definido por Finanzas
+  benefitFactor: number;           // Factor prestacional del tipo de contrato (lo define Administración)
+  contractType?: 'nomina_colombia' | 'prestacion_servicios' | 'mexico'; // Un factor por tipo de contrato (30 Nov 2026)
   changeReason?: string;           // ej. 'Ajuste anual', 'Ascenso', 'Ingreso inicial'
   approvedByUserId?: string;
 }
@@ -1189,7 +1197,7 @@ export interface ServiceProfitability {
   color: string;
 }
 
-export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN';
+export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN' | 'COTIZAR';
 
 export interface OperationalAlert {
   id: string;
@@ -1206,6 +1214,10 @@ export interface OperationalAlert {
   read?: boolean;
   timeAgo?: string;
   date: string;
+  /** A quién le llega. Vacío = a todos (avisos generales). Asignación de tareas: solo a la persona asignada. */
+  recipientUserIds?: string[];
+  /** Al hacer clic se abre esta tarea. */
+  taskId?: string;
 }
 
 export interface TopClient {
@@ -1750,6 +1762,10 @@ export interface QuoteProposal {
   externalResources?: ExternalResourceItem[];   // Costos subcontratados (fuera de capacidad y roles)
   /** Versiones guardadas de la cotización comercial (ronda 2): v1 al guardar, v2… al guardar cambios tras el feedback del cliente. */
   commercialVersions?: QuoteCommercialVersion[];
+  /** Margen calculado en la calculadora oficial (%, 30 Nov 2026). */
+  marginPercent?: number;
+  /** Margen por debajo del 25 %: necesita aprobación de Dirección antes de marcar el negocio como ganado. */
+  marginApproval?: { status: 'pending' | 'approved'; requestedAt: string; requestedBy?: string; approvedAt?: string; approvedBy?: string } | null;
 }
 
 /**

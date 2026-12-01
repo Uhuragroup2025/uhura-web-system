@@ -19,6 +19,13 @@ export const matchesQuotedRole = (user: UserItem, role: string): boolean => {
   ].filter(Boolean) as string[];
 
   const canonical = new Set(STANDARD_UHURA_ROLES.map((r) => normalized(r)));
+  // Si la persona tiene rol oficial o profesional del catálogo, solo cuenta ese (28 Nov 2026). Antes el cargo
+  // informal también contaba: «Media & Design» (Diego Alejandro, Creative Designer) pasaba por Digital Designer.
+  const officialCanon = [...(user.officialRoles || []), ...(user.professionalRoles || []), user.officialRole, user.professionalRole]
+    .filter(Boolean)
+    .map((r) => normalized(r as string))
+    .filter((r) => canonical.has(r));
+  if (officialCanon.length > 0 && canonical.has(normTarget)) return officialCanon.includes(normTarget);
   return userRoles.some((assigned) => {
     const normAssigned = normalized(assigned);
     if (normAssigned === normTarget) return true;

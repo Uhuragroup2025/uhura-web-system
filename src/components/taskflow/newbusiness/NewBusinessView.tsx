@@ -34,7 +34,7 @@ import {
   commercialStructureSignature,
   validateCommercialStructure
 } from './quoteRules';
-import { can } from '../auth/permissions';
+import { can, canEditOpportunityScoping, canEditOpportunityFinancials } from '../auth/permissions';
 import { serviceValidationMessages, isScopeReadyForReview, isEligibleScopingLeader, getScopeWeeks } from './teamCandidates';
 import { BacklogScoper, type ScopeServiceDraft } from './BacklogScoper';
 import { NewOpportunityModal } from './NewOpportunityModal';
@@ -94,6 +94,10 @@ import {
   History,
   XCircle
 } from 'lucide-react';
+import { userRoleLabel } from '../userRoleLabel';
+/** Margen mínimo sin aprobación de Dirección (30 Nov 2026). */
+const MIN_MARGIN_WITHOUT_APPROVAL = 25;
+import { InfoTip } from '../ui/InfoTip';
 
 interface NewBusinessViewProps {
   resetToOverviewSignal?: number;
@@ -185,10 +189,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const users = teamUsers.filter((user) => user.status === 'Active');
 
   // Leaders, Commercial, Executives, and System Admins can create and manage opportunities
-  const isNotCollaboratorOrPending = !currentUser || (currentUser.accessLevel !== 'collaborator' && currentUser.accessLevel !== 'pending');
-  const canCreateOpp = can(currentUser, 'create', 'new-business') || isNotCollaboratorOrPending;
-  const canApproveOpp = can(currentUser, 'approve', 'new-business') || isNotCollaboratorOrPending;
-  const canEditOpp = can(currentUser, 'edit', 'new-business') || isNotCollaboratorOrPending;
+  // Permisos por rol (30 Nov 2026): antes cualquiera que no fuera colaborador podía todo.
+  // Crear: según la matriz. Alcance: Comercial y el líder del negocio. Precio, ganada y conversión: Comercial.
+  const isSysAdmin = currentUser?.accessLevel === 'system_admin';
+  const canCreateOpp = !currentUser || can(currentUser, 'create', 'new-business');
+  const canEditOppBase = !currentUser || isSysAdmin || canEditOpportunityScoping(currentUser);
 
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'scoping' | 'cotizacion'>('resumen');
@@ -355,6 +360,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   }, [showFlowInfo]);
 
   const activeOpp = opportunities.find((o) => o.id === selectedOppId);
+  /** Editar el alcance de ESTE negocio: Comercial o su líder (no cualquier líder). */
+  const canEditOpp = canEditOppBase && (!currentUser || isSysAdmin || canEditOpportunityScoping(currentUser, activeOpp));
+  /** Cotización, «Marcar como ganada» y conversión: Comercial (o el responsable comercial del negocio). */
+  const canQuote = !currentUser || isSysAdmin || canEditOpportunityFinancials(currentUser) || currentUser.name === activeOpp?.commercialOwner;
+  /** Aprobar un margen por debajo del 25 %: Dirección. */
+  const canApproveMargin = !currentUser || currentUser.accessLevel === 'executive' || isSysAdmin;
 
   const activeQuote = getOperationalQuote(activeOpp);
   // Referencia estable para «sin alcance»: un objeto nuevo en cada render disparaba la sincronización
@@ -382,6 +393,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const [quoteValueDraft, setQuoteValueDraft] = useState<string>('');
   const [quoteCurrencyDraft, setQuoteCurrencyDraft] = useState<'COP' | 'USD'>('COP');
   const [quoteSheetUrlDraft, setQuoteSheetUrlDraft] = useState<string>('');
+  /** Margen de la calculadora (%). Por debajo del 25 % pide aprobación de Dirección (30 Nov 2026). */
+  const [quoteMarginDraft, setQuoteMarginDraft] = useState<string>('');
   const [quoteNotesDraft, setQuoteNotesDraft] = useState<string>('');
   const [commercialStructureDraft, setCommercialStructureDraft] = useState<ServiceCommercialItem[]>([]);
   const [hasAttemptedSaveQuote, setHasAttemptedSaveQuote] = useState<boolean>(false);
@@ -427,6 +440,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       setQuoteCurrencyDraft(activeQuote.currency || 'COP');
       setQuoteSheetUrlDraft(activeQuote.externalFinanceSheetUrl || '');
       setQuoteNotesDraft(activeQuote.commercialNotes || '');
+      setQuoteMarginDraft(activeQuote.marginPercent !== undefined ? String(activeQuote.marginPercent) : '');
       setIsEditingQuoteFields(!savedQuotes[activeQuote.id]);
       setIsQuoteSavedFeedback(false);
 
@@ -589,6 +603,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       return;
     }
 
+    const marginValue = Number(quoteMarginDraft.replace(',', '.'));
+    if (quoteMarginDraft.trim() === '' || !Number.isFinite(marginValue)) {
+      setConversionSuccessMessage('Falta el margen calculado en la calculadora (%).');
+      return;
+    }
+    const needsMarginApproval = marginValue < MIN_MARGIN_WITHOUT_APPROVAL;
     const nextVersion = (activeQuote.commercialVersions?.length || 0) + 1;
     const sig = commercialStructureSignature(commercialStructureDraft, quoteSheetUrlDraft);
     const updatedQuote: QuoteProposal = {
@@ -603,6 +623,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       currency: quoteCurrencyDraft,
       externalFinanceSheetUrl: quoteSheetUrlDraft.trim(),
       commercialNotes: quoteNotesDraft.trim(),
+      marginPercent: marginValue,
+      // Cada versión por debajo del 25 % vuelve a pedir aprobación; con 25 % o más no se necesita
+      marginApproval: needsMarginApproval ? { status: 'pending', requestedAt: new Date().toISOString(), requestedBy: currentUser?.name } : null,
       updatedAt: new Date().toISOString(),
       commercialVersions: [
         ...(activeQuote.commercialVersions || []),
@@ -629,6 +652,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         ? `✅ Cambios guardados: cotización v${nextVersion}.${hasAnyHubSpotDeals ? ' Valores actualizados en los negocios de HubSpot.' : ''}`
         : '✅ Cotización comercial guardada correctamente. Ahora puedes marcar como ganada arriba.'
     );
+    if (needsMarginApproval) {
+      setConversionSuccessMessage(`Cotización v${nextVersion} guardada con margen de ${marginValue} %: por debajo del 25 % necesita la aprobación de Dirección antes de marcarla como ganada.`);
+    }
     setTimeout(() => {
       setIsQuoteSavedFeedback(false);
       setConversionSuccessMessage(null);
@@ -804,9 +830,6 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     return (
       currentUser.accessLevel === 'commercial' ||
       currentUser.accessLevel === 'system_admin' ||
-      currentUser.accessLevel === 'leader' ||
-      currentUser.role?.toLowerCase().includes('comercial') ||
-      currentUser.role?.toLowerCase().includes('lead') ||
       currentUser.name === activeOpp?.commercialOwner
     );
   }, [currentUser, activeOpp?.commercialOwner, qaOverrideCommercialPermissions]);
@@ -1975,7 +1998,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           <span className="truncate">
                             {u.name}{' '}
                             <span className="text-[10px] text-[#64748b] font-normal">
-                              ({u.officialRole || u.jobTitle || u.role})
+                              ({userRoleLabel(u)})
                             </span>
                           </span>
                           {isSelected && <span className="text-[#501f92] text-xs font-bold">✓</span>}
@@ -2055,7 +2078,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </>
               )}
             </div>
-          ) : (hasAnyWonServices || activeOpp.status === 'won') ? (
+          ) : canQuote && (hasAnyWonServices || activeOpp.status === 'won') ? (
             <button
               type="button"
               onClick={() => setIsConvertModalOpen(true)}
@@ -2546,7 +2569,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   </button>
                 )}
                 {/* Ya listo: solo queda el tag «Listo para cotizar» (informativo), sin botón */}
-                {!isScopeMarkedReady && <button
+                {!isScopeMarkedReady && canEditOpp && <button
                   type="button"
                   onClick={handleRequestMarkScopeReady}
                   disabled={isScopeMarkedReady}
@@ -2669,7 +2692,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           {/* Scoper Operativo de Backlog (Frentes, Entregables y Actividades) */}
           <BacklogScoper
             quote={activeQuote}
-            readOnly={isScopeReadOnly}
+            readOnly={isScopeReadOnly || !canEditOpp} // sin permiso de alcance: solo lectura (1 Dic 2026)
             onRequestEdit={() => onChangeScopeUi(activeQuote.id, { ...scopeState, saved: false })}
             services={scopeState.services}
             onChangeServices={(services) => {
@@ -3309,6 +3332,33 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 )}
               </div>
 
+              {/* Margen de la calculadora: por debajo del 25 % pide aprobación de Dirección */}
+              <div className="space-y-1.5">
+                <label htmlFor="nb-margen" className="font-bold text-[#334155] block text-xs">
+                  Margen calculado (%) <span className="text-red-500">*</span>
+                  <InfoTip label="Margen calculado">El margen que da la calculadora oficial para esta cotización. Si queda por debajo del 25 %, la cotización necesita la aprobación de Dirección antes de marcar el negocio como ganado.</InfoTip>
+                </label>
+                {isEditingQuoteFields ? (
+                  <input id="nb-margen" type="number" step="0.1" value={quoteMarginDraft} onChange={(e) => setQuoteMarginDraft(e.target.value)} placeholder="Ej.: 32" className="w-40 p-2.5 rounded-xl border border-[#cbd5e1] text-xs font-mono text-[#0f172a] focus:ring-2 focus:ring-[#501f92] bg-white" />
+                ) : (
+                  <p className="text-xs font-mono text-[#0f172a]">{activeQuote?.marginPercent !== undefined ? `${activeQuote.marginPercent} %` : '—'}</p>
+                )}
+              </div>
+
+              {activeQuote?.marginApproval?.status === 'pending' && (
+                <div className="p-3 rounded-xl border border-[#fde68a] bg-[#fffbeb] text-xs flex flex-wrap items-center justify-between gap-2" role="status">
+                  <span className="text-[#92400e]"><strong>Margen de {activeQuote.marginPercent} %: necesita aprobación de Dirección.</strong> Hasta que Dirección la apruebe no se puede marcar el negocio como ganado.</span>
+                  {canApproveMargin && (
+                    <button type="button" onClick={() => handleUpdateQuote({ ...activeQuote, marginApproval: { ...activeQuote.marginApproval!, status: 'approved', approvedAt: new Date().toISOString(), approvedBy: currentUser?.name } })} className="h-8 px-3 rounded-lg bg-[#501f92] text-white font-semibold cursor-pointer">
+                      Aprobar margen
+                    </button>
+                  )}
+                </div>
+              )}
+              {activeQuote?.marginApproval?.status === 'approved' && (
+                <p className="text-[11px] text-[#047857] font-semibold">Margen de {activeQuote.marginPercent} % aprobado por {activeQuote.marginApproval.approvedBy || 'Dirección'}.</p>
+              )}
+
               {/* Notas comerciales */}
               <div className="space-y-1.5">
                 <label className="font-bold text-[#334155] block text-xs">
@@ -3355,7 +3405,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
               <div className="flex items-center gap-2 flex-wrap ml-auto">
                 {/* Se guarda en edición o cuando la cotización quedó desactualizada frente al alcance. */}
-                {(isEditingQuoteFields || quoteOutdated) && (
+                {canQuote && (isEditingQuoteFields || quoteOutdated) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -3420,7 +3470,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
                     {/* Botón 3: Aprobación Comercial Manual (cuando HubSpot no responde o es negocio manual) */}
                     {/* Con HubSpot: primero se crean los negocios y después se marca ganada. Sin HubSpot: aprobación manual (§12.4) */}
-                    {!hasAnyWonServices && activeOpp.status !== 'won' && (!hubspotConnected || hasAnyHubSpotDeals) && (
+                    {canQuote && activeQuote?.marginApproval?.status !== 'pending' && !hasAnyWonServices && activeOpp.status !== 'won' && (!hubspotConnected || hasAnyHubSpotDeals) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3441,7 +3491,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   </div>
                 )}
 
-                {(hasAnyWonServices || activeOpp.status === 'won') && !activeOpp.convertedProjectId && (
+                {canQuote && (hasAnyWonServices || activeOpp.status === 'won') && !activeOpp.convertedProjectId && (
                   <button
                     type="button"
                     onClick={() => setIsConvertModalOpen(true)}

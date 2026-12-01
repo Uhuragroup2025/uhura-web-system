@@ -38,6 +38,9 @@ const COLOMBIAN_HOLIDAYS_2026: Set<string> = new Set([
   '2027-11-15', '2027-12-08', '2027-12-25'
 ]);
 
+/** ¿Es festivo en Colombia? (AAAA-MM-DD) */
+export const isColombianHoliday = (iso: string): boolean => COLOMBIAN_HOLIDAYS_2026.has(iso.slice(0, 10));
+
 /** Próximo festivo (Colombia) desde una fecha ISO, o null si no hay en el calendario cargado. */
 export function nextColombianHoliday(fromIso: string): string | null {
   const next = Array.from(COLOMBIAN_HOLIDAYS_2026).sort().find((d) => d >= fromIso);

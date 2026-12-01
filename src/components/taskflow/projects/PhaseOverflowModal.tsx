@@ -27,7 +27,7 @@ export const PhaseOverflowModal: React.FC<{
     const rows: { label: string; from: string; to: string }[] = [];
     ph.rounds.forEach((r, j) => {
       const was = prev?.rounds[j]?.presentation;
-      if (was && was !== r.presentation) rows.push({ label: `Presentación · ${ph.name}`, from: was, to: r.presentation });
+      if (was && was !== r.presentation) rows.push({ label: `Aprobación · ${ph.name}`, from: was, to: r.presentation });
     });
     return rows;
   });
@@ -44,7 +44,7 @@ export const PhaseOverflowModal: React.FC<{
             <h3 id="phase-overflow-title" className="font-extrabold text-base text-[#0f172a]">{title || 'Esta fecha corre el cronograma'}</h3>
             {description ? <p className="text-[#475569] mt-0.5">{description}</p> : <p className="text-[#475569] mt-0.5">
               «{taskTitle}» termina después de la producción de <strong>{phaseName}</strong> ({formatDate(overflow.productionEnd)}).
-              Extender la fase son <strong>{extraDays} día{extraDays === 1 ? '' : 's'} hábil{extraDays === 1 ? '' : 'es'}</strong> más.
+              Extender el entregable son <strong>{extraDays} día{extraDays === 1 ? '' : 's'} hábil{extraDays === 1 ? '' : 'es'}</strong> más.
             </p>}
           </div>
         </div>
@@ -69,11 +69,11 @@ export const PhaseOverflowModal: React.FC<{
         <p className="text-[#64748b]">{hint || 'Si el cambio lo pidió el cliente, avísale la nueva fecha. Si es interno, revisa si alguien del mismo rol puede apoyar para no correr la entrega.'}</p>
 
         <div className="flex items-center justify-end gap-2 flex-wrap">
-          <button type="button" onClick={onKeepTaskOnly} className="h-9 px-4 rounded-full border border-[#cbd5e1] bg-white text-[#475569] font-semibold cursor-pointer hover:bg-[#f8fafc]" title="La tarea queda con la nueva fecha y el cronograma no cambia: la fase queda en riesgo">
+          <button type="button" onClick={onKeepTaskOnly} className="h-9 px-4 rounded-full border border-[#cbd5e1] bg-white text-[#475569] font-semibold cursor-pointer hover:bg-[#f8fafc]" title="La tarea queda con la nueva fecha y el cronograma no cambia: el entregable queda en riesgo">
             {cancelLabel || 'Solo mover la tarea'}
           </button>
           <button type="button" onClick={onExtend} className="h-9 px-4 rounded-full bg-[#501f92] hover:bg-[#3d1572] text-white font-semibold cursor-pointer">
-            {confirmLabel || 'Extender la fase'}
+            {confirmLabel || 'Extender el entregable'}
           </button>
         </div>
       </div>

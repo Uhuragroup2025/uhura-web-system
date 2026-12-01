@@ -117,7 +117,7 @@ export function getAnniversaryRecognitionMessage(userName: string, years: number
  */
 export function processTeamLifeEvents(
   users: UserItem[],
-  referenceDate: Date = new Date(2026, 8, 16), // 16 de Septiembre 2026 por defecto de mock
+  referenceDate: Date = new Date(),
   absenceEvents: TeamAbsenceEvent[] = []
 ): ProcessedTeamLifeResult {
   const todayEvents: TeamLifeEvent[] = [];
@@ -242,7 +242,8 @@ export function processTeamLifeEvents(
     // 3. VACACIONES Y AUSENCIAS
     if (user.vacationStatus) {
       const v = user.vacationStatus;
-      if (v.onVacation) {
+      const refDay = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}-${String(referenceDate.getDate()).padStart(2, '0')}`;
+      if (isOnVacationOn(v, refDay)) {
         peopleOnVacation++;
         const event: TeamLifeEvent = {
           id: `evt-vac-active-${user.id}`,
@@ -372,11 +373,28 @@ export function processTeamLifeEvents(
  * Validador operativo para asignaciones de tareas.
  * ECO avisa si el colaborador está de vacaciones o ausencia programada (consumiendo TeamAbsenceEvent).
  */
+/** Hoy en AAAA-MM-DD (hora local). */
+const todayIsoLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/**
+ * ¿Las vacaciones del perfil están vigentes en esa fecha? (28 Nov 2026). El perfil guarda «de vacaciones» con
+ * inicio y regreso; antes bastaba la marca, y Sara Rivera (vacaciones en septiembre) salía de vacaciones en
+ * noviembre al asignar tareas y con capacidad 0. Sin fechas, se respeta la marca.
+ */
+export const isOnVacationOn = (v: UserItem['vacationStatus'] | undefined, iso: string = todayIsoLocal()): boolean => {
+  if (!v?.onVacation) return false;
+  const start = (v.startDate || '').slice(0, 10);
+  const back = (v.returnDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start) && iso < start) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(back) && iso >= back) return false;
+  return true;
+};
+
 export function checkAssigneeAvailability(
   userNameOrId: string,
   users: UserItem[],
   absenceEvents: TeamAbsenceEvent[] = [],
-  referenceDateStr: string = '2026-09-16'
+  referenceDateStr: string = todayIsoLocal()
 ): {
   isAvailable: boolean;
   isOnVacation: boolean;
@@ -422,9 +440,9 @@ export function checkAssigneeAvailability(
     };
   }
 
-  // 2. Verificar vacationStatus en el perfil de usuario (compatibilidad previa)
-  if (user.vacationStatus?.onVacation) {
-    const returnDate = user.vacationStatus.returnDate || 'pronto';
+  // 2. Verificar vacationStatus en el perfil de usuario (compatibilidad previa), solo dentro de sus fechas
+  if (isOnVacationOn(user.vacationStatus, referenceDateStr)) {
+    const returnDate = user.vacationStatus?.returnDate || 'pronto';
     return {
       isAvailable: false,
       isOnVacation: true,

@@ -98,7 +98,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
 
     if (assignedTasks.length > 0) {
       setWarningMsg(
-        `La fase "${name}" tiene ${assignedTasks.length} tareas vinculadas. Te recomendamos reasignar las tareas antes de eliminarla.`
+        `El entregable "${name}" tiene ${assignedTasks.length} tareas vinculadas. Te recomendamos reasignar las tareas antes de eliminarla.`
       );
     }
 
@@ -130,7 +130,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold text-[#0f172a] truncate">
-                Configuración de Fases del Proyecto
+                Configuración de Entregables del Proyecto
               </h2>
               <p className="text-xs text-[#64748b] truncate">{projectName} · Ciclo de vida y cronograma</p>
             </div>
@@ -190,7 +190,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
                         className={`p-1 rounded text-[#94a3b8] hover:text-[#501f92] hover:bg-[#f1f5f9] transition-colors ${
                           index === 0 ? 'opacity-25 cursor-not-allowed' : 'cursor-pointer'
                         }`}
-                        title="Subir fase"
+                        title="Subir entregable"
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -201,7 +201,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
                         className={`p-1 rounded text-[#94a3b8] hover:text-[#501f92] hover:bg-[#f1f5f9] transition-colors ${
                           index === phases.length - 1 ? 'opacity-25 cursor-not-allowed' : 'cursor-pointer'
                         }`}
-                        title="Bajar fase"
+                        title="Bajar entregable"
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
@@ -216,7 +216,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
                       value={phase.name}
                       onChange={(e) => handleUpdatePhase(phase.id, { name: e.target.value })}
                       className="text-xs sm:text-sm font-bold text-[#0f172a] bg-transparent border-b border-transparent hover:border-[#cbd5e1] focus:border-[#501f92] px-1 py-0.5 outline-none flex-1 min-w-0"
-                      placeholder="Nombre de la fase"
+                      placeholder="Nombre del entregable"
                     />
 
                     <span className="text-[10px] font-medium text-[#64748b] bg-[#f8fafc] px-2 py-0.5 rounded-full border border-[#e2e8f0] shrink-0 whitespace-nowrap">
@@ -269,7 +269,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
                         type="button"
                         onClick={() => handleDeletePhase(phase.id, phase.name)}
                         className="p-1.5 rounded-lg text-[#94a3b8] hover:text-[#ef4444] hover:bg-[#fee2e2]/50 transition-colors cursor-pointer"
-                        title="Eliminar fase"
+                        title="Eliminar entregable"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -299,7 +299,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
               }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Agregar fase</span>
+              <span>Agregar entregable</span>
             </button>
           </form>
         </div>
@@ -318,7 +318,7 @@ export const ManagePhasesModal: React.FC<ManagePhasesModalProps> = ({
             onClick={handleSave}
             className="px-5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
-            Guardar fases
+            Guardar entregables
           </button>
         </div>
       </div>

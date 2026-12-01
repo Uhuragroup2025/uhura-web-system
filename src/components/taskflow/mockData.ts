@@ -223,8 +223,7 @@ export const initialTimeLogs: TimeLog[] = [];
 //  2. «Fee mensual Contenido y Social · Yamaha»: contrato sep–nov 2026 que vence el
 //     30 Nov. Septiembre y octubre cerrados; noviembre en curso. Al renovar se abre
 //     diciembre y se generan sus tareas desde la plantilla (septiembre).
-//  Sara María Lagos queda con la agenda llena del 19 al 24 Nov (tareas de los dos
-//  proyectos): ECO sugiere a otra persona del mismo rol (Creative Designer).
+//  Laura y Oscar tienen tareas hoy y la próxima semana en los dos proyectos (ver abajo).
 // ─────────────────────────────────────────────────────────────────────────────
 type SeedPerson = { id: string; name: string; initials: string; avatarBg: string; role: string };
 const SEED_PEOPLE: Record<string, SeedPerson> = {
@@ -240,7 +239,18 @@ const SEED_PEOPLE: Record<string, SeedPerson> = {
   saraLagos: { id: 'u-17', name: 'Sara María Lagos Obando', initials: 'SL', avatarBg: 'bg-[#f43f5e]', role: 'Creative Designer' }
 };
 
-const SEED_TODAY = '2026-11-19';
+// Días del ejemplo relativos a hoy (28 Nov 2026): D(0) = hoy, o el lunes siguiente si es fin de semana; D(k) suma
+// k días hábiles. Así la carga de Laura y Oscar sirve para el ejercicio el día en que se muestre.
+const isoOfLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const DEMO_DAY0 = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return d; })();
+const D = (k: number) => {
+  const d = new Date(DEMO_DAY0);
+  let n = Math.abs(k);
+  const step = k < 0 ? -1 : 1;
+  while (n > 0) { d.setDate(d.getDate() + step); if (d.getDay() !== 0 && d.getDay() !== 6) n--; }
+  return isoOfLocal(d);
+};
+const SEED_TODAY = D(0);
 
 type SeedProject = { id: string; name: string; clientName: string; projectType: 'fixed_project' | 'fee_monthly' };
 const SEED_BATT: SeedProject = { id: 'prj-battsaver-1', name: 'Tienda Online BattSaver', clientName: 'Rock and Ride S.A.S.', projectType: 'fixed_project' };
@@ -280,6 +290,8 @@ function seedTask(p: SeedProject, t: {
   logs?: [SeedPerson, number, string][];
   priority?: 'Low' | 'Medium' | 'High';
   description?: string;
+  /** «Se habilita cuando termine…» */
+  dependsOn?: string[];
 }): TaskItem {
   const done = t.status === 'Done';
   const logs = (t.logs || []).map(([who, h, d]) => seedLog(t.id, p, t.title, who, h, d));
@@ -324,31 +336,44 @@ function seedTask(p: SeedProject, t: {
     budgetedHours: t.hours,
     consumedSeconds: consumed,
     timeLogs: logs,
+    dependsOnTaskIds: t.dependsOn,
+    dependencyTaskId: t.dependsOn?.[0],
     tags: []
   } as TaskItem;
 }
 
 const P = SEED_PEOPLE;
 
+// Ejemplo para la capacitación (27 Nov 2026): entregables con nombre de resultado, y Laura (Digital Designer)
+// y Oscar (Front-End Dev, rol afín) con tareas hoy y la próxima semana en los dos proyectos, para ver cómo
+// ECO agenda una tarea nueva:
+//  (D(0) = hoy o el próximo día hábil)
+//  · Oscar: D0 y D1 llenos, D2 casi lleno, D3 lleno, D4 a medias.
+//  · Laura: D0 lleno, D1 a medias, D2 libre, D3 lleno.
+//  Una tarea de Front-End de 6 h para Oscar entre D0 y D1 no le cabe → ECO sugiere a Laura (rol afín).
+
 // 1) Proyecto único en curso
 const battsaverTasks: TaskItem[] = [
-  seedTask(SEED_BATT, { id: 't-bs-1', title: 'Kickoff con el cliente', role: 'Client Relationship Strategist', who: P.luisa, hours: 2, start: '2026-11-03', due: '2026-11-03', status: 'Done', frente: 'Discovery & Arquitectura', deliverableId: 'del-batt-1', logs: [[P.luisa, 2, '2026-11-03']] }),
-  seedTask(SEED_BATT, { id: 't-bs-2', title: 'Arquitectura de información y catálogo', role: 'Product Lead', who: P.paola, hours: 8, start: '2026-11-04', due: '2026-11-06', status: 'Done', frente: 'Discovery & Arquitectura', deliverableId: 'del-batt-1', logs: [[P.paola, 5, '2026-11-04'], [P.paola, 4, '2026-11-05']] }),
-  // Laura ejecuta con apoyo de Oscar (Front-End, rol afín a Digital Designer): la matriz muestra quién registró qué
-  seedTask(SEED_BATT, { id: 't-bs-3', title: 'Wireframes y flujo de checkout', role: 'Digital Designer', who: P.laura, hours: 12, start: '2026-11-09', due: '2026-11-12', status: 'Done', frente: 'UI/UX & Prototipado', deliverableId: 'del-batt-2', logs: [[P.laura, 9, '2026-11-11'], [P.oscar, 2, '2026-11-12']] }),
-  // Paola registra horas en una tarea de diseño: «cubre rol»
-  seedTask(SEED_BATT, { id: 't-bs-4', title: 'UI kit y vistas en Figma', role: 'Digital Designer', who: P.laura, hours: 16, start: '2026-11-17', due: '2026-11-23', status: 'In Progress', frente: 'UI/UX & Prototipado', deliverableId: 'del-batt-2', priority: 'High', logs: [[P.laura, 5, '2026-11-18'], [P.paola, 1.5, '2026-11-18']] }),
-  seedTask(SEED_BATT, { id: 't-bs-5', title: 'Banners y piezas gráficas de la tienda', role: 'Creative Designer', who: P.saraLagos, hours: 10, start: '2026-11-19', due: '2026-11-23', status: 'To Do', frente: 'UI/UX & Prototipado', deliverableId: 'del-batt-2' }),
-  seedTask(SEED_BATT, { id: 't-bs-6', title: 'Prototipo navegable y QA interno', role: 'Digital Designer', who: P.laura, hours: 6, start: '2026-11-23', due: '2026-11-24', status: 'To Do', frente: 'UI/UX & Prototipado', deliverableId: 'del-batt-2' }),
-  seedTask(SEED_BATT, { id: 't-bs-7', title: 'Setup de Shopify y tema', role: 'Front-End Dev', who: P.oscar, hours: 16, start: '2026-12-02', due: '2026-12-04', status: 'To Do', frente: 'Implementación Shopify', deliverableId: 'del-batt-3' }),
-  seedTask(SEED_BATT, { id: 't-bs-8', title: 'Pasarela de pagos Wompi y PSE', role: 'Front-End Dev', who: P.oscar, hours: 12, start: '2026-12-07', due: '2026-12-10', status: 'To Do', frente: 'Implementación Shopify', deliverableId: 'del-batt-3' }),
-  seedTask(SEED_BATT, { id: 't-bs-9', title: 'Carga del catálogo y fichas de producto', role: 'Digital Content Specialist', who: P.nayeliz, hours: 8, start: '2026-12-07', due: '2026-12-10', status: 'To Do', frente: 'Implementación Shopify', deliverableId: 'del-batt-3' }),
-  // Comercial también puede tener tareas (p. ej. QA): se permite y queda marcado «cubre rol»
-  seedTask(SEED_BATT, { id: 't-bs-10', title: 'QA de compra de punta a punta', role: 'Product Lead', who: P.catalina, hours: 4, start: '2026-12-11', due: '2026-12-11', status: 'To Do', frente: 'QA & Salida', deliverableId: 'del-batt-4' }),
-  seedTask(SEED_BATT, { id: 't-bs-11', title: 'Salida a producción y capacitación', role: 'Product Lead', who: P.paola, hours: 6, start: '2026-12-17', due: '2026-12-18', status: 'To Do', frente: 'QA & Salida', deliverableId: 'del-batt-4' })
+  // Entregable 1 · Arquitectura de la tienda aprobada (terminado)
+  seedTask(SEED_BATT, { id: 't-bs-1', title: 'Kickoff con el cliente', role: 'Client Relationship Strategist', who: P.luisa, hours: 2, start: '2026-11-03', due: '2026-11-03', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.luisa, 2, '2026-11-03']] }),
+  seedTask(SEED_BATT, { id: 't-bs-2', title: 'Mapa del sitio y flujo de compra', role: 'Product Lead', who: P.paola, hours: 8, start: '2026-11-04', due: '2026-11-06', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.paola, 5, '2026-11-04'], [P.paola, 3, '2026-11-05']] }),
+  // Entregable 2 · Diseño de la tienda aprobado por el cliente (en curso)
+  seedTask(SEED_BATT, { id: 't-bs-3', title: 'Wireframes y flujo de checkout', role: 'Digital Designer', who: P.laura, hours: 12, start: '2026-11-09', due: '2026-11-12', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 10, '2026-11-11'], [P.oscar, 2, '2026-11-12']] }),
+  seedTask(SEED_BATT, { id: 't-bs-4', title: 'UI kit y vistas en Figma', role: 'Digital Designer', who: P.laura, hours: 16, start: '2026-11-13', due: '2026-11-20', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 6, '2026-11-17'], [P.paola, 1.5, '2026-11-18'], [P.laura, 8, '2026-11-19']] }),
+  seedTask(SEED_BATT, { id: 't-bs-5', title: 'Banners y piezas gráficas de la tienda', role: 'Creative Designer', who: P.saraLagos, hours: 10, start: '2026-11-19', due: '2026-11-24', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.saraLagos, 9, '2026-11-24']] }),
+  seedTask(SEED_BATT, { id: 't-bs-6', title: 'Prototipo navegable y QA interno', role: 'Digital Designer', who: P.laura, hours: 6, start: D(0), due: D(1), status: 'To Do', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2' }),
+  seedTask(SEED_BATT, { id: 't-bs-12', title: 'Ajustes del diseño tras la revisión del cliente', role: 'Digital Designer', who: P.laura, hours: 8, start: D(3), due: D(4), status: 'To Do', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2' }),
+  // Entregable 3 · Tienda funcionando en Shopify
+  seedTask(SEED_BATT, { id: 't-bs-7', title: 'Setup de Shopify y tema', role: 'Front-End Dev', who: P.oscar, hours: 16, start: D(0), due: D(2), status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
+  seedTask(SEED_BATT, { id: 't-bs-8', title: 'Pasarela de pagos Wompi y PSE', role: 'Front-End Dev', who: P.oscar, hours: 12, start: D(3), due: D(4), status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
+  seedTask(SEED_BATT, { id: 't-bs-9', title: 'Carga del catálogo y fichas de producto', role: 'Digital Content Specialist', who: P.nayeliz, hours: 8, start: '2026-12-07', due: '2026-12-10', status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
+  // Entregable 4 · Tienda publicada
+  seedTask(SEED_BATT, { id: 't-bs-10', title: 'QA de compra de punta a punta', role: 'Product Lead', who: P.catalina, hours: 4, start: '2026-12-11', due: '2026-12-11', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
+  seedTask(SEED_BATT, { id: 't-bs-11', title: 'Salida a producción y capacitación', role: 'Product Lead', who: P.paola, hours: 6, start: '2026-12-17', due: '2026-12-18', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' })
 ];
 
-// 2) Fee mensual: septiembre (plantilla) y octubre cerrados, noviembre en curso
+// 2) Fee mensual: septiembre y octubre cerrados, noviembre en curso. Cada mes se publica la parrilla
+//    (entregable recurrente); en noviembre además la campaña de Navidad (cascada con «Se habilita cuando termine…»).
 type FeeRow = [string, string, SeedPerson, number, string, string, 'Done' | 'In Progress' | 'To Do', number];
 const feeMonth = (key: string, rows: FeeRow[]) => rows.map(([slug, title, who, hours, start, due, status, executed], i) =>
   seedTask(SEED_YAM, {
@@ -360,10 +385,12 @@ const feeMonth = (key: string, rows: FeeRow[]) => rows.map(([slug, title, who, h
     start,
     due,
     status,
-    frente: 'Parrilla del mes',
+    frente: 'Parrilla del mes publicada',
+    deliverableId: 'del-yam-parrilla',
     cycleKey: key,
     logs: executed > 0 ? [[who, executed, due]] : []
   }));
+const yamNov = (t: Omit<Parameters<typeof seedTask>[1], 'cycleKey'>) => seedTask(SEED_YAM, { ...t, cycleKey: '2026-11' });
 const yamahaFeeTasks: TaskItem[] = [
   ...feeMonth('2026-09', [
     ['plan', 'Planeación de la parrilla', P.nayeliz, 4, '2026-09-01', '2026-09-03', 'Done', 4],
@@ -381,15 +408,20 @@ const yamahaFeeTasks: TaskItem[] = [
     ['publicacion', 'Publicación y comunidad', P.saraRivera, 6, '2026-10-21', '2026-10-28', 'Done', 6],
     ['reporte', 'Reporte y comité del mes', P.paola, 2, '2026-10-28', '2026-10-30', 'Done', 2]
   ]),
-  // Noviembre: los creativos de pauta quedaron a cargo de Sara María (agenda llena del 19 al 24)
-  ...feeMonth('2026-11', [
-    ['plan', 'Planeación de la parrilla', P.nayeliz, 4, '2026-11-03', '2026-11-05', 'Done', 4],
-    ['copys', 'Copys de la parrilla', P.esmeralda, 8, '2026-11-06', '2026-11-12', 'Done', 7.5],
-    ['piezas', 'Diseño de piezas de la parrilla', P.saraLagos, 14, '2026-11-19', '2026-11-23', 'In Progress', 3],
-    ['pauta', 'Creativos de pauta', P.saraLagos, 8, '2026-11-20', '2026-11-24', 'To Do', 0],
-    ['publicacion', 'Publicación y comunidad', P.saraRivera, 6, '2026-11-23', '2026-11-27', 'To Do', 0],
-    ['reporte', 'Reporte y comité del mes', P.paola, 2, '2026-11-27', '2026-11-30', 'To Do', 0]
-  ])
+  // Noviembre (bolsa 42 h + 4,5 h trasladadas): 44 h en tareas
+  // Entregable recurrente · Parrilla del mes publicada
+  yamNov({ id: 't-yam-plan-2026-11', title: 'Planeación de la parrilla', role: 'Digital Content Specialist', who: P.nayeliz, hours: 3, start: '2026-11-03', due: '2026-11-04', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.nayeliz, 3, '2026-11-04']] }),
+  yamNov({ id: 't-yam-copys-2026-11', title: 'Copys de la parrilla', role: 'Content Creator', who: P.esmeralda, hours: 6, start: '2026-11-05', due: '2026-11-10', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.esmeralda, 6, '2026-11-10']] }),
+  yamNov({ id: 't-yam-piezas-2026-11', title: 'Diseño de piezas de la parrilla', role: 'Creative Designer', who: P.saraLagos, hours: 10, start: '2026-11-11', due: '2026-11-18', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.saraLagos, 9.5, '2026-11-18']] }),
+  yamNov({ id: 't-yam-publicacion-2026-11', title: 'Publicación y comunidad', role: 'Community Manager', who: P.saraRivera, hours: 5, start: '2026-11-19', due: '2026-11-30', status: 'In Progress', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.saraRivera, 3, '2026-11-25']] }),
+  yamNov({ id: 't-yam-reporte-2026-11', title: 'Reporte y comité del mes', role: 'Product Lead', who: P.paola, hours: 2, start: '2026-11-30', due: '2026-11-30', status: 'To Do', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla' }),
+  // Entregable · Campaña de Navidad al aire (cascada: banners → landing → pauta)
+  yamNov({ id: 't-yam-nav-copys', title: 'Copys de la campaña de Navidad', role: 'Content Creator', who: P.esmeralda, hours: 3, start: '2026-11-23', due: '2026-11-24', status: 'Done', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', logs: [[P.esmeralda, 2, '2026-11-23'], [P.esmeralda, 1, '2026-11-24']] }),
+  yamNov({ id: 't-yam-nav-banners', title: 'Banners de la campaña de Navidad', role: 'Digital Designer', who: P.laura, hours: 6, start: D(-1), due: D(0), status: 'In Progress', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', logs: [[P.laura, 2, D(-1)]] }),
+  yamNov({ id: 't-yam-nav-landing', title: 'Montar la landing de Navidad', role: 'Front-End Dev', who: P.oscar, hours: 4, start: D(1), due: D(1), status: 'To Do', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-banners'] }),
+  yamNov({ id: 't-yam-nav-pauta', title: 'Prender la pauta de Navidad', role: 'Community Manager', who: P.saraRivera, hours: 3, start: D(2), due: D(2), status: 'To Do', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-landing', 't-yam-nav-banners'] }),
+  // Entregable · Ajustes y solicitudes del mes (lo suelto, para que cuente sin mezclarse)
+  yamNov({ id: 't-yam-ajustes-2026-11', title: 'Ajustes de piezas pedidos por el cliente', role: 'Creative Designer', who: P.saraLagos, hours: 2, start: '2026-11-24', due: '2026-11-25', status: 'Done', frente: 'Ajustes y solicitudes del mes', deliverableId: 'del-yam-ajustes', logs: [[P.saraLagos, 2, '2026-11-25']] })
 ];
 
 export const initialTasks: TaskItem[] = [...battsaverTasks, ...yamahaFeeTasks];
@@ -433,6 +465,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-1',
     name: 'Ana María Giraldo',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     loginUsername: 'ana',
     hasPassword: true,
     lastLoginAt: '2026-11-05T11:07:00-05:00',
@@ -444,9 +477,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 4,
     joinedDate: '01 Jun 2020',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 75,
-    jobTitle: 'Dirección General / CEO',
+    jobTitle: 'CEO',
     department: 'Dirección General',
     leaderName: 'Dirección General (N/A)',
     city: 'Medellín',
@@ -473,7 +506,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 9,
     joinedDate: '05 Jul 2022',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 88,
     jobTitle: 'Product Lead',
     department: 'Dirección de Producto',
@@ -501,9 +534,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 5,
     joinedDate: '04 Abr 2022',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 80,
-    jobTitle: 'Operaciones & Cuentas',
+    jobTitle: 'Client Relationship Strategist',
     department: 'Operaciones & Cuentas',
     leaderId: 'u-8',
     reportsTo: 'u-8',
@@ -529,9 +562,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 8,
     joinedDate: '16 Nov 2023',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 92,
-    jobTitle: 'Creative & Copy Lead',
+    jobTitle: 'Creative Strategy Lead',
     department: 'Creatividad & Contenidos',
     leaderId: 'u-1',
     reportsTo: 'u-1',
@@ -557,7 +590,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 7,
     joinedDate: 'Feb 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 85,
     jobTitle: 'Content Creator',
     department: 'Creatividad & Contenidos',
@@ -565,7 +598,7 @@ export const initialUsers: UserItem[] = [
     reportsTo: 'u-4',
     leaderName: 'Diego Cadavid',
     officialRole: 'Content Creator',
-    professionalRole: 'Digital Content Specialist',
+    professionalRole: 'Content Creator',
     accessLevel: 'collaborator',
     birthDate: '1997-08-11',
     birthDateFormatted: '11 de Ago',
@@ -585,7 +618,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 5,
     joinedDate: '14 Feb 2022',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 78,
     jobTitle: 'Digital Content Specialist',
     department: 'Área Growth',
@@ -613,7 +646,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: '05 Jun 2023',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 90,
     jobTitle: 'Digital Designer',
     department: 'Área Producto',
@@ -644,7 +677,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 7,
     joinedDate: '18 Abr 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 82,
     jobTitle: 'Directora Comercial',
     department: 'Comercial & New Business',
@@ -672,9 +705,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: '12 Abr 2023',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 95,
-    jobTitle: 'Traffic & Performance Specialist',
+    jobTitle: 'Trafficker Media',
     department: 'Tráfico & Performance',
     leaderId: 'u-14',
     reportsTo: 'u-14',
@@ -699,9 +732,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: '01 Sep 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 70,
-    jobTitle: 'Desarrollador Web Front-End',
+    jobTitle: 'Front-End Dev',
     department: 'Tecnología & Desarrollo',
     leaderId: 'u-2',
     reportsTo: 'u-2',
@@ -727,7 +760,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 5,
     joinedDate: 'Mar 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 76,
     jobTitle: 'Community Manager',
     department: 'Creatividad & Contenidos',
@@ -760,7 +793,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: 'Jun 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 86,
     jobTitle: 'Trafficker Media / DigiOps Specialist',
     department: 'Growth & Soluciones Digitales',
@@ -779,33 +812,6 @@ export const initialUsers: UserItem[] = [
     hobbies: 'Comer, futbol, videos juegos, la música, los animales, el deporte en general, fin de semanas sociales'
   },
   {
-    id: 'u-13',
-    name: 'Melisa Gil',
-    email: 'melisa@uhuragroup.com',
-    initials: 'MG',
-    avatarBg: 'bg-[#d946ef]',
-    avatarUrl: '/assets/team/melisa-gil.webp',
-    role: 'Member',
-    status: 'Inactive', // Ya no está en Uhura (13 Nov 2026): no se sugiere ni se asigna
-    tasksCount: 8,
-    joinedDate: 'Ene 2024',
-    capacityHours: 42,
-    utilizedPercent: 91,
-    jobTitle: 'Creative Designer',
-    department: 'Diseño & Creatividad',
-    leaderId: 'u-4',
-    reportsTo: 'u-4',
-    leaderName: 'Diego Cadavid',
-    officialRole: 'Creative Designer',
-    professionalRole: 'Digital Designer',
-    accessLevel: 'collaborator',
-    birthDate: '1998-04-22',
-    birthDateFormatted: '22 de Abr',
-    anniversaryDate: '2024-01-20',
-    anniversaryYears: 2,
-    hobbies: 'Conocer restaurantes y comer rico, ir a cine, ver series ,viajar a la playa, ir a bosques, pueblos...la naturaleza en general, caminar, leer y coleccionar libros ilustrados, las ferias, los tenis, la moda, compartir con mi familia, cuidar a mis perrhijos.'
-  },
-  {
     id: 'u-14',
     name: 'Camilo Vélez',
     email: 'camivelez@uhuragroup.com',
@@ -816,7 +822,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: '01 / 07 / 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 88,
     jobTitle: 'Growth Manager',
     department: 'Operativo (Medios)',
@@ -844,7 +850,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 6,
     joinedDate: '01 Feb 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 82,
     jobTitle: 'Creative Designer',
     department: 'Creatividad & Contenidos',
@@ -872,9 +878,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 5,
     joinedDate: '26 Ene 2026',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 84,
-    jobTitle: 'Media & Design',
+    jobTitle: 'Creative Designer',
     department: 'Diseño & Multimedia',
     leaderId: 'u-4',
     reportsTo: 'u-4',
@@ -900,7 +906,7 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 7,
     joinedDate: '12 Feb 2026',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 89,
     jobTitle: 'Creative Designer',
     department: 'Creatividad & Contenidos',
@@ -920,6 +926,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-18',
     name: 'Laura Viviana Salazar Perez',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     email: 'laura.salazar@uhuragroup.com',
     initials: 'LS',
     avatarBg: 'bg-[#64748b]',
@@ -928,9 +935,9 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 4,
     joinedDate: '19 Mar 2022',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 70,
-    jobTitle: 'Administrativa & RRHH',
+    jobTitle: 'Administrativa',
     department: 'Administración & Talento',
     leaderId: 'u-1',
     reportsTo: 'u-1',
@@ -949,6 +956,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-19',
     name: 'Álvaro Antonio Gómez Machuca',
+    canViewCompensation: true, // permiso aparte para salarios (Dirección y Administración)
     email: 'alvaro.gomez@uhuragroup.com',
     initials: 'AG',
     avatarBg: 'bg-[#1e293b]',
@@ -957,14 +965,14 @@ export const initialUsers: UserItem[] = [
     status: 'Active',
     tasksCount: 2,
     joinedDate: '26 Ene 2024',
-    capacityHours: 42,
+    capacityHours: 40,
     utilizedPercent: 60,
-    jobTitle: 'Representante Legal / Dirección',
+    jobTitle: 'Representante Legal',
     department: 'Dirección General & Legal',
     leaderName: 'Dirección General (N/A)',
     city: 'Bogotá',
     officialRole: undefined,
-    professionalRole: 'CEO',
+    professionalRole: 'Representante Legal',
     accessLevel: 'executive',
     birthDate: '1985-11-20',
     birthDateFormatted: '20 de Nov',

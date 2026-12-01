@@ -1,5 +1,6 @@
 import { RoleMultiSelect } from '../ui/RoleMultiSelect';
 import { UserAccessCard } from './auth/UserAccessCard';
+import { CompensationCard } from './profile/CompensationCard';
 import React, { useState } from 'react';
 import {
   UserItem,
@@ -131,6 +132,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
 
   const seniorityText = calculateSeniority(joinedDate, user.anniversaryYears);
 
+  const canEditProfile = !currentUser || currentUser.accessLevel === 'system_admin';
   // Guardar cambios del perfil
   const handleSaveChanges = () => {
     if (!onUpdateUser) return;
@@ -344,8 +346,12 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
         {/* Separador sutil */}
         <div className="h-px bg-[#f1f5f9]" />
 
-        {/* Formulario de Campos (2 Columnas) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 pt-1">
+        {/* Formulario de Campos (2 Columnas). Solo el administrador del sistema edita perfiles y niveles de
+            acceso (§16.1.1); los demás lo ven en modo lectura (30 Nov 2026). */}
+        {!canEditProfile && (
+          <p className="text-[11px] text-[#64748b] bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2">Solo el administrador del sistema puede cambiar estos datos.</p>
+        )}
+        <fieldset disabled={!canEditProfile} className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 pt-1 min-w-0 disabled:opacity-80">
           {/* Row 1: CORREO | ROL PROFESIONAL */}
           <div>
             <label className="block text-[11px] font-bold text-[#64748b] tracking-wider uppercase mb-1.5">
@@ -564,9 +570,10 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               className="w-full px-3.5 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-xs text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#8a4dff] transition-all"
             />
           </div>
-        </div>
+        </fieldset>
 
         {/* Botón Guardar cambios al final */}
+        {canEditProfile && (
         <div className="pt-4 border-t border-[#f1f5f9] flex justify-end">
           <button
             type="button"
@@ -576,6 +583,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
             Guardar cambios
           </button>
         </div>
+        )}
       </div>
 
       {/* 3. SECCIÓN INFERIOR: Qué puede hacer en ECO */}
@@ -640,6 +648,9 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       {onUpdateUser && currentUser?.accessLevel === 'system_admin' && (
         <UserAccessCard user={user} allUsers={allUsers} adminName={currentUser.name} onUpdateUser={onUpdateUser} />
       )}
+
+      {/* Compensación: solo con el permiso aparte de salarios (Dirección y Administración) */}
+      <CompensationCard user={user} viewer={currentUser} onUpdateUser={onUpdateUser} />
 
       {/* Historial de cambios del perfil (previsualización) */}
       <div className="bg-white rounded-2xl border border-[#e2e8f0] p-5 shadow-xs space-y-2">

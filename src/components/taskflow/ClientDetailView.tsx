@@ -32,6 +32,8 @@ import {
   Star,
   Tag
 } from 'lucide-react';
+import { can } from './auth/permissions';
+import { useAlegra, invoicesForClient, sumCop, receivableCop, invoicedCop, formatCop, formatMillions, ECO_BILLING_LIVE_FROM } from './billing/alegraBilling';
 
 interface ClientDetailViewProps {
   client: ClientProfile;
@@ -60,6 +62,18 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   onUpdateClient,
   currentUser
 }) => {
+  // Permisos (30 Nov 2026): crear proyectos `proyectos:create`; editar cuenta, NITs y contactos `clientes:edit`;
+  // portal del cliente: administración (`clientes:administer`)
+  const canNewProject = Boolean(onOpenNewProject) && (!currentUser || can(currentUser, 'create', 'proyectos'));
+  const canEditClients = !currentUser || can(currentUser, 'edit', 'clientes');
+  const canAdminClients = !currentUser || can(currentUser, 'administer', 'clientes');
+  // Facturación desde Alegra, unida por los NIT del cliente
+  const alegra = useAlegra();
+  const clientInvoices = invoicesForClient([client], client.id, alegra);
+  const invoiced2025 = sumCop(clientInvoices.filter((i) => i.issueDate.startsWith('2025')));
+  const invoiced2026 = sumCop(clientInvoices.filter((i) => i.issueDate.startsWith('2026')));
+  const clientReceivable = sumCop(clientInvoices, receivableCop);
+  const projectNameById: Record<string, string> = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   const [portalActive, setPortalActive] = useState(client.portalActive);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -169,17 +183,17 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         {/* Action Buttons Toolbar */}
         <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
           {/* NUEVO PROYECTO (Primary CTA) */}
-          <button
+          {canNewProject && <button
             onClick={onOpenNewProject}
             disabled={client.status === 'archived'}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Nuevo proyecto</span>
-          </button>
+          </button>}
 
-          {/* Portal Toggle Button */}
-          <button
+          {/* Portal Toggle Button: administración del sistema */}
+          {canAdminClients && <button
             onClick={handleTogglePortal}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
               portalActive
@@ -189,10 +203,10 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           >
             <Globe className="w-3.5 h-3.5" />
             <span>{portalActive ? 'Portal Habilitado' : 'Habilitar Portal'}</span>
-          </button>
+          </button>}
 
           {/* Edit Client */}
-          <button
+          {canEditClients && <button
             onClick={() => {
               if (onEditClient) onEditClient(client);
             }}
@@ -200,7 +214,7 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           >
             <Edit3 className="w-3.5 h-3.5 text-[#64748b]" />
             <span>Editar cuenta</span>
-          </button>
+          </button>}
 
           {/* Volver */}
           <button
@@ -231,11 +245,47 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           <p className="text-xs text-[#64748b]">{metrics.averageMargin !== null ? 'De los proyectos cerrados' : 'Se calcula al cerrar proyectos'}</p>
         </div>
         <div className="p-5 rounded-2xl bg-white border border-[#e2e8f0] shadow-xs space-y-1">
-          <span className="text-[11px] font-bold tracking-wider uppercase text-[#64748b]">Facturación y cartera</span>
-          <div className="text-2xl sm:text-3xl font-extrabold text-[#0f172a]">—</div>
-          <p className="text-xs text-[#64748b]">Pendiente de la integración con facturación (Alegra)</p>
+          <span className="text-[11px] font-bold tracking-wider uppercase text-[#64748b]">Facturado 2026 (Alegra)</span>
+          <div className="text-2xl sm:text-3xl font-extrabold text-[#0f172a]">{clientInvoices.length ? formatMillions(invoiced2026) : '—'}</div>
+          <p className="text-xs text-[#64748b]">{clientInvoices.length ? <>2025: {formatMillions(invoiced2025)} · Por cobrar: <strong className="text-[#0f172a]">{formatMillions(clientReceivable)}</strong></> : 'Sin facturas en Alegra para sus NIT'}</p>
         </div>
       </div>
+
+      {/* Facturas de Alegra del cliente (1 Dic 2026, §34.35): unidas por NIT; sin IVA; anuladas no cuentan */}
+      {clientInvoices.length > 0 && (
+        <section className="bg-white rounded-2xl border border-[#e2e8f0] p-5 space-y-3" aria-label="Facturas en Alegra">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-[#0f172a]">Facturación en Alegra · 2025–2026</h3>
+            <span className="text-[11px] text-[#64748b]">Unidas por NIT · valores sin IVA · notas crédito restan</span>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-[#e2e8f0]">
+            <table className="w-full text-xs">
+              <thead className="bg-[#f8fafc] text-[#64748b] text-left">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">Factura</th>
+                  <th className="px-3 py-2 font-semibold">Fecha</th>
+                  <th className="px-3 py-2 font-semibold">Concepto</th>
+                  <th className="px-3 py-2 font-semibold">Proyecto</th>
+                  <th className="px-3 py-2 font-semibold text-right">Facturado</th>
+                  <th className="px-3 py-2 font-semibold">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f1f5f9]">
+                {[...clientInvoices].sort((a, b) => b.issueDate.localeCompare(a.issueDate)).map((inv) => (
+                  <tr key={inv.id} className={inv.status === 'void' ? 'text-[#94a3b8] line-through' : ''}>
+                    <td className="px-3 py-2 font-mono">{inv.number}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{inv.issueDate}</td>
+                    <td className="px-3 py-2">{inv.concept}</td>
+                    <td className="px-3 py-2">{inv.projectCode ? (projectNameById[inv.projectCode] || inv.projectCode) : inv.issueDate >= ECO_BILLING_LIVE_FROM ? <span className="text-[#b45309] font-semibold">Por conciliar</span> : <span className="text-[#94a3b8]">Histórico</span>}</td>
+                    <td className="px-3 py-2 text-right font-mono">{formatCop(invoicedCop(inv))}</td>
+                    <td className="px-3 py-2">{inv.status === 'void' ? 'Anulada' : inv.kind === 'credit_note' ? 'Nota crédito' : inv.status === 'paid' ? 'Pagada' : `Por cobrar · vence ${inv.dueDate}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* SECCIÓN ESTRUCTURAL CORE: RAZONES SOCIALES (NITs) & DIRECTORIO DE CONTACTOS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -249,12 +299,12 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                 <p className="text-[11px] text-[#64748b]">Multi-NIT para facturación y contratos contables</p>
               </div>
             </div>
-            <button
+            {canEditClients && <button
               onClick={() => onEditClient && onEditClient(client)}
               className="text-xs font-bold text-[#501f92] hover:underline cursor-pointer"
             >
               Gestionar NITs
-            </button>
+            </button>}
           </div>
 
           {(!client.taxEntities || client.taxEntities.length === 0) ? (
@@ -320,12 +370,12 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                 <p className="text-[11px] text-[#64748b]">Contactos tipificados: operativo, comercial, facturación y directivo</p>
               </div>
             </div>
-            <button
+            {canEditClients && <button
               onClick={() => onEditClient && onEditClient(client)}
               className="text-xs font-bold text-[#501f92] hover:underline cursor-pointer"
             >
               Gestionar Contactos
-            </button>
+            </button>}
           </div>
 
           {(!client.contacts || client.contacts.length === 0) ? (
@@ -542,14 +592,14 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
             </span>
           </div>
 
-          <button
+          {canNewProject && <button
             onClick={onOpenNewProject}
             disabled={client.status === 'archived'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f8fafc] hover:bg-[#501f92] text-[#501f92] hover:text-white border border-[#e2e8f0] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Crear proyecto</span>
-          </button>
+          </button>}
         </div>
 
         {/* Projects Table */}

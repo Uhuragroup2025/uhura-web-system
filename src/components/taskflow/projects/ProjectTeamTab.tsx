@@ -4,6 +4,7 @@ import { UserAvatar } from '../UserAvatar';
 import { Users, Eye, X, Plus, Search, Info, AlertTriangle } from 'lucide-react';
 import { initialUsers } from '../mockData';
 import { buildTeamFromTasks, buildGlobalWeekLoad } from './teamFromTasks';
+import { userRoleLabel } from '../userRoleLabel';
 
 interface ProjectTeamTabProps {
   project: ProjectSummaryItem;
@@ -65,7 +66,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
       status: 'Active',
       tasksCount: 0,
       joinedDate: '',
-      capacityHours: 42
+      capacityHours: 40
     } as UserItem);
 
   // Agregar Seguidor / Stakeholder (sin roleId ni consumo de horas)
@@ -146,7 +147,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
             </thead>
             <tbody className="divide-y divide-[#f1f5f9]">
               {visibleTeam.map((m) => {
-                const configured = m.user.capacityHours || 42;
+                const configured = m.user.capacityHours || 40;
                 const globalWeek = globalWeekLoad.get(m.user.id) || 0;
                 const free = Math.max(0, configured - globalWeek);
                 const over = Math.max(0, globalWeek - configured);
@@ -166,7 +167,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
                             )}
                           </div>
                           <span className="text-[11px] text-[#64748b] block">
-                            {m.user.officialRole || m.user.jobTitle || m.user.email} · {m.tasksCount} tarea{m.tasksCount === 1 ? '' : 's'}
+                            {userRoleLabel(m.user) || m.user.email} · {m.tasksCount} tarea{m.tasksCount === 1 ? '' : 's'}
                           </span>
                         </div>
                       </div>
@@ -327,7 +328,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
                   <option value="">Seleccionar persona...</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.jobTitle || u.role})
+                      {u.name} ({userRoleLabel(u)})
                     </option>
                   ))}
                 </select>

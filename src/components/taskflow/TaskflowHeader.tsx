@@ -5,6 +5,9 @@ import { SessionClosedOverlay, requestLogout } from './auth/SessionClosedOverlay
 import { orbitOperationalAlerts } from './mockData';
 import { ActiveTimerState, TaskItem, TimeLog, UserItem } from './types';
 import { UserAvatar } from './UserAvatar';
+import { userRoleLabel } from './userRoleLabel';
+/** Nivel de acceso en español (30 Nov 2026; antes «LEADER», «CLIENT_RELATIONSHIP»…). */
+const ACCESS_LEVEL_LABEL_ES: Record<string, string> = { leader: 'Líder', collaborator: 'Colaborador', commercial: 'Comercial', client_relationship: 'Relación con clientes', administrative: 'Administrativo', executive: 'Dirección', system_admin: 'Admin. del sistema', pending: 'Pendiente' };
 
 export function formatHeaderTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -67,8 +70,11 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
   const [dailyProgressOpen, setDailyProgressOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [internalAlerts, setInternalAlerts] = useState(orbitOperationalAlerts);
-  const activeAlerts = alerts ?? internalAlerts;
+  const allAlerts = alerts ?? internalAlerts;
   const setActiveAlerts = onUpdateAlerts ?? setInternalAlerts;
+  // Cada quien ve sus avisos: los que tienen destinatario solo le llegan a esa persona (27 Nov 2026)
+  const isMine = (a: (typeof allAlerts)[number]) => !a.recipientUserIds?.length || (!!currentUser?.id && a.recipientUserIds.includes(currentUser.id));
+  const activeAlerts = allAlerts.filter(isMine);
 
   // Global Search State
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
@@ -131,7 +137,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
   }, []);
 
   const markAllAsRead = () => {
-    setActiveAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
+    setActiveAlerts((prev) => prev.map((a) => (isMine(a) ? { ...a, read: true } : a)));
   };
 
   const handleDismissAlert = (id: string, e: React.MouseEvent) => {
@@ -535,7 +541,8 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                     <div
                       key={alert.id}
                       onClick={() => {
-                        if (onSelectAlert) onSelectAlert(alert.id);
+                        if (alert.taskId && onOpenTaskDetail && tasks.some((t) => t.id === alert.taskId)) onOpenTaskDetail(alert.taskId);
+                        else if (onSelectAlert) onSelectAlert(alert.id);
                         setAlertsOpen(false);
                       }}
                       className={`p-3.5 hover:bg-[#f9fafb] transition-colors cursor-pointer flex items-start justify-between gap-3 ${
@@ -597,10 +604,10 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               </p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-[10px] text-[#6b7280] font-medium leading-tight whitespace-nowrap">
-                  {currentUser?.professionalRole || currentUser?.jobTitle || 'Product Lead'}
+                  {userRoleLabel(currentUser, 'Product Lead')}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.2 rounded-full font-semibold uppercase tracking-wider bg-[#f3e8ff] text-[#6b21a8]">
-                  {currentUser?.accessLevel || 'leader'}
+                  {ACCESS_LEVEL_LABEL_ES[currentUser?.accessLevel || 'leader'] || currentUser?.accessLevel}
                 </span>
               </div>
             </div>

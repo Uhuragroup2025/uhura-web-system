@@ -21,7 +21,7 @@ interface ImportBacklogModalProps {
   onImportTasks: (importedTasks: Partial<TaskItem>[]) => void;
 }
 
-const SAMPLE_CSV_DATA = `Fase	Entregable	Tarea	Rol	Responsable	Horas	Inicio	Entrega	Dependencia
+const SAMPLE_CSV_DATA = `Etapa	Entregable	Tarea	Rol	Responsable	Horas	Inicio	Entrega	Dependencia
 Discovery & Estrategia	Investigación	Benchmark de competencia y arquitectura	Product Lead	Paola Monsalve	4	2026-09-01	2026-09-03	
 Discovery & Estrategia	Investigación	Entrevistas a usuarios & mapa de empatía	Product Lead	Paola Monsalve	6	2026-09-04	2026-09-08	Benchmark de competencia y arquitectura
 UI/UX & Prototipado	Diseño UI	Design System & Tokens en Figma	Digital Designer	Laura Isabel Gómez	12	2026-09-09	2026-09-15	Entrevistas a usuarios & mapa de empatía
@@ -60,7 +60,7 @@ export const ImportBacklogModal: React.FC<ImportBacklogModalProps> = ({
 
       // Check header or parse lines directly
       const rows: any[] = [];
-      const isHeader = lines[0].toLowerCase().includes('tarea') || lines[0].toLowerCase().includes('fase');
+      const isHeader = lines[0].toLowerCase().includes('tarea') || lines[0].toLowerCase().includes('fase') || lines[0].toLowerCase().includes('etapa');
       const dataLines = isHeader ? lines.slice(1) : lines;
 
       dataLines.forEach((line, idx) => {
@@ -162,7 +162,7 @@ export const ImportBacklogModal: React.FC<ImportBacklogModalProps> = ({
                 Importar Backlog al Proyecto
               </h2>
               <p className="text-xs text-[#64748b]">
-                {projectName} · Mapeo: Fase → Frente → Tarea → Rol → Responsable → Horas → Fechas → Dependencias
+                {projectName} · Mapeo: Etapa → Entregable → Tarea → Rol → Responsable → Horas → Fechas → Dependencias
               </p>
             </div>
           </div>
@@ -210,7 +210,7 @@ export const ImportBacklogModal: React.FC<ImportBacklogModalProps> = ({
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               className="w-full text-xs font-mono p-3.5 rounded-2xl bg-white text-[#0f172a] border-2 border-[#cbd5e1] focus:border-[#501f92] focus:ring-2 focus:ring-[#501f92]/20 outline-none leading-relaxed shadow-inner placeholder:text-[#7C8AA0]"
-              placeholder="Fase	Entregable	Tarea	Rol	Responsable	Horas	Inicio	Entrega	Dependencia"
+              placeholder="Etapa	Entregable	Tarea	Rol	Responsable	Horas	Inicio	Entrega	Dependencia"
             />
           </div>
 
@@ -232,7 +232,7 @@ export const ImportBacklogModal: React.FC<ImportBacklogModalProps> = ({
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="bg-[#f8fafc] border-b border-[#e2e8f0] text-[10px] font-bold text-[#64748b] uppercase tracking-wider sticky top-0">
-                    <th className="py-2.5 px-3">FASE</th>
+                    <th className="py-2.5 px-3">ETAPA</th>
                     <th className="py-2.5 px-3">FRENTE</th>
                     <th className="py-2.5 px-3">TAREA</th>
                     <th className="py-2.5 px-3">ROL</th>

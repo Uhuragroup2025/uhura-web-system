@@ -69,7 +69,7 @@ export function App() {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:bg-[#501f92] focus:text-white focus:font-bold focus:rounded-xl focus:shadow-2xl focus:outline-none focus:ring-3 focus:ring-[#d4ff4a]"
       >
-        Saltar al contenido principal (Skip to Content)
+        Saltar al contenido principal
       </a>
 
       <PwaUpdatePrompt />

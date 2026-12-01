@@ -21,6 +21,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useSubmitOnce } from '../ui/useSubmitOnce';
+import { userRoleLabel } from '../userRoleLabel';
 
 export interface ConvertedProjectPlan {
   serviceId: string;
@@ -525,7 +526,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
                       >
                         {[...eligibleLeaders, ...users.filter((u) => Object.values(serviceLeadUserIds).includes(u.id) && !eligibleLeaders.some((l) => l.id === u.id))].map((u) => (
                           <option key={u.id} value={u.id}>
-                            {u.name} — {u.officialRole || u.professionalRole || u.role || 'Líder de Proyecto'}
+                            {u.name} — {userRoleLabel(u, 'Líder de Proyecto')}
                           </option>
                         ))}
                       </select>
@@ -663,7 +664,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
                       <span className="w-2 h-2 rounded-full bg-[#501f92]" />
                       <span>{leadObj.name}</span>
                       <span className="text-[10px] text-[#64748b]">
-                        ({leadObj.officialRole || leadObj.role || 'Líder'})
+                        ({userRoleLabel(leadObj, 'Líder')})
                       </span>
                     </span>
                   );

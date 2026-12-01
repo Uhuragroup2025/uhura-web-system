@@ -40,6 +40,7 @@ import { formatDate } from '../../utils/formatters';
 import { InfoTip } from './ui/InfoTip';
 import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
+import { userRoleLabel } from './userRoleLabel';
 
 export interface NewProjectPayload {
   name: string;
@@ -133,6 +134,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [startDate, setStartDate] = useState(today());
   const [contractMonths, setContractMonths] = useState(6);
   const [rolloverPolicy, setRolloverPolicy] = useState<FeeRolloverPolicy>('none');
+  /** Valor sin IVA. En un proyecto vigente al arrancar ECO: solo lo que falta por ejecutar y facturar (30 Nov 2026). */
+  const [projectValueCop, setProjectValueCop] = useState<string>('');
   const [brief, setBrief] = useState('');
 
   // Paso 2 · Alcance (el mismo editor de New Business)
@@ -165,14 +168,16 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setBrief('');
     setQuote(emptyQuote());
     setServices([]);
+    setProjectValueCop('');
     setWeeksOverride(null);
     setEndDateOverride(null);
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totalHours = quote.deliverables.reduce(
+  // Redondeado a un decimal (antes salía «42.10000000000001 h»)
+  const totalHours = Number(quote.deliverables.reduce(
     (sum, d) => sum + d.backlogItems.reduce((s, i) => s + (Number(i.estimatedHours) || 0), 0),
     0
-  );
+  ).toFixed(1));
   const taskCount = quote.deliverables.reduce((n, d) => n + d.backlogItems.length, 0);
   const scopeWeeks = getScopeWeeks(quote, services);
   const productionWeeks = weeksOverride ?? scopeWeeks;
@@ -314,6 +319,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       accountManagerName: manager?.name,
       budgetedHours: totalHours,
       soldHours: totalHours,
+      ...(Number(projectValueCop) > 0 ? { soldValue: Number(projectValueCop), soldValueCOP: Number(projectValueCop) } : {}),
       startDate,
       endDate,
       brief: brief.trim() || undefined,
@@ -414,7 +420,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <label className={label}>Líder del proyecto *</label>
                   <select value={leadId} onChange={(e) => setLeadId(e.target.value)} className={field}>
                     {leads.map((u) => (
-                      <option key={u.id} value={u.id}>{u.name}{u.professionalRole ? ` · ${u.professionalRole}` : ''}</option>
+                      <option key={u.id} value={u.id}>{u.name}{userRoleLabel(u) ? ` · ${userRoleLabel(u)}` : ''}</option>
                     ))}
                   </select>
                 </div>
@@ -452,7 +458,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 <p className="mt-1.5 text-[11px] text-[#64748b]">
                   {isFee
                     ? 'Servicio continuo por meses, con una bolsa de horas cada mes: soporte y mantenimiento web, administración de parrillas, SEO mensual… Sin fecha de entrega ni rondas de ajuste: los ajustes del día a día salen de la bolsa de horas.'
-                    : 'Tiene inicio y entrega, sea del área que sea: una web, un chatbot, una estrategia SEO, una campaña de Navidad… Se planea con el alcance, las semanas de producción y las presentaciones al cliente.'}
+                    : 'Tiene inicio y entrega, sea del área que sea: una web, un chatbot, una estrategia SEO, una campaña de Navidad… Se planea con el alcance, las semanas de producción y las aprobaciones del cliente.'}
                 </p>
                 <label className="mt-3 flex items-start gap-2.5 p-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] cursor-pointer select-none">
                   <input type="checkbox" checked={nonBillable} onChange={(e) => setNonBillable(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#501f92]" />
@@ -495,6 +501,15 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           {/* ── PASO 3 · FECHAS Y REVISIÓN ── */}
           {step === 3 && (
             <div className="space-y-5">
+              {!nonBillable && (
+                <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-2">
+                  <label className={label} htmlFor="np-valor">
+                    {isFee ? 'Valor mensual del fee (COP, sin IVA)' : 'Valor del proyecto (COP, sin IVA)'}
+                    <InfoTip label="Valor del proyecto">Con él se calcula el margen y lo que falta por facturar. Si el proyecto ya venía en curso antes de ECO, escribe solo lo que <b>falta por ejecutar y facturar</b>, con las horas que faltan: así no sale con margen del 100 %.</InfoTip>
+                  </label>
+                  <input id="np-valor" type="number" min={0} step={100000} value={projectValueCop} onChange={(e) => setProjectValueCop(e.target.value)} placeholder="Ej.: 45000000" className={field} />
+                </div>
+              )}
               {isFee ? (
                 <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
                   <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><CalendarDays className="w-4 h-4 text-[#501f92]" /> Contrato</p>
@@ -550,7 +565,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   {/* Presentaciones: aplican a cualquier área (producto, creativo, SEO, contenidos…) */}
                   <div className="rounded-xl border border-[#f1f5f9] bg-[#f8fafc] px-3 py-2.5">
                     <p className="text-xs font-bold text-[#0f172a]">
-                      Presentaciones al cliente<InfoTip label="Presentación al cliente">Cada vez que le mostramos al cliente un avance para que lo revise y apruebe: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip>:{' '}
+                      Aprobaciones del cliente<InfoTip label="Aprobación del cliente">Cada vez que el cliente revisa un avance y lo aprueba: un concepto, un diseño, una estrategia, una parrilla… Cada una incluye una ronda: el cliente manda sus comentarios en un solo envío y nosotros ajustamos. Si vuelve a pedir cambios sobre lo mismo, es una ronda adicional.</InfoTip>:{' '}
                       {nonBillable ? 'ninguna (proyecto interno)' : `${suggested?.presentations ?? 0}`}
                     </p>
                     {!nonBillable && (
@@ -572,7 +587,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   {suggested && (
                     <p className="text-[11px] text-[#475569] bg-[#faf7ff] border border-[#ede9fe] rounded-xl px-3 py-2">
                       <strong>Entrega sugerida: {formatDate(suggested.endDate)}</strong> · producción {suggested.productionDays} días
-                      {suggested.clientQaDays > 0 ? ` + revisión del cliente ${suggested.clientQaDays} días (${suggested.presentations} presentación${suggested.presentations === 1 ? '' : 'es'})` : ''}
+                      {suggested.clientQaDays > 0 ? ` + revisión del cliente ${suggested.clientQaDays} días (${suggested.presentations} aprobaci${suggested.presentations === 1 ? 'ón' : 'ones'})` : ''}
                       {` = ${suggested.totalBusinessDays} días hábiles`} (sin fines de semana ni festivos). Es el mismo cálculo de «Iniciar proyecto», donde se programa cada tarea.
                     </p>
                   )}

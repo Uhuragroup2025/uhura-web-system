@@ -64,11 +64,11 @@ export function defaultClientAgreements(isFee: boolean, includedRounds: number, 
         'Cada mes cierra con un reporte de resultados y la propuesta de ajustes.'
       ]
     : [
-        'Cada presentación incluye una ronda: el cliente revisa y nosotros ajustamos. Las rondas adicionales se cotizan aparte antes de ejecutarlas.',
-        `El cliente tiene ${approvalDays} días hábiles para aprobar cada presentación; sin respuesta, la entrega se da por aprobada.`,
+        'Cada aprobación incluye una ronda: el cliente revisa y nosotros ajustamos. Las rondas adicionales se cotizan aparte antes de ejecutarlas.',
+        `El cliente tiene ${approvalDays} días hábiles para aprobar cada avance; sin respuesta, la entrega se da por aprobada.`,
         'Los comentarios llegan consolidados, de un solo interlocutor del cliente.',
         'Si el encargado del cliente no está, aprueba su suplente; si ninguno responde a tiempo, aplica la aprobación del punto anterior.',
-        'Si un insumo que bloquea llega después de la fecha acordada, la fase y la entrega final se corren los mismos días hábiles.',
+        'Si un insumo que bloquea llega después de la fecha acordada, el entregable y la entrega final se corren los mismos días hábiles.',
         'Si la espera supera 10 días hábiles, el proyecto se pausa y se reprograma según la disponibilidad del equipo.',
         'Si la pausa supera 30 días calendario, se factura lo ejecutado a la fecha y el reinicio se agenda de común acuerdo.',
         'Los cambios de alcance se cotizan y aprueban antes de ejecutarse.',
@@ -198,7 +198,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
   const plain = [
     `Cronograma y acuerdos — ${props.projectName}${props.clientName ? ` (${props.clientName})` : ''}`,
     '',
-    ...(!isFee ? schedule.phases.map((p) => `${p.name}: ${formatDate(p.start)} → ${formatDate(p.end)}${p.rounds.map((r) => ` · presentación ${formatDate(r.presentation)}, aprobación hasta ${formatDate(r.approvalEnd)}`).join('')}`) : []),
+    ...(!isFee ? schedule.phases.map((p) => `${p.name}: ${formatDate(p.start)} → ${formatDate(p.end)}${p.rounds.map((r) => ` · aprobación ${formatDate(r.presentation)}, aprobación hasta ${formatDate(r.approvalEnd)}`).join('')}`) : []),
     !isFee ? `Entrega final: ${formatDate(endDate)}` : '',
     '',
     ...(commitments.length ? ['Lo que necesitamos:', ...commitments.map((c) => `• ${c.title} — ${formatDate(c.date)}`)] : []),
@@ -237,7 +237,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
               </div>
               <div className="no-print flex items-center justify-end gap-1.5 flex-wrap lg:shrink-0">
                 {canEdit && props.onApply && props.applyPending && (
-                  <button type="button" onClick={props.onApply} className="inline-flex items-center h-8 px-3 rounded-lg bg-[#501f92] hover:bg-[#3d1572] text-white text-[13px] font-semibold cursor-pointer" title="Reprograma las fases y las tareas del proyecto con estos cambios">
+                  <button type="button" onClick={props.onApply} className="inline-flex items-center h-8 px-3 rounded-lg bg-[#501f92] hover:bg-[#3d1572] text-white text-[13px] font-semibold cursor-pointer" title="Reprograma los entregables y las tareas del proyecto con estos cambios">
                     Aplicar al cronograma
                   </button>
                 )}
@@ -324,7 +324,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
         {!isFee ? (
           /* ── Cronograma: barra de fases y una tarjeta por fase ── */
           <section className="bg-white rounded-2xl border border-[#e7e3ef] px-6 sm:px-7 py-5">
-            <SectionHeader title="Cronograma" icon={<CalendarDays className="w-4 h-4" />} meta={`${schedule.phases.length} fases · días hábiles, sin festivos`} />
+            <SectionHeader title="Cronograma" icon={<CalendarDays className="w-4 h-4" />} meta={`${schedule.phases.length} entregables · días hábiles, sin festivos`} />
 
             {/* Vista rápida: cuánto dura cada fase y dónde estamos hoy */}
             {totalDays > 0 && (
@@ -384,7 +384,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
                                 <Step
                                   kind={isCheck ? 'checkpoint' : 'presentation'}
                                   whenStrong
-                                  label={<>{isCheck ? 'Avance' : 'Presentación'} · {r.label}{isCheck && <span className="font-normal text-[#64748b]"> (valida el rumbo, sin aprobación formal)</span>}</>}
+                                  label={<>{isCheck ? 'Avance' : 'Aprobación'} · {r.label}{isCheck && <span className="font-normal text-[#64748b]"> (valida el rumbo, sin aprobación formal)</span>}</>}
                                   when={editing
                                     ? <span className="inline-flex items-center gap-1">
                                         <input type="date" value={r.presentation} onChange={(e) => setPresentationDate(idx, k, e.target.value)} className={inputCls} aria-label={`Presentación ${r.n} de ${ph.name}`} />
@@ -410,7 +410,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
                         </ul>
                         {editing && (
                           <button type="button" onClick={() => props.onChangeSteps(steps.map((st2, i) => (i === idx ? appendRound(st2, { label: st2.name, kind: 'approval', reviewDays: 3, adjustDays: 2 }) : st2)))} className="no-print mt-1 inline-flex items-center gap-1 text-[13px] font-semibold text-[#501f92] hover:underline cursor-pointer">
-                            <Plus className="w-3.5 h-3.5" /> Añadir presentación
+                            <Plus className="w-3.5 h-3.5" /> Añadir aprobación
                           </button>
                         )}
                       </div>
@@ -420,7 +420,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
               })}
             </ol>
             <p className="mt-3 text-[12px] text-[#64748b] leading-relaxed">
-              Una <span className="font-semibold">presentación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros ajustamos. Si la revisión se extiende, lo que sigue se corre los mismos días. A las presentaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
+              Una <span className="font-semibold">aprobación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros ajustamos. Si la revisión se extiende, lo que sigue se corre los mismos días. A las aprobaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
             </p>
           </section>
         ) : (
@@ -462,7 +462,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
         {/* ── Lo que necesitamos del cliente ── */}
         {commitments.length > 0 && (
           <section className="bg-white rounded-2xl border border-[#fde68a] px-6 sm:px-7 py-5">
-            <SectionHeader title="Lo que necesitamos de ti" icon={<Inbox className="w-4 h-4" />} meta="Si un insumo que bloquea llega tarde, la fase y la entrega se corren" />
+            <SectionHeader title="Lo que necesitamos de ti" icon={<Inbox className="w-4 h-4" />} meta="Si un insumo que bloquea llega tarde, el entregable y la entrega se corren" />
             <ul className="space-y-2">
               {commitments.map((c) => (
                 <li key={c.key} className="flex items-center justify-between gap-3 rounded-xl bg-[#fffdf5] border border-[#fef3c7] px-3.5 py-2.5 flex-wrap">
@@ -470,7 +470,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
                     <span className="block text-[14px] font-semibold text-[#0f172a]">{c.title}</span>
                     <span className="flex items-center gap-1.5 mt-0.5 text-[12px] text-[#64748b]">
                       {c.phase && <span>Para {c.phase}</span>}
-                      {c.blocking && <span className="px-1.5 py-0.5 rounded-md bg-[#fee2e2] text-[#b91c1c] text-[11px] font-semibold">Bloquea la fase</span>}
+                      {c.blocking && <span className="px-1.5 py-0.5 rounded-md bg-[#fee2e2] text-[#b91c1c] text-[11px] font-semibold">Bloquea el entregable</span>}
                     </span>
                   </span>
                   {editing

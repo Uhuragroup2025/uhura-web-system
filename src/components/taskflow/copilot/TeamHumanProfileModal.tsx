@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { UserItem } from '../types';
 import { UserAvatar } from '../UserAvatar';
+import { userRoleLabel } from '../userRoleLabel';
+import { isOnVacationOn } from './teamLifeEngine';
 
 interface TeamHumanProfileModalProps {
   isOpen: boolean;
@@ -593,7 +595,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-[#64748b] truncate">
-                          {user.jobTitle || user.role}
+                          {userRoleLabel(user)}
                         </p>
                       </div>
                     </div>
@@ -640,7 +642,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         )}
                       </div>
                       <p className="text-xs font-medium text-[#64748b] mt-0.5">
-                        {activeUser.jobTitle || activeUser.role} • {activeUser.department || 'Uhura Group'}
+                        {userRoleLabel(activeUser)} • {activeUser.department || 'Uhura Group'}
                         {activeUser.city ? ` • 📍 ${activeUser.city}` : ''}
                       </p>
                     </div>
@@ -733,8 +735,8 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                             🏖️ Vacaciones
                           </p>
                           <p className="text-[11px] text-[#64748b]">
-                            {activeUser.vacationStatus?.onVacation
-                              ? `Programadas: ${activeUser.vacationStatus.startDate || 'En curso'} → ${activeUser.vacationStatus.returnDate || 'Por confirmar'}`
+                            {isOnVacationOn(activeUser.vacationStatus)
+                              ? `Programadas: ${activeUser.vacationStatus?.startDate || 'En curso'} → ${activeUser.vacationStatus?.returnDate || 'Por confirmar'}`
                               : 'Sin vacaciones programadas actualmente'}
                           </p>
                         </div>
@@ -877,8 +879,8 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                               Vacaciones
                             </h4>
                             <p className="text-xs text-[#334155] leading-relaxed mt-1">
-                              {activeUser.vacationStatus?.onVacation
-                                ? `En vacaciones · Del ${activeUser.vacationStatus.startDate || 'En curso'} al ${activeUser.vacationStatus.returnDate || 'Por confirmar'}`
+                              {isOnVacationOn(activeUser.vacationStatus)
+                                ? `En vacaciones · Del ${activeUser.vacationStatus?.startDate || 'En curso'} al ${activeUser.vacationStatus?.returnDate || 'Por confirmar'}`
                                 : 'Sin vacaciones programadas'}
                             </p>
                           </div>

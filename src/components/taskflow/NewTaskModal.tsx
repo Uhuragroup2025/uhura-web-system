@@ -39,14 +39,21 @@ import {
   initialAbsenceEvents
 } from './mockData';
 import { ProjectSummaryItem } from './ProjectsView';
-import { checkAssigneeAvailability } from './copilot/teamLifeEngine';
+import { checkAssigneeAvailability, isOnVacationOn } from './copilot/teamLifeEngine';
 import { CapacityAssignWarning } from './CapacityAssignWarning';
+import { bestPersonForRole } from './schedule/teamLoadAdvisor';
 import { canExecuteTask, roleFit, makeUserResolver } from './projects/teamFromTasks';
 
 const resolveUserId = makeUserResolver(initialUsers);
 import { UserAvatar } from './UserAvatar';
-import { findBestCandidateForRole, matchesQuotedRole } from './newbusiness/teamCandidates';
+import { findBestCandidateForRole, matchesQuotedRole, hasAffineRole } from './newbusiness/teamCandidates';
+import { InfoTip } from './ui/InfoTip';
+import { DependsOnPicker } from './tasks/DependsOnPicker';
 import { useSubmitOnce } from './ui/useSubmitOnce';
+import { todayLocalIso, toBusinessDay } from './schedule/scheduleEngine';
+import { userRoleLabel } from './userRoleLabel';
+import { getUserAccessLevel } from './auth/permissions';
+import { addBusinessDays } from './health/projectHealthEngine';
 
 export interface NewTaskModalProps {
   isOpen: boolean;
@@ -61,26 +68,16 @@ export interface NewTaskModalProps {
   currentUserName?: string;
 }
 
-const TEAM_MEMBERS = [
-  { name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', defaultRole: 'Client Relationship Strategist' },
-  { name: 'Diego Cadavid', initials: 'DC', avatarBg: 'bg-[#dc2626]', defaultRole: 'Creative Strategy Lead' },
-  { name: 'Esmeralda Duque Ramírez', initials: 'ED', avatarBg: 'bg-[#8b5cf6]', defaultRole: 'Content Creator' },
-  { name: 'Nayeliz Brunal', initials: 'NB', avatarBg: 'bg-[#14b8a6]', defaultRole: 'Digital Content Specialist' },
-  { name: 'Laura Isabel Gómez', initials: 'LG', avatarBg: 'bg-[#0284c7]', defaultRole: 'Digital Designer' },
-  { name: 'Catalina Tejada', initials: 'CT', avatarBg: 'bg-[#7c3aed]', defaultRole: 'Directora Comercial' },
-  { name: 'Juan Sebastian', initials: 'JS', avatarBg: 'bg-[#10b981]', defaultRole: 'Trafficker Media' },
-  { name: 'Paola Monsalve', initials: 'PM', avatarBg: 'bg-[#501f92]', defaultRole: 'Product Lead' },
-  { name: 'Ana Giraldo', initials: 'AG', avatarBg: 'bg-[#501f92]', defaultRole: 'CEO' },
-  { name: 'Oscar Cerpa', initials: 'OC', avatarBg: 'bg-[#f59e0b]', defaultRole: 'Front-End Dev' },
-  { name: 'Sara Rivera', initials: 'SR', avatarBg: 'bg-[#ec4899]', defaultRole: 'Community Manager' },
-  { name: 'Simón Vélez', initials: 'SV', avatarBg: 'bg-[#10b981]', defaultRole: 'Trafficker Media' },
-  { name: 'Melisa Gil', initials: 'MG', avatarBg: 'bg-[#d946ef]', defaultRole: 'Creative Designer' },
-  { name: 'Camilo Velez', initials: 'CV', avatarBg: 'bg-[#059669]', defaultRole: 'Growth Manager' },
-  { name: 'Juan Camilo Torres', initials: 'JT', avatarBg: 'bg-[#6366f1]', defaultRole: 'Creative Designer' },
-  { name: 'Diego Alejandro Flores Vargas', initials: 'DF', avatarBg: 'bg-[#06b6d4]', defaultRole: 'Creative Designer' },
-  { name: 'Sara Mar L', initials: 'SM', avatarBg: 'bg-[#f43f5e]', defaultRole: 'Creative Designer' },
-  { name: 'Laura Viviana Salazar Perez', initials: 'LS', avatarBg: 'bg-[#64748b]', defaultRole: 'Administrativa' }
-];
+// Personas = los usuarios activos de ECO, con su nombre completo y su rol (28 Nov 2026). Antes era una lista
+// fija con nombres cortos («Sara Mar L», «Ana Giraldo») distinta a la de «+ Tarea» del proyecto.
+const TEAM_MEMBERS = initialUsers
+  .filter((u) => u.status !== 'Inactive')
+  .map((u) => ({
+    name: u.name,
+    initials: u.initials,
+    avatarBg: u.avatarBg?.startsWith('bg-') ? u.avatarBg : 'bg-[#501f92]',
+    defaultRole: userRoleLabel(u)
+  }));
 
 export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   isOpen,
@@ -199,6 +196,13 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
 
   const [title, setTitle] = useState('');
   const [budgetedRole, setBudgetedRole] = useState<string>('');
+  // Revisión antes de completarse (regla 5): por defecto sí; si no, quien la hace la cierra con «Terminar»
+  const [requiresReview, setRequiresReview] = useState(true);
+  // «Sin revisión» solo lo decide un líder o Dirección (§33.4)
+  const creatorUser = initialUsers.find((u) => u.name.toLowerCase() === (currentUserName || '').toLowerCase());
+  const canSkipReview = ['leader', 'executive', 'system_admin'].includes(getUserAccessLevel(creatorUser || null));
+  // ¿La persona la eligió quien crea la tarea? Si sí, cambiar el rol ya no la reemplaza (28 Nov 2026)
+  const [personTouched, setPersonTouched] = useState(false);
   const [projectLeadName, setProjectLeadName] = useState('Paola (Lead PM)');
   const [collaborators, setCollaborators] = useState<string[]>([]);
   const [formError, setFormError] = useState('');
@@ -208,9 +212,11 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   // Planning Fields
   const [budgetedHours, setBudgetedHours] = useState('4.0');
   const [priority, setPriority] = useState<TaskPriority>('Medium');
+  // Fechas en formato AAAA-MM-DD, como el resto de las tareas (27 Nov 2026). Antes la entrega se guardaba como
+  // texto («30 nov 2026») y Capacidad no la podía leer: la tarea no aparecía en ninguna semana.
   const [startDate, setStartDate] = useState(() => {
-    const today = new Date();
-    return today.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   });
   const [dueDate, setDueDate] = useState(() => {
     const target = new Date();
@@ -219,7 +225,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   });
 
   // Dependencies (Depende de / Bloqueada por)
-  const [dependencyTaskId, setDependencyTaskId] = useState<string>('');
+  const [dependsOn, setDependsOn] = useState<string[]>([]);
 
   // Acceptance Criteria
   const [criteriaList, setCriteriaList] = useState<string[]>([]);
@@ -240,6 +246,33 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
 
   // Context lock check
   const isContextLocked = Boolean(preselectedProjectId || preselectedProjectName);
+
+  // Cada vez que se abre, el formulario empieza limpio (28 Nov 2026). Antes guardaba lo de la tarea anterior,
+  // incluido «la persona la eligió quien crea la tarea»: al abrirlo otra vez, elegir el rol ya no ponía a nadie.
+  useEffect(() => {
+    if (!isOpen) return;
+    const t = new Date();
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // Fechas propuestas siempre en día hábil (1 Dic 2026): inicio hoy o el siguiente hábil; entrega a 5 días hábiles
+    const startIso = toBusinessDay(iso(t));
+    setTitle('');
+    setBudgetedRole('');
+    setRequiresReview(true);
+    setPersonTouched(false);
+    setCollaborators([]);
+    setFormError('');
+    setFollowers([]);
+    setDescription('');
+    setBudgetedHours('4.0');
+    setPriority('Medium');
+    setStartDate(startIso);
+    setDueDate(addBusinessDays(startIso, 5));
+    setDependsOn([]);
+    setCriteriaList([]);
+    setCriterionInput('');
+    setSelectedTemplateKey('');
+    setSelectedProjectId('');
+  }, [isOpen]);
 
   // Initialize selected client & project when modal opens
   useEffect(() => {
@@ -269,7 +302,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           setSelectedProjectId(clientPrjs[0].id);
         }
       } else if (availableClients.length > 0) {
-        const defaultClient = availableClients[0];
+        // Por defecto, el primer cliente que tiene proyectos (antes: «UHURA Group», sin proyectos)
+        const defaultClient = availableClients.find((c) => allProjects.some((p) => p.clientName.toLowerCase() === c.toLowerCase())) || availableClients[0];
         setSelectedClientName(defaultClient);
         const clientPrjs = allProjects.filter(
           (p) => p.clientName.toLowerCase() === defaultClient.toLowerCase()
@@ -300,14 +334,21 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     setFrente(availableFrentes.length === 1 ? availableFrentes[0] : '');
     setIsCustomFrente(availableFrentes.length === 0);
     setCustomFrenteText('');
-    setDependencyTaskId('');
+    setDependsOn([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProject.id, availableFrentes.length]);
 
   // Rol cotizado → persona del rol con más capacidad disponible
   const handleRoleChange = (role: string) => {
     setBudgetedRole(role);
-    const best = findBestCandidateForRole(role, initialUsers);
+    // Rol y persona siempre coinciden (28 Nov 2026): elegir el rol pone a alguien de ese rol. Solo se mantiene la
+    // persona elegida a mano si tiene ese rol o uno afín (p. ej. Oscar cubre Digital Designer). Antes, una vez
+    // elegida la persona, ningún rol la cambiaba y quedaba Oscar como «Directora Comercial».
+    const current = collaborators[0] ? initialUsers.find((u) => u.id === resolveUserId(collaborators[0])) : undefined;
+    if (personTouched && current && (matchesQuotedRole(current, role) || hasAffineRole(current, role))) return;
+    // La del rol con más horas libres en las fechas de la tarea (27 Nov 2026); si no, la de menor ocupación
+    const best = bestPersonForRole({ role, start: startDate, due: dueDate, allTasks: existingTasks, users: initialUsers, absences: initialAbsenceEvents })
+      || findBestCandidateForRole(role, initialUsers);
     if (best) {
       const m = TEAM_MEMBERS.find((tm) => resolveUserId(tm.name) === best.id);
       setCollaborators([m ? m.name : best.name]);
@@ -317,6 +358,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   // Colaborador → su rol cotizado (si ya cumple el rol elegido, se respeta)
   const handleCollaboratorChange = (name: string) => {
     setCollaborators([name]);
+    setPersonTouched(true);
     const u = initialUsers.find((usr) => usr.id === resolveUserId(name));
     if (u && budgetedRole && matchesQuotedRole(u, budgetedRole)) return;
     const candidates = [u?.officialRole, ...(u?.officialRoles || []), u?.professionalRole, ...(u?.professionalRoles || []), TEAM_MEMBERS.find((m) => m.name === name)?.defaultRole];
@@ -419,10 +461,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       collaborators.length === 0 && 'el colaborador'
     ].filter(Boolean);
     if (missing.length) { setFormError(`Falta ${missing.join(', ')}.`); return; }
+    if (startDate && dueDate && dueDate < startDate) { setFormError('La fecha límite no puede ser antes del inicio.'); return; }
     setFormError('');
     if (!claim()) return; // doble clic: no crear la tarea dos veces
 
-    const leadUser = TEAM_MEMBERS.find((m) => m.name === projectLeadName) || {
+    // El líder con su nombre real: «Paola (Lead PM)» → Paola Monsalve (28 Nov 2026)
+    const leadBase = (projectLeadName || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+    const leadReal = leadBase ? TEAM_MEMBERS.find((m) => m.name.toLowerCase() === leadBase || m.name.toLowerCase().startsWith(leadBase)) : undefined;
+    const leadUser = TEAM_MEMBERS.find((m) => m.name === projectLeadName) || leadReal || {
       name: projectLeadName || 'Paola (Lead PM)',
       initials: 'PL',
       avatarBg: 'bg-[#501f92]',
@@ -467,11 +513,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       year: 'numeric'
     });
 
-    const depTask = siblingTasks.find((t) => t.id === dependencyTaskId);
+    const depTasks = dependsOn.map((id) => siblingTasks.find((t) => t.id === id)).filter((t): t is TaskItem => Boolean(t));
+    const depTask = depTasks[0];
 
     const newTask: TaskItem = {
       id: `t-${Date.now()}`,
       createdAt: new Date().toISOString(),
+      createdByUserId: creatorUser?.id,
+      createdByName: creatorUser?.name || currentUserName,
       title: title.trim(),
       description: description.trim() || undefined,
       department: activeProject.projectType === 'fee_monthly' ? 'Servicios Recurrentes' : 'Desarrollo & Proyectos',
@@ -511,7 +560,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       })) : undefined,
       date: 'Hoy, ' + new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }),
       startDate,
-      dueDate: formattedDueDate,
+      scheduledDate: startDate, // desde aquí Capacidad reparte las horas, sin pasar de la fecha límite
+      requiresReview,
+      dueDate,
       dueStatus: 'soon',
       dueText: `Entrega: ${formattedDueDate}`,
       status: 'To Do',
@@ -520,6 +571,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       budgetedHours: hoursNum,
       consumedSeconds: 0,
       dependencyTaskId: depTask ? depTask.id : undefined,
+      dependsOnTaskIds: depTasks.length ? depTasks.map((t) => t.id) : undefined,
       dependencyTaskTitle: depTask ? depTask.title : undefined,
       deliverables: [],
       acceptanceCriteria: criteriaList.map((crit, idx) => ({
@@ -542,22 +594,23 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-[#e2e8f0] w-full max-w-2xl max-h-[94vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="p-5 bg-[#0f172a] text-white flex items-center justify-between shrink-0 border-b border-[#334155]">
+        {/* Mismo encabezado morado en degradé que «Nuevo negocio» (27 Nov 2026) */}
+        <div className="p-5 bg-gradient-to-r from-[#140b24] via-[#2a134a] to-[#501f92] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-purple-300 shrink-0">
-              <CheckSquare className="w-4 h-4" />
-            </div>
+            <span className="p-2.5 rounded-xl bg-white text-[#501f92] shadow-sm flex items-center justify-center shrink-0">
+              <CheckSquare className="w-5 h-5 stroke-[2.2]" />
+            </span>
             <div>
-              <h3 className="font-bold text-sm text-white">Nueva tarea</h3>
-              <p className="text-[11px] text-[#94a3b8]">
-                Asociada a un Proyecto (Cliente → Proyecto → Frente / Fase → Tarea)
+              <h3 className="text-base font-extrabold tracking-tight">Nueva tarea</h3>
+              <p className="text-[11px] text-white/75 mt-0.5">
+                Asociada a un proyecto: Cliente → Proyecto → Entregable → Tarea
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-[#94a3b8] hover:text-white p-1.5 rounded-xl hover:bg-white/10 cursor-pointer transition-colors"
+            className="text-white/60 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -839,7 +892,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               <div>
                 <label className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5" title="Una tarea tiene un solo colaborador. Si dos personas trabajan en paralelo, duplica la tarea después de crearla.">
                   <Users className="w-3.5 h-3.5 text-[#10b981]" />
-                  <span>Colaborador (ejecuta) *</span>
+                  <span>Colaborador *</span>
                 </label>
                 <DropdownMenu
                   value={collaborators[0] || ''}
@@ -851,13 +904,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                   }).map((m) => {
                     const id = resolveUserId(m.name);
                     const u = initialUsers.find((usr) => usr.id === id);
-                    const onVac = u?.vacationStatus?.onVacation;
-                    const fit = u ? roleFit(u, budgetedRole) : 'own';
-                    const fitNote = fit === 'cover' ? ' • cubre otro rol' : '';
+                    // De vacaciones hoy: por el perfil (en sus fechas) o por una ausencia de día completo registrada (Google Calendar)
+                    const todayIso = todayLocalIso();
+                    const onVac = isOnVacationOn(u?.vacationStatus) || initialAbsenceEvents.some((ab) => ab.userId === id && ab.status === 'active' && ab.type === 'vacation' && todayIso >= ab.startDate && todayIso <= ab.endDate);
                     return {
                       id: m.name,
                       label: m.name,
-                      sublabel: `${m.defaultRole}${fitNote}${onVac ? ' • 🏖️ De vacaciones' : ''}`,
+                      // Solo el nombre (27 Nov 2026); el rol se ve en «Rol cotizado»
+                      sublabel: onVac ? '🏖️ De vacaciones' : undefined,
                       icon: (
                         <UserAvatar
                           name={m.name}
@@ -891,9 +945,10 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <CapacityAssignWarning
                   personName={collaborators[0]}
                   role={budgetedRole}
-                  start={new Date().toISOString().slice(0, 10)}
+                  start={startDate}
                   due={dueDate}
                   hours={Number(budgetedHours) || 0}
+                  priority={priority}
                   tasks={existingTasks}
                   users={initialUsers}
                   absences={initialAbsenceEvents}
@@ -901,6 +956,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     // Usa el nombre de la lista del selector si existe (mismo perfil)
                     const m = TEAM_MEMBERS.find((tm) => resolveUserId(tm.name) === u.id);
                     setCollaborators([m ? m.name : u.name]);
+                    setPersonTouched(true);
                   }}
                 />
               </div>
@@ -956,7 +1012,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           </div>
 
           {/* PASO 5: HORAS, PRIORIDAD Y FECHAS */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {/* Horas */}
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">
@@ -990,8 +1046,25 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <option value="Medium">Media</option>
                 <option value="High">Alta</option>
                 <option value="urgent">Urgente</option>
-                <option value="Critical">Crítica / Urgente</option>
               </select>
+            </div>
+
+            {/* Inicio (27 Nov 2026): para asignar trabajo de la semana siguiente sin que ocupe la agenda de hoy */}
+            <div>
+              <label className="block font-bold text-[#0f172a] mb-1" htmlFor="nt-inicio">
+                Inicio *
+              </label>
+              <div className="relative">
+                <Calendar className="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="nt-inicio"
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full bg-[#f8fafc] border border-[#cbd5e1] pl-8 pr-3 py-2 rounded-xl text-xs font-bold text-[#0f172a] focus:outline-none focus:border-[#8a4dff]"
+                />
+              </div>
             </div>
 
             {/* Fecha Límite */}
@@ -1002,8 +1075,10 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               <div className="relative">
                 <Calendar className="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  id="nt-fecha-limite"
                   type="date"
                   required
+                  min={startDate || undefined}
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   className="w-full bg-[#f8fafc] border border-[#cbd5e1] pl-8 pr-3 py-2 rounded-xl text-xs font-bold text-[#0f172a] focus:outline-none focus:border-[#8a4dff]"
@@ -1012,33 +1087,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             </div>
           </div>
 
-          {/* PASO 6: DEPENDENCIA — solo tareas abiertas del mismo proyecto, primero las del mismo entregable */}
-          {siblingTasks.length > 0 && (
-            <div>
-              <label htmlFor="nt-dependencia" className="block font-semibold text-[#64748b] mb-1">
-                Depende de otra tarea (opcional)
-              </label>
-              <div className="flex items-center gap-2">
-                <Link2 className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
-                <select
-                  id="nt-dependencia"
-                  value={dependencyTaskId}
-                  onChange={(e) => setDependencyTaskId(e.target.value)}
-                  className="flex-1 bg-[#f8fafc] border border-[#cbd5e1] px-3 py-2 rounded-xl text-xs text-[#0f172a] focus:outline-none focus:border-[#8a4dff] cursor-pointer"
-                >
-                  <option value="">No depende de otra tarea</option>
-                  {siblingTasks.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.frente ? `${t.frente} · ` : ''}{t.title}{t.assignee?.name ? ` · ${t.assignee.name.split(' ')[0]}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="mt-1 text-[10.5px] text-[#94a3b8]">
-                Solo aparecen las tareas abiertas de este proyecto. Úsalo cuando esta tarea no pueda empezar hasta que la otra termine: en la tarea verás «Depende de…» y cuándo queda libre.
-              </p>
-            </div>
-          )}
+          {/* PASO 6: «Se habilita cuando termine…» (varias tareas del mismo proyecto; 27 Nov 2026) */}
+          <DependsOnPicker
+            options={siblingTasks}
+            value={dependsOn}
+            onChange={setDependsOn}
+            emphasize={activeProject.projectType === 'fee_monthly'}
+            idPrefix="nt-dependencia"
+          />
 
           {/* PASO 7: CRITERIOS DE ACEPTACIÓN (CHECKLIST) */}
           <div className="space-y-2 pt-2 border-t border-[#f1f5f9]">
@@ -1091,6 +1147,23 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Revisión (27 Nov 2026): mismo control en todos los modales de tarea */}
+          <div className="flex items-center gap-2 p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-xs">
+            <input
+              type="checkbox"
+              id="nt-revision"
+              checked={requiresReview}
+              disabled={!canSkipReview}
+              onChange={(e) => setRequiresReview(e.target.checked)}
+              className="w-4 h-4 rounded accent-[#501f92] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              title={canSkipReview ? undefined : 'Solo un líder o Dirección decide qué tareas van sin revisión'}
+            />
+            <label htmlFor="nt-revision" className="font-bold text-[#0f172a] cursor-pointer">Requiere validación</label>
+            <InfoTip label="Requiere validación" hover>
+              Marcada: quien hace la tarea la entrega con «Entregar» y el líder la aprueba o pide ajustes. Sin marcar: quien la hace la cierra con «Terminar», sin revisión. Solo el líder decide qué tareas van sin revisión.
+            </InfoTip>
           </div>
 
           {formError && (
