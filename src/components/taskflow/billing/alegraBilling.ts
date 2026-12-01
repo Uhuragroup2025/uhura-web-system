@@ -13,7 +13,8 @@
  * ahora». En producción no hay datos de ejemplo: sin conexión, el stub de §17.2.
  */
 import { useSyncExternalStore } from 'react';
-import type { ClientProfile } from '../types';
+import type { ClientProfile, TaskItem, TimeLogItem, UserItem } from '../types';
+import { hourlyCostFromMonthly } from '../costRules';
 
 /** Desde esta fecha las facturas deben traer el código del proyecto de ECO. */
 export const ECO_BILLING_LIVE_FROM = '2026-09-01';
@@ -53,7 +54,8 @@ export interface BillingMilestone {
 /** Valor vendido (sin IVA) de los proyectos de ejemplo; en producción viene del proyecto. */
 export const PROJECT_SOLD_VALUE: Record<string, { sold: number; monthlyFee?: number; feeSince?: string }> = {
   'prj-battsaver-1': { sold: 45000000 },
-  'prj-yam-fee': { sold: 9500000 * 4, monthlyFee: 9500000, feeSince: '2026-09-01' }
+  // Contrato de 3 meses (sep–nov 2026). Diciembre solo cuenta si se renueva el contrato.
+  'prj-yam-fee': { sold: 9500000 * 3, monthlyFee: 9500000, feeSince: '2026-09-01' }
 };
 
 const INVOICES: AlegraInvoice[] = [
@@ -81,8 +83,7 @@ export const BILLING_MILESTONES: BillingMilestone[] = [
   { projectId: 'prj-battsaver-1', label: 'Tienda publicada · 30 %', date: '2026-12-18', amount: 13500000 },
   { projectId: 'prj-yam-fee', label: 'Fee de septiembre', date: '2026-09-01', amount: 9500000, invoiceNumber: 'FE-1201' },
   { projectId: 'prj-yam-fee', label: 'Fee de octubre', date: '2026-10-01', amount: 9500000, invoiceNumber: 'FE-1245' },
-  { projectId: 'prj-yam-fee', label: 'Fee de noviembre', date: '2026-11-01', amount: 9500000, invoiceNumber: 'FE-1290' },
-  { projectId: 'prj-yam-fee', label: 'Fee de diciembre', date: '2026-12-01', amount: 9500000 }
+  { projectId: 'prj-yam-fee', label: 'Fee de noviembre', date: '2026-11-01', amount: 9500000, invoiceNumber: 'FE-1290' }
 ];
 
 /**
@@ -176,3 +177,64 @@ export const formatCop = (n: number) =>
   `$${Math.round(n).toLocaleString('es-CO')}`;
 export const formatMillions = (n: number) =>
   `$${(n / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} M`;
+
+// ── Margen agregado (Dirección y Finanzas, §34.33). Comercial ve el margen por proyecto y en total, nunca el costo
+// por persona. Margen = facturado sin IVA − costo de las horas registradas. Costo de cada hora = costo empresa de
+// la persona vigente en la fecha del registro (salario × (1 + factor)) ÷ 150 h. Las horas de personas sin
+// salario registrado no tienen costo: se muestran aparte y el margen queda «parcial».
+export interface ProjectMarginRow {
+  projectId: string;
+  projectName: string;
+  invoiced: number;
+  hoursCost: number;
+  hours: number;
+  hoursWithoutCost: number;
+  marginPct: number | null;
+}
+
+const hourlyCostAt = (user: UserItem | undefined, date: string): number | null => {
+  const entry = (user?.compensationHistory || []).find(
+    (h) => h.effectiveFrom <= date && (!h.effectiveTo || date < h.effectiveTo)
+  );
+  return entry ? hourlyCostFromMonthly(entry.baseSalaryCop * (1 + (entry.benefitFactor || 0))) : null;
+};
+
+export function projectMargins(
+  tasks: TaskItem[],
+  timeLogs: TimeLogItem[],
+  users: UserItem[],
+  s: AlegraState = state
+): ProjectMarginRow[] {
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const userById = new Map(users.map((u) => [u.id, u]));
+  return Object.keys(PROJECT_SOLD_VALUE).map((projectId) => {
+    let hours = 0;
+    let hoursWithoutCost = 0;
+    let hoursCost = 0;
+    // Registros de la lista general y los guardados en cada tarea, sin duplicar
+    const seen = new Set<string>();
+    const allLogs = [...timeLogs, ...tasks.flatMap((t) => (t.timeLogs || []) as TimeLogItem[])].filter((l) => !seen.has(l.id) && Boolean(seen.add(l.id)));
+    allLogs.forEach((log) => {
+      if (log.isDeleted || log.date < ECO_BILLING_LIVE_FROM) return;
+      const task = taskById.get(log.taskId);
+      if (!task || task.projectId !== projectId) return;
+      const h = log.durationSeconds / 3600;
+      hours += h;
+      const rate = hourlyCostAt(log.userId ? userById.get(log.userId) : undefined, log.date);
+      if (rate === null) hoursWithoutCost += h;
+      else hoursCost += h * rate;
+    });
+    const invoiced = sumCop(invoicesForProject(projectId, s));
+    const projectName = tasks.find((t) => t.projectId === projectId)?.projectName || projectId;
+    const costed = hours - hoursWithoutCost > 0;
+    return {
+      projectId,
+      projectName,
+      invoiced,
+      hoursCost,
+      hours,
+      hoursWithoutCost,
+      marginPct: invoiced > 0 && costed ? Math.round(((invoiced - hoursCost) / invoiced) * 100) : null
+    };
+  });
+}

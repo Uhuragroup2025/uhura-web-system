@@ -181,6 +181,7 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
           isFee={!isFixed}
           budgetedHours={project.budgetedHours || 0}
           consumedHours={project.consumedHours || 0}
+          contractEndDate={project.contractEndDate}
         />
       )}
       {/* FEE MENSUAL: contrato, ciclos y renovación */}

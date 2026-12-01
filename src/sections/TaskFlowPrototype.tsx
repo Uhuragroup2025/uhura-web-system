@@ -3599,6 +3599,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     tasks={tasks}
                     timeLogs={timeLogs}
                     currentUser={currentUser}
+                    users={users}
                     onNavigateToView={handleSelectView}
                   />
                 )}

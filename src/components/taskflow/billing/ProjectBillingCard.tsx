@@ -4,7 +4,9 @@
  * «ejecutado no facturado». Solo lo ven quienes manejan dinero del proyecto (no colaboradores).
  *
  * Ejecutado = proyecto único: valor vendido × avance en horas (horas ejecutadas ÷ cotizadas, máx. 100 %);
- *             fee mensual: fee × meses transcurridos del contrato (incluido el mes en curso).
+ *             fee mensual: fee × meses transcurridos del contrato (incluido el mes en curso), sin pasar
+ *             del fin del contrato, menos las notas crédito (ajustes por lo no entregado). Un mes después
+ *             del fin solo cuenta si el contrato se renueva.
  * Ejecutado no facturado = ejecutado − facturado (si es positivo).
  */
 import React from 'react';
@@ -19,9 +21,11 @@ interface Props {
   isFee: boolean;
   budgetedHours: number;
   consumedHours: number;
+  /** Fin del contrato del fee (YYYY-MM-DD). Lo ejecutado no pasa de este mes. */
+  contractEndDate?: string | null;
 }
 
-export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours }) => {
+export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours, contractEndDate }) => {
   const alegra = useAlegra();
   const value = PROJECT_SOLD_VALUE[projectId];
   const invoices = invoicesForProject(projectId, alegra);
@@ -33,8 +37,11 @@ export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgeted
   let executed = 0;
   if (value?.monthlyFee && value.feeSince) {
     const [y0, m0] = value.feeSince.split('-').map(Number);
-    const [y1, m1] = today.split('-').map(Number);
+    const until = contractEndDate && contractEndDate < today ? contractEndDate : today;
+    const [y1, m1] = until.split('-').map(Number);
     executed = value.monthlyFee * Math.max(0, (y1 - y0) * 12 + (m1 - m0) + 1);
+    // Las notas crédito del fee son ajustes por lo que no se entregó: también restan de lo ejecutado
+    executed += sumCop(invoices.filter((i) => i.kind === 'credit_note'));
   } else if (value) {
     executed = value.sold * Math.min(1, budgetedHours > 0 ? consumedHours / budgetedHours : 0);
   }

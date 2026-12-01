@@ -1928,7 +1928,7 @@ Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas)
 * **Cumplimiento comercial** se mide sobre **lo facturado** (así se liquidan las comisiones). Lo vendido se muestra como indicador.
 * **Alegra:** Indunova importa los clientes y los une por NIT. Mostrar el facturado histórico 2025–2026 por cliente.
 * **Proyectos vigentes al arrancar:** Comercial los crea con las horas y el valor que **faltan por ejecutar y facturar**, para que no salgan con margen del 100 %.
-* **Dirección y Finanzas:** Comercial ve el **margen agregado**, no el costo por persona.
+* **Dirección y Finanzas:** Comercial ve el **margen agregado**, no el costo por persona. En el prototipo: tabla «Margen agregado por proyecto» con facturado, horas y margen (en rojo bajo 25 %). Margen = facturado sin IVA − costo de las horas registradas; costo de cada hora = costo empresa de la persona vigente en la fecha del registro ÷ 150 h. Horas de personas sin salario registrado: «Sin costos» o margen «parcial». Nunca muestra el costo de una persona.
 * **Fechas de facturación por proyecto**, para ver lo ejecutado que no se ha facturado.
 
 **4. Reglas para cuidar el margen**
@@ -2009,7 +2009,7 @@ Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simu
 * **Dirección y Finanzas:** el cumplimiento del mes y del año se calcula con lo **facturado en Alegra**; al lado, vendido del mes (indicador), por cobrar y cuántos documentos hay por conciliar.
 * **Ficha del cliente:** facturado 2026, 2025 y por cobrar; tabla de facturas con proyecto, «Histórico» (antes de ECO) o «Por conciliar».
 * **Resumen del proyecto** (no lo ven colaboradores): valor vendido o fee, facturado, por cobrar, **ejecutado no facturado** y fechas de facturación (hitos) con su estado: facturado (número), próximo, se factura hoy o sin facturar con fecha pasada.
-* Reglas del prototipo: facturado = subtotal sin IVA; por cobrar = total con IVA menos pagos de las abiertas; anuladas no cuentan; notas crédito restan; USD × TRM de la factura. Ejecutado (proyecto único) = valor vendido × horas ejecutadas ÷ cotizadas (máx. 100 %); ejecutado (fee) = fee × meses transcurridos. Ejecutado no facturado = ejecutado − facturado.
+* Reglas del prototipo: facturado = subtotal sin IVA; por cobrar = total con IVA menos pagos de las abiertas; anuladas no cuentan; notas crédito restan; USD × TRM de la factura. Ejecutado (proyecto único) = valor vendido × horas ejecutadas ÷ cotizadas (máx. 100 %); ejecutado (fee) = fee × meses transcurridos del contrato, sin pasar de su fecha de fin (un mes después del fin solo cuenta si el contrato se renueva), menos las notas crédito del proyecto (ajustes por lo no entregado). Ejecutado no facturado = ejecutado − facturado.
 * Prototipo: `billing/alegraBilling.ts` (datos de ejemplo y reglas), `billing/AlegraIntegrationCard.tsx`, `billing/ProjectBillingCard.tsx`, `DireccionFinanzasView.tsx`, `ClientDetailView.tsx`. En producción no hay datos de ejemplo: sin conexión, el stub de §17.2.
 
 **6. Preguntas para Indunova**
