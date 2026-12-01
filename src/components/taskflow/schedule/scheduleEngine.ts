@@ -145,14 +145,16 @@ export const todayLocalIso = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export const DEFAULT_DAILY_CAPACITY = 8.4; // 42 h / 5
+/** Jornada real (Dirección, 30 Nov 2026): 40 h a la semana, 8 h por día hábil. */
+export const DEFAULT_WEEKLY_HOURS = 40;
+export const DEFAULT_DAILY_CAPACITY = DEFAULT_WEEKLY_HOURS / 5; // 8 h
 /**
- * Regla global de planeación (28 Nov 2026): ECO agenda hasta el 85 % de la jornada de cada persona.
- * El 15 % restante queda para chats, correos y reuniones. Aplica a la agenda personal, al cronograma de
+ * Regla global de planeación (30 Nov 2026, antes 85 %): ECO agenda hasta el 80 % de la jornada real de cada
+ * persona (8 h → 6,4 h; 40 h → 32 h a la semana). El resto queda para coordinación, seguimiento e imprevistos. Aplica a la agenda personal, al cronograma de
  * «Iniciar proyecto», a las sugerencias de persona y a «libre» en Capacidad y Mi Día. Un solo valor.
  */
-export const PLANNING_RATIO = 0.85;
-/** Horas que se pueden planear en un día de jornada completa (8,4 h × 85 % = 7,1 h). */
+export const PLANNING_RATIO = 0.8;
+/** Horas que se pueden planear en un día de jornada completa (8 h × 80 % = 6,4 h). */
 export const PLANNABLE_DAILY_HOURS = Number((DEFAULT_DAILY_CAPACITY * PLANNING_RATIO).toFixed(2));
 
 export interface CapacityContext {

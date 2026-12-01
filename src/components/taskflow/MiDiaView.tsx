@@ -114,7 +114,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   onToggleTask,
   onQuickLogHours,
   loggedHoursToday = 5.5,
-  configuredCapacityHours = 8.4,
+  configuredCapacityHours = 8,
   targetDayHours = 8.0,
   onNavigateToView,
   onOpenOpportunity,
@@ -1267,8 +1267,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                   </span>
                   <span className="text-[#64748b] font-medium text-[11px]">
                     {loggedHoursToday >= logGoalHours
-                      ? '✓ Meta del día cumplida'
-                      : `${(logGoalHours - loggedHoursToday).toFixed(1)}h para la meta`}
+                      ? '✓ Referencia del día cumplida'
+                      : `${(logGoalHours - loggedHoursToday).toFixed(1)}h para la referencia del día`}
                   </span>
                 </div>
 

@@ -107,6 +107,7 @@ import { isTaskFinished, predecessorsOf, tasksUnlockedBy } from '../components/t
 import { taskDeleteBlock } from '../components/taskflow/deletePermissions';
 import { userRoleLabel } from '../components/taskflow/userRoleLabel';
 import { getTaskStatusLabel } from '../components/taskflow/tasks/taskEngine';
+import { isColombianHoliday } from '../components/taskflow/health/projectHealthEngine';
 const PRIORITY_LABEL_ES: Record<string, string> = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' };
 
 // Datos de prueba limpios (19 Nov 2026): un proyecto único en curso y un fee mensual que vence el
@@ -2800,6 +2801,8 @@ export const TaskFlowPrototype: React.FC = () => {
   // Crear tareas (27 Nov 2026): solo quien tiene «crear» en Tareas (líder, Comercial, Relación con clientes,
   // system_admin). El colaborador ejecuta lo que se cotizó y planeó; si falta algo, lo pide a su líder.
   const canCreateTasks = !currentUser || can(currentUser, 'create', 'tareas');
+  // Nuevo proyecto solo con `proyectos:create` (líder, system_admin); Comercial crea proyectos al convertir un negocio
+  const canCreateProjects = !currentUser || can(currentUser, 'create', 'proyectos');
 
   const handleAddTask = (newTask: TaskItem) => {
     // Queda quién la creó: puede eliminarla mientras no tenga horas ni esté entregada (26 Nov 2026)
@@ -2883,8 +2886,38 @@ export const TaskFlowPrototype: React.FC = () => {
     todayTimeLogs.reduce((acc, log) => acc + (log.durationSeconds || 0) / 3600, 0).toFixed(1)
   );
 
+  // Registro semanal (30 Nov 2026): el recordatorio sale solo al cierre de la semana si lo registrado queda por
+  // debajo del 80 % de la capacidad neta de la semana (días hábiles sin festivos, menos ausencias).
+  const { loggedHoursWeek, weekLogGoalHours } = (() => {
+    const now = new Date();
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const monday = new Date(now); monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+    const weekIsos = Array.from({ length: 5 }, (_, k) => { const d = new Date(monday); d.setDate(monday.getDate() + k); return iso(d); });
+    const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const logDay = (raw: string) => {
+      const r = (raw || '').trim().toLowerCase();
+      if (/^\d{4}-\d{2}-\d{2}/.test(r)) return r.slice(0, 10);
+      if (r.startsWith('hoy')) return iso(now);
+      const m = r.match(/(\d{1,2})\s+([a-záéíóú]{3})/);
+      return m && months.indexOf(m[2]) >= 0 ? `${now.getFullYear()}-${String(months.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+    };
+    const cId = currentUser?.id?.toLowerCase();
+    const cName = currentUser?.name?.toLowerCase();
+    const mine = timeLogs.filter((l) => !currentUser || (l.userId && l.userId.toLowerCase() === cId) || (l.userName && cName && l.userName.toLowerCase().includes(cName)));
+    const logged = mine.filter((l) => weekIsos.includes(logDay(l.date || ''))).reduce((a, l) => a + (l.durationSeconds || 0) / 3600, 0);
+    const daily = (currentUser?.capacityHours || 40) / 5;
+    const workDays = weekIsos.filter((d) => !isColombianHoliday(d));
+    const absentHours = workDays.reduce((sum, d) => sum + Math.min(daily, absenceEvents
+      .filter((a) => a.userId === currentUser?.id && a.status === 'active' && d >= a.startDate && d <= (a.endDate || a.startDate))
+      .reduce((s, a) => s + ((a as { allDay?: boolean }).allDay ? daily : (a.impactHoursPerDay || daily)), 0)), 0);
+    return {
+      loggedHoursWeek: Number(logged.toFixed(1)),
+      weekLogGoalHours: Number((Math.max(0, workDays.length * daily - absentHours) * 0.8).toFixed(1))
+    };
+  })();
+
   // ── Racha de días cargados y «Cerrar mi día» (dayStreak.ts) ──
-  const targetDayHoursValue = Number(((currentUser?.capacityHours || 42) / 5).toFixed(1));
+  const targetDayHoursValue = Number(((currentUser?.capacityHours || 40) / 5).toFixed(1));
   const todayIsoKey = toIsoLocal(new Date());
   const [isDayCloseOpen, setIsDayCloseOpen] = useState(false);
   const [dayClosedTick, setDayClosedTick] = useState(0);
@@ -3158,7 +3191,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 todayTimeLogs={todayTimeLogs}
                 onOpenManualLog={() => handleOpenManualLogWithTask()}
                 onNavigateToCapacity={() => handleSelectView('capacidad')}
-                targetDayHours={Number(((currentUser?.capacityHours || 42) / 5).toFixed(1))}
+                targetDayHours={Number(((currentUser?.capacityHours || 40) / 5).toFixed(1))}
                 currentUser={currentUser}
                 isDarkTheme={false}
                 alerts={activeAlerts}
@@ -3198,7 +3231,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     onToggleTask={handleToggleTask}
                     onQuickLogHours={handleQuickLogHours}
                     loggedHoursToday={loggedHoursToday}
-                    targetDayHours={Number(((currentUser?.capacityHours || 42) / 5).toFixed(1))}
+                    targetDayHours={Number(((currentUser?.capacityHours || 40) / 5).toFixed(1))}
                     onNavigateToView={handleSelectView}
                     onOpenOpportunity={(id, tab) => {
                       handleSelectView('new-business');
@@ -3224,7 +3257,7 @@ export const TaskFlowPrototype: React.FC = () => {
                   <LaColoniaView
                     tasks={tasks}
                     loggedHoursToday={loggedHoursToday}
-                    targetDayHours={Number(((currentUser?.capacityHours || 42) / 5).toFixed(1))}
+                    targetDayHours={Number(((currentUser?.capacityHours || 40) / 5).toFixed(1))}
                     plannedHoursToday={4.0}
                     currentUser={currentUser}
                     teamUsers={users}
@@ -3298,10 +3331,10 @@ export const TaskFlowPrototype: React.FC = () => {
                     users={users}
                     selectedProjectId={selectedProjectIdForView}
                     onSelectProject={(id) => setSelectedProjectIdForView(id)}
-                    onOpenNewProjectModal={() => {
+                    onOpenNewProjectModal={canCreateProjects ? () => {
                       setNewProjectPreselectedClientId(null);
                       setIsNewProjectModalOpen(true);
-                    }}
+                    } : undefined}
                     onOpenNewTaskModalWithProject={canCreateTasks ? (projectName, clientName) => {
                       setNewTaskPreselectedContext({ projectName, clientName });
                       setIsNewTaskModalOpen(true);
@@ -3356,8 +3389,10 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 4. TIMESHEETS / TIME-TRACKING */}
                 {currentView === 'timesheets' && (
                   <div className="space-y-6 animate-in fade-in duration-200">
+                    {/* Solo las horas de hoy de quien está en sesión (30 Nov 2026): antes sumaba y dejaba borrar las de todos */}
                     <BandejaDelDiaWidget
-                      timeLogs={timeLogs}
+                      timeLogs={todayTimeLogs}
+                      configuredDailyHours={targetDayHoursValue}
                       onOpenManualModal={() => {
                         setManualLogDefaultTaskId(undefined);
                         setIsManualLogModalOpen(true);
@@ -3807,7 +3842,9 @@ export const TaskFlowPrototype: React.FC = () => {
       <FloatingBeaverWidget
         currentView={currentView}
         loggedHoursToday={loggedHoursToday}
-        targetDayHours={Number(((currentUser?.capacityHours || 42) / 5).toFixed(1))}
+        loggedHoursWeek={loggedHoursWeek}
+        weekLogGoalHours={weekLogGoalHours}
+        targetDayHours={Number(((currentUser?.capacityHours || 40) / 5).toFixed(1))}
         onQuickLogHours={handleQuickLogHours}
         onNavigateToView={handleSelectView}
         isDayClosedToday={dayClosedToday}

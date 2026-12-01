@@ -218,9 +218,10 @@ export function getTaskRiskAnalysis(task: TaskItem, referenceDate?: string): Tas
     riskLevel = 'attention';
     message = `Sobreconsumo (+${(consumedHours - estimatedHours).toFixed(1)}h)`;
     badgeClass = 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]';
-  } else if (burnRatio > 0.85 && canonicalStatus === 'in_progress') {
+  } else if (burnRatio >= 0.8 && canonicalStatus === 'in_progress') {
+    // Alerta al 80 % de las horas cotizadas (Dirección, 30 Nov 2026), no solo cuando ya se pasaron
     riskLevel = 'attention';
-    message = 'Cerca del límite de horas estimadas (85%+)';
+    message = 'Ya usó el 80 % de las horas cotizadas';
     badgeClass = 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]';
   } else if (targetDate === today && !isCompleted) {
     riskLevel = 'attention';

@@ -202,7 +202,7 @@ export function buildTeamFromTasks(params: {
       status: 'Active',
       tasksCount: 0,
       joinedDate: '',
-      capacityHours: 42
+      capacityHours: 40
     } as UserItem);
 
   const ensure = (id: string, fallbackName?: string) => {

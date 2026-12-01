@@ -753,7 +753,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
                           />
                           <div className="min-w-0 flex-1">
                             <span className="font-bold text-[#0f172a] block truncate">{u.name}</span>
-                            <span className="text-[10px] text-[#64748b] block truncate">{u.officialRole || u.role || 'Líder'}</span>
+                            <span className="text-[10px] text-[#64748b] block truncate">{userRoleLabel(u, 'Líder')}</span>
                           </div>
                         </label>
                       );

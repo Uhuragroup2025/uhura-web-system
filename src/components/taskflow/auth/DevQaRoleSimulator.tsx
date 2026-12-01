@@ -21,7 +21,7 @@ const DEMO_COLLABORATOR_USER: UserItem = {
   status: 'Active',
   tasksCount: 6,
   joinedDate: 'Mar 2024',
-  capacityHours: 42,
+  capacityHours: 40,
   utilizedPercent: 85,
   jobTitle: 'Front-End / Digital Specialist',
   officialRole: 'Front-End Dev',
@@ -40,7 +40,7 @@ const DEMO_SYSTEM_ADMIN_USER: UserItem = {
   status: 'Active',
   tasksCount: 0,
   joinedDate: 'Ene 2024',
-  capacityHours: 42,
+  capacityHours: 40,
   utilizedPercent: 0,
   jobTitle: 'Administrador del Sistema',
   accessLevel: 'system_admin'

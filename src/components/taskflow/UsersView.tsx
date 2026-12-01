@@ -229,7 +229,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
             )}
           </div>
 
-          {activeTab === 'directory' && (
+          {/* Invitar personas: solo el administrador del sistema (30 Nov 2026) */}
+          {activeTab === 'directory' && viewerLevel === 'system_admin' && (
             <button
               onClick={onInviteUser}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] text-white text-xs font-bold hover:bg-[#381566] shadow-2xs transition-all cursor-pointer"

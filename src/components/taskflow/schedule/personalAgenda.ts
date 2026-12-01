@@ -10,8 +10,8 @@
  *   1. Se agenda primero lo más prioritario: Urgente → Alta → Media → Baja. A igual prioridad, la que se
  *      entrega antes; luego la que empieza antes.
  *   2. Cada tarea ocupa los PRIMEROS días con espacio entre su inicio (o hoy, si ya empezó) y su fecha de
- *      entrega, hasta el 85 % de la jornada (el 15 % queda para chats, correos y reuniones). Desde el
- *      28 Nov 2026 ya no se usa el 15 % restante: si no cabe al 85 %, es «no cabe» (regla 3).
+ *      entrega, hasta el 80 % de la jornada real (8 h → 6,4 h; 30 Nov 2026, antes 85 %). El resto queda
+ *      para coordinación e imprevistos y no se usa: si no cabe, es «no cabe» (regla 3).
  *   3. Si aun así no cabe antes de su entrega, lo que falta queda en el día de entrega y la tarea se marca
  *      «no cabe antes de la entrega»: ECO avisa a la persona y a su líder. Nunca se pasa de la entrega.
  *   4. Una tarea vencida se agenda desde hoy y se marca como que no cabe.
@@ -26,7 +26,7 @@
  */
 import { allocateTaskHours, businessDaysInRange, PLANNING_RATIO, todayLocalIso } from './scheduleEngine';
 
-/** Regla global: se agenda hasta el 85 % de la jornada (`PLANNING_RATIO`). */
+/** Regla global: se agenda hasta el 80 % de la jornada real (`PLANNING_RATIO`). */
 export const AGENDA_FILL_RATIO = PLANNING_RATIO;
 
 export interface AgendaTask {

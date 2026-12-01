@@ -85,7 +85,7 @@ const COLOMBIA_HOLIDAYS_2026: { date: string; name: string; month: number; day: 
 // Fórmula canónica: availableCapacity = configuredAvailability - plannedLoad
 // La disponibilidad semanal proviene de la disponibilidad configurada del usuario para el periodo.
 // Puede haber colaboradores con dedicación completa, media jornada, permisos o vacaciones.
-const DEFAULT_FALLBACK_WEEKLY_HOURS = 42.0;
+const DEFAULT_FALLBACK_WEEKLY_HOURS = 40.0; // jornada real de 40 h (30 Nov 2026)
 
 export const CapacityView: React.FC<CapacityViewProps> = ({
   tasks,
@@ -577,19 +577,22 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       const closedSet = new Set(closedDays);
       const loggedClosed = Number(logsOf(user).filter((l) => closedSet.has(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0).toFixed(1));
 
-      // Estado de capacidad bajo regla realista (85% capacidad productiva = 35.7h de 42h; 15% = 6.3h chats/mails/reuniones):
-      // - available: < 75% (< 31.5h)
-      // - optimal: 75% a 85% (31.5h - 35.7h) -> En Ritmo / Equilibrado
-      // - tight: 86% a 100% (35.8h - 42.0h) -> Al Límite / Atención
-      // - overloaded: > 100% (> 42.0h) -> Sobrecarga crítica
+      // Estado de capacidad (30 Nov 2026): se planea hasta el 80 % de la jornada (32 h de 40 h).
+      // - available: < 70 % · optimal: 70–80 % (En ritmo) · tight: 80–100 % (Al límite) · overloaded: > 100 %
+      // El estado se mide desde hoy (como «Lleno» y «para planear» en Mi Capacidad, 1 Dic 2026); un periodo ya
+      // cerrado se mide completo. Antes una persona podía estar «Lleno» en su vista y «con disponibilidad» aquí.
+      const remCap = memberRemaining.reduce((sum, d) => sum + Math.max(0, memberDaily - absenceHoursOn(user.id, d, memberDaily)), 0);
+      const useRemaining = memberRemaining.length > 0 && remCap > 0;
+      const statusLoad = useRemaining ? agendaHoursIn(memberAgenda.byDay, memberRemaining) : effectiveLoad;
+      const statusCap = useRemaining ? remCap : netCapacity;
       let status: 'optimal' | 'available' | 'overloaded' | 'tight' = 'optimal';
       if (periodDays.length === 0 || (netCapacity === 0 && (absenceDeduction > 0 || vacationAll))) {
         status = 'available'; // En descanso aprobado, o el periodo no tiene días hábiles (fin de semana)
-      } else if (effectiveLoad > netCapacity) {
+      } else if (statusLoad > statusCap + 0.05) {
         status = 'overloaded';
-      } else if (effectiveLoad > netCapacity * 0.85) {
-        status = 'tight';
-      } else if (effectiveLoad < netCapacity * 0.75) {
+      } else if (statusLoad >= statusCap * AGENDA_FILL_RATIO - 0.05) {
+        status = 'tight'; // ya se planeó todo lo que cabe: «Lleno»
+      } else if (statusLoad < statusCap * (AGENDA_FILL_RATIO - 0.1)) {
         status = 'available';
       } else {
         status = 'optimal';
@@ -611,6 +614,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         absenceDeduction: Number(absenceDeduction.toFixed(1)),
         activeAbsence,
         utilPercent,
+        overHours: Number(Math.max(0, statusLoad - statusCap).toFixed(1)),
         diffHours,
         planFree,
         // Tareas con horas en el periodo elegido (para el detalle de la persona)
@@ -968,9 +972,12 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   }`}>
                     {periodDays.length === 0 || periodClosed || (myRemainingPlannable <= 0 && !isOverloaded) ? '—' : isOverloaded ? `+${myOverHours}h de más` : isFullPlan ? 'Lleno' : `${myAvailableHours}h`}
                   </span>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] text-[#334155]">
-                    {myUtilizationPercent}% utilización
-                  </span>
+                  {/* Mismo cálculo que «Lleno»: lo agendado desde hoy contra lo que se puede planear desde hoy */}
+                  {!periodClosed && myRemainingPlannable > 0 && (
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-[#f8fafc] border border-[#e2e8f0] text-[#334155]">
+                      {Math.round((myRemainingAssigned / myRemainingPlannable) * 100)}% planeado
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-[#64748b] mt-1">
                   {periodDays.length === 0
@@ -1001,15 +1008,15 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-2 text-xs flex-wrap">
-                  <span className="text-[#dc2626] font-bold">⚠️ {currentSummary.overloadedCount} sobrecargados</span>
+                  <span className="text-[#dc2626] font-bold">⚠️ {currentSummary.overloadedCount} con horas de más</span>
                   {currentSummary.tightCount > 0 && (
                     <>
                       <span className="text-[#64748b]">·</span>
-                      <span className="text-[#d97706] font-bold">⚡ {currentSummary.tightCount} al límite</span>
+                      <span className="text-[#d97706] font-bold">{currentSummary.tightCount} {currentSummary.tightCount === 1 ? "lleno" : "llenos"}</span>
                     </>
                   )}
                   <span className="text-[#64748b]">·</span>
-                  <span className="text-[#059669] font-semibold">{currentSummary.availableCount} con disponibilidad</span>
+                  <span className="text-[#059669] font-semibold">{currentSummary.availableCount + currentSummary.optimalCount} con espacio para planear</span>
                 </div>
               </div>
             )}
@@ -1541,7 +1548,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   ? 'bg-[#d97706]'
                   : isAvailable
                   ? 'bg-[#3b82f6]' // Azul capacidad disponible
-                  : 'bg-[#10b981]'; // Verde en ritmo (75%-85%)
+                  : 'bg-[#10b981]'; // Verde en ritmo (70 %–80 %)
 
                 const isAbsent = member.absenceDeduction > 0 && member.capacity === 0;
 
@@ -1557,13 +1564,14 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
                 const statusLabel = isAbsent
                   ? (member.activeAbsence?.type === 'vacation' ? '🌴 En Vacaciones' : 'Ausencia Aprobada')
+                  // Mismas palabras que «Mi Capacidad»: «+N h de más», «Lleno», «N h para planear»
                   : isOver
-                  ? `⚠️ Sobrecarga (+${Math.abs(member.diffHours)}h)`
+                  ? `⚠️ +${member.overHours}h de más`
                   : isTight
-                  ? `⚡ Al Límite (${member.utilPercent}%)`
+                  ? 'Lleno'
                   : isAvailable
                   ? `+${member.planFree}h para planear`
-                  : `En Ritmo (${member.utilPercent}%)`;
+                  : `En ritmo · +${member.planFree}h para planear`;
 
                 return (
                   <div

@@ -64,6 +64,9 @@ export interface BuckyResolvedState {
 
 export interface BuckyContext {
   loggedHoursToday: number;
+  /** Registro de la semana y su meta (80 % de la capacidad neta de la semana). */
+  loggedHoursWeek?: number;
+  weekLogGoalHours?: number;
   targetDayHours?: number;
   assignedHoursToday?: number;
   configuredCapacityHours?: number;
@@ -331,16 +334,17 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
     };
   }
 
-  // 1b. LOW_TIME_LOGGED: cerca del fin del día lleva < 80 % de la jornada registrada → triste + recordatorio
+  // 1b. LOW_TIME_LOGGED (30 Nov 2026): al cierre de la semana, lo registrado quedó por debajo del 80 % de la
+  //     capacidad neta de la semana → recordatorio. El 80 % no es un tope ni una meta diaria.
   //     Tono juguetón, nunca de castigo: invita a cargar en un minuto.
-  if (ctx.timeLogReminderDue && (ctx.targetDayHours ?? 8) > 0 && ctx.loggedHoursToday < (ctx.targetDayHours ?? 8) * LOW_TIME_RATIO) {
-    const target = ctx.targetDayHours ?? 8;
-    const logged = ctx.loggedHoursToday;
+  if (ctx.timeLogReminderDue && (ctx.weekLogGoalHours ?? 0) > 0 && (ctx.loggedHoursWeek ?? 0) < (ctx.weekLogGoalHours ?? 0)) {
+    const target = ctx.weekLogGoalHours ?? 0;
+    const logged = ctx.loggedHoursWeek ?? 0;
     const pct = Math.round((logged / target) * 100);
     const lines = [
-      `Me pongo triste cuando el día se queda sin registrar 🥺 Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h (${pct} %). ¿Lo cargamos en un minuto?`,
-      `Psst… a tu día le faltan horas 🥺 Vas en ${pct} %. Cárgalas ahora y me devuelves la sonrisa.`,
-      `Mi cola no se mueve hasta que el día quede registrado 🦫💜 Llevas ${logged.toFixed(1)} h. ¿Me ayudas?`
+      `Se cierra la semana y le faltan horas por registrar 🥺 Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h. ¿Lo cargamos en un minuto?`,
+      `Psst… a tu semana le faltan horas 🥺 Vas en ${pct} % de la referencia. Cárgalas ahora y me devuelves la sonrisa.`,
+      `Mi cola no se mueve hasta que la semana quede registrada 🦫💜 Llevas ${logged.toFixed(1)} h. ¿Me ayudas?`
     ];
     return {
       internalKey: 'LOW_TIME_LOGGED',
@@ -350,9 +354,9 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
       humanBadge: 'Faltan horas por cargar',
       badgeText: 'Faltan horas',
       badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
-      headline: 'Tu día está a medio cargar 🥺',
+      headline: 'Tu semana está a medio cargar 🥺',
       speech: lines[new Date().getDate() % lines.length],
-      description: `Registro de hoy: ${logged.toFixed(1)} h de ${target.toFixed(1)} h (meta mínima 80 %).`,
+      description: `Registro de la semana: ${logged.toFixed(1)} h de ${target.toFixed(1)} h (80 % de tu capacidad neta).`,
       isAlert: true,
       cta: { label: 'Cargar mis horas', actionType: 'log_time' },
       soundType: 'alert'

@@ -6,6 +6,8 @@
 > **Fecha de Actualización:** 07 de noviembre de 2026 (Cronograma calculado al «Iniciar proyecto», rondas de ajuste editables, equipo derivado de tareas, visibilidad de tareas §15.1, arranque en producción §19, Google Chat §18, Google Calendar §20, mascota §21, acceso desde el perfil §16.1.1). Anterior: 04 de noviembre de 2026 (arquitectura 1:1:1 por servicio, ticket #132 y modo desacoplado manual)
 > Este documento consolida las deudas técnicas, relaciones inmutables y reglas de producto identificadas en el QA de **Proyectos, Tareas, New Business, Cotización y Conversión a Proyectos**.
 
+> **REGLAS VIGENTES DE HORAS (30 Nov 2026):** jornada de **40 h a la semana** (8 h por día hábil); ECO planea hasta el **80 %** (6,4 h al día); registro con referencia del 80 % y recordatorio **solo al cierre de la semana**; costo por hora = costo mensual ÷ **150 h** (85 % de 176 h, solo para costos). Si una sección anterior dice 42 h, 8,4 h o 85 % de planeación, manda §34.29 y §34.33.
+
 > **AVISO DE PRIVACIDAD Y GOBERNANZA:**
 > La documentación pública define reglas, estructuras y comportamientos. La identidad nominal de colaboradores, correos, relaciones de reporte, calendarios individuales y crosswalk con backend se administra exclusivamente mediante **Equipo Canónico Privado**.
 
@@ -237,12 +239,12 @@ Cuando backend exponga el soporte multi-lead:
 > Las definiciones funcionales aquí expresadas establecen el comportamiento esperado del sistema. Los nombres de campos (ej. `weekly_capacity_hours`, `work_calendar`, `calendar_effective_date`) y modelos son propuestas referenciales y están sujetos a la validación técnica definitiva de Indunova.
 
 ### 9.1 Reglas Funcionales de Capacidad
-1. **Capacidad Semanal Base Predeterminada:** **42 horas semanales por persona** para todos los colaboradores activos.
+1. **Capacidad Semanal Base Predeterminada:** **40 horas semanales por persona** para todos los colaboradores activos (actualizado el 30 Nov 2026, antes 42 h; §34.33).
 2. **Edición Restringida:** Únicamente usuarios con nivel `system_admin` pueden modificar la capacidad semanal base o el calendario laboral asignado.
 3. **Estado "Sin configurar":** Solo debe presentarse en interfaz si en la base de datos el valor no existe (`null`).
 4. **Fórmula Canónica de Capacidad Neta Semanal:**
    $$\text{Capacidad Neta Semanal} = \text{Capacidad Base} - \text{Horas Festivos del Calendario} - \text{Ausencias Aprobadas}$$
-5. **Distribución Diaria Referencial Dinámica:** No asumir una jornada fija universal de 8 horas diarias. Para semanas estándar de 5 días hábiles (Lunes a Viernes), el valor de referencia diario se deriva dinámicamente como $\frac{\text{Capacidad Base}}{5}$ (ej. 8.4h/día para una base de 42h).
+5. **Distribución Diaria Referencial Dinámica:** No asumir una jornada fija universal de 8 horas diarias. Para semanas estándar de 5 días hábiles (Lunes a Viernes), el valor de referencia diario se deriva dinámicamente como $\frac{\text{Capacidad Base}}{5}$ (ej. 8 h/día para una base de 40 h).
 6. **Calendarios Laborales Explícitos (Colombia y México):**
    - Configuración individual explícita (`colombia` o `mexico`).
    - La ciudad de residencia es estrictamente informativa y **nunca determina el calendario laboral**.
@@ -261,7 +263,7 @@ class UserProfile(models.Model):
         max_digits=5,
         decimal_places=2,
         default=42.00,
-        help_text="Capacidad semanal base contratada. Por defecto 42h para todos."
+        help_text="Capacidad semanal base contratada. Por defecto 40h para todos."
     )
     work_calendar = models.CharField(
         max_length=20,
@@ -472,7 +474,7 @@ Para no bloquear New Business cuando la app privada de HubSpot esté caída o si
 
 ---
 
-## 13. Módulo Capacidad: Jornada de 42h, Cálculo de Planificado vs. Ejecutado y Filtro por Área
+## 13. Módulo Capacidad: Jornada de 40 h (antes 42 h), Cálculo de Planificado vs. Ejecutado y Filtro por Área
 
 ### 13.1 Jornada Base y Deducción de Festivos/Ausencias
 * La capacidad semanal predeterminada de todo colaborador activo en ECO es de **`42.0 horas semanales`** (`8.4h/día` hábil de lunes a viernes).
@@ -630,7 +632,7 @@ class MonthlyCommercialOverride(models.Model):
         unique_together = ('year', 'month')
 ```
 * **Recálculo Automático:** Al actualizar `annual_target_cop`, el backend recalcula automáticamente `monthly_target_cop = annual_target_cop / 12`.
-* **Prioridad de Cifra Efectiva Mensual:** Si existe un registro en `MonthlyCommercialOverride` para un mes específico, ese valor sustituye al cálculo automático de ECO (salvando delays con contabilidad mientras no haya integración). Si no existe, se calcula como: `Vendido New Business ganado en el mes + Base mensual de fees activos`.
+* **Prioridad de Cifra Efectiva Mensual:** Si existe un registro en `MonthlyCommercialOverride` para un mes específico, ese valor sustituye al cálculo automático de ECO (salvando delays con contabilidad mientras no haya integración). Si no existe, se calcula como: `Vendido New Business ganado en el mes + Base mensual de fees activos`. **Actualizado el 30 Nov 2026:** el cumplimiento de la meta se mide sobre **lo facturado en Alegra** (así se liquidan comisiones); lo vendido queda como indicador (§34.35).
 
 ### 17.2 Stub / Hook Desacoplado de Alegra (Cero Datos Simulados)
 * **Regla estricta:** Indunova **NO debe crear modelos de cartera ficticia, saldos en mora ni facturas simuladas**.
@@ -646,9 +648,8 @@ class MonthlyCommercialOverride(models.Model):
   }
   ```
 
-### 17.3 Capacidad Base Universal Inmutable en 42 Horas
-* La capacidad laboral contratada es de **`42.0 horas semanales`** (`8.4h/día` de Lunes a Viernes) para todos los colaboradores activos.
-* No asumir jornadas de 40h ni 48h en ningún cálculo.
+### 17.3 Capacidad base (actualizado el 30 Nov 2026)
+* **Reemplazado:** la jornada es de **`40.0 horas semanales`** (`8h/día` de lunes a viernes) para todos los colaboradores activos, configurable por persona, y ECO planea hasta el 80 % (§34.29, §34.33). Ya no aplica «42 h inmutables».
 * La deducción de capacidad descuenta horas según la **`work_date`** (fecha real del trabajo ejecutado) y no según la fecha en que se envió la solicitud.
 
 ---
@@ -927,7 +928,7 @@ Salen de la prueba de punta a punta en producción (`orbit-00167-dij`). Aquí va
 Salen de la presentación de ECO a Dirección y RR. HH. y de la prueba con «PRUEBA CLIENTE». Aquí van las reglas; la diferencia con producción va en el ticket.
 
 **Agenda por capacidad (motor del cronograma, `schedule/scheduleEngine.ts`):**
-* Cada tarea tiene una **ventana**: desde que puede empezar (su turno en el entregable) hasta su **fecha límite** (`due_date`, protege la entrega). El **día de trabajo** (`scheduled_date`) es el primer día hábil de la ventana en que al colaborador le cabe la tarea, según lo que ya tiene agendado en **todos** sus proyectos (jornada 8,4 h; festivos).
+* Cada tarea tiene una **ventana**: desde que puede empezar (su turno en el entregable) hasta su **fecha límite** (`due_date`, protege la entrega). El **día de trabajo** (`scheduled_date`) es el primer día hábil de la ventana en que al colaborador le cabe la tarea, según lo que ya tiene agendado en **todos** sus proyectos (hasta el 80 % de la jornada: 6,4 h con 40 h/semana; sin festivos).
 * Reparto de horas para «Plan» (Capacidad y motor): desde el día de trabajo se llena la jornada y lo que sobra pasa al día siguiente, sin pasar de la fecha límite (`allocateTaskHours`). Reemplaza el prorrateo uniforme entre inicio y vencimiento.
 * Si una tarea no cabe en su ventana, queda en el día con más espacio y se reporta como **conflicto** en «Iniciar proyecto», con una persona sugerida **del mismo rol** que sí tenga espacio en esa ventana («Asignar a …»). La persona propuesta en el Alcance puede haberse ocupado entre la cotización y el arranque: la revisión se hace al iniciar.
 * Mi Día muestra la tarea desde su día de trabajo hasta la fecha límite (no toda la ventana), así no se acumulan tareas de varios días.
@@ -1329,7 +1330,7 @@ Verificado con casos de cálculo: landing de 2 y 3 semanas, sitio web de 8 seman
   * mientras el proyecto está en curso: tarjeta «Carga del equipo» en el Resumen del proyecto.
 * **Regla de carga:**
   * Carga del día = horas de las tareas abiertas de la persona en **todos** sus proyectos.
-  * Cada tarea llena la jornada (8,4 h) desde su día de trabajo hasta su fecha límite (`allocateTaskHours`).
+  * Cada tarea llena lo planeable del día (80 % de la jornada: 6,4 h con 40 h/semana; §34.29) desde su día de trabajo hasta su fecha límite (`allocateTaskHours`).
   * Una tarea está en sobrecarga si, en los días que ocupa (desde hoy), la persona pasa su jornada en más de 0,5 h.
 * **A quién sugiere:** personas activas con el rol cotizado de la tarea (o un rol afín) que tengan, en la ventana de la tarea (hoy o día de trabajo → fecha límite), horas libres ≥ horas de la tarea.
   * Gana quien tiene el rol como propio; después, el rol afín; dentro de cada grupo, quien tenga más horas libres.
@@ -1348,7 +1349,7 @@ Verificado con casos de cálculo: landing de 2 y 3 semanas, sitio web de 8 seman
   * «Ignorar» se guarda por tarea y por líder, y se vuelve a mostrar si cambian las fechas o la carga.
 
 **Aviso de capacidad al asignar una tarea (nueva tarea y cambio de colaborador).** Componente `CapacityAssignWarning`, regla `checkAssignment`:
-* **Día lleno:** la carga de la persona ese día ya es ≥ 85 % de su capacidad, en todos sus proyectos y descontando ausencias. El 15 % restante es para chats, correos y reuniones.
+* **Día lleno:** la carga de la persona ese día ya es ≥ 80 % de su capacidad, en todos sus proyectos y descontando ausencias (actualizado el 30 Nov 2026, §34.29). El resto es para coordinación, seguimiento e imprevistos.
 * Si la persona elegida tiene días llenos en las fechas de la tarea, está ausente, o con esta tarea pasa del 100 %, ECO lo avisa. Ejemplo: «Agenda llena: Sara ya tiene ocupado el 100 % del 19 nov y el 162 % del 20 nov».
 * Debajo propone hasta 3 personas del mismo rol (o de un rol afín) con espacio para toda la tarea. Un clic las asigna.
 * **No bloquea:** el líder puede dejar a la persona elegida o tomar cualquier otra del selector, que queda «cubre rol» si no es su rol. Se decidió así porque a veces la única persona que puede hacerlo es la que está llena.
@@ -1368,9 +1369,9 @@ Verificado con casos de cálculo: landing de 2 y 3 semanas, sitio web de 8 seman
 * Ahora siempre se reprograman las tareas abiertas. Las terminadas conservan sus fechas reales.
 
 **Alcance de New Business: colaborador sugerido por capacidad real.**
-* Cuando un rol lo tienen varias personas (p. ej. tres Creative Designer), el Alcance propone a la de **menor ocupación real en las próximas 4 semanas**. La ocupación son las horas de sus tareas abiertas más sus ausencias, divididas entre 8,4 h por día hábil (`withUpcomingUtilization`). Antes usaba un % fijo del perfil.
+* Cuando un rol lo tienen varias personas (p. ej. tres Creative Designer), el Alcance propone a la de **menor ocupación real en las próximas 4 semanas**. La ocupación son las horas de sus tareas abiertas más sus ausencias, divididas entre la jornada del día (8 h con 40 h/semana) (`withUpcomingUtilization`). Antes usaba un % fijo del perfil.
 * Dentro del mismo alcance se suman las horas ya propuestas, para no cargarle todo a la misma persona.
-* Se usa un rol afín solo si no hay nadie del rol, o si todos están al 100 % y la persona afín está por debajo del 85 %.
+* Se usa un rol afín solo si no hay nadie del rol, o si todos están al 100 % y la persona afín está por debajo del 80 %.
 * Nunca se propone a alguien de otro rol.
 
 **Cómo se abre «Cronograma y acuerdos».**
@@ -1404,7 +1405,7 @@ Verificado en el prototipo:
 
 
 ## 33. Tarea simplificada (aprobada por Paola el 21 Nov 2026; entrega del 24 Nov 2026)
-**Objetivo:** que la tarea tenga solo lo necesario para trabajar, sin reglas escondidas y sin acciones manuales que el sistema puede hacer solo. Lo automático ya existe: al ganar una oportunidad se crean cliente, proyectos por servicio y tareas con su colaborador (§12.3); «Iniciar proyecto» programa las fechas por capacidad y sugiere a otra persona del mismo rol si alguien pasa del 85 % de su jornada. Esta sección cubre lo que pasa dentro de la tarea.
+**Objetivo:** que la tarea tenga solo lo necesario para trabajar, sin reglas escondidas y sin acciones manuales que el sistema puede hacer solo. Lo automático ya existe: al ganar una oportunidad se crean cliente, proyectos por servicio y tareas con su colaborador (§12.3); «Iniciar proyecto» programa las fechas por capacidad y sugiere a otra persona del mismo rol si alguien pasa del 80 % de su jornada. Esta sección cubre lo que pasa dentro de la tarea.
 
 ### 33.1 Un solo botón según el momento
 | Estado | Quien hace la tarea | Quien revisa | Los demás |
@@ -1645,10 +1646,10 @@ Resumen de Indunova: tickets, flujo New Business → proyecto, permisos y fechas
 * Prototipo: `TaskflowHeader.tsx` (`markAllAsRead` al abrir).
 
 **2. Capacidad: todo debe leer la capacidad del perfil (validación)**
-* Si Administración cambia la capacidad semanal de una persona (p. ej. de 42 h a 36 h por un contrato distinto), debe cambiar **todo** lo que depende de ella, no solo la vista de Capacidad: las fechas de «Iniciar proyecto», el día en que cae cada tarea, el aviso de sobrecarga, la persona que se sugiere por tener espacio, la meta diaria de horas (80 %) y la racha.
-* La jornada diaria es la capacidad semanal ÷ 5 (42 h → 8,4 h). Los festivos y ausencias se descuentan (§13).
-* El **80 %** (mínimo de horas cargadas) y el **85 %** (lo que se planea en tareas) son **una sola configuración de la organización cada uno**, no números repetidos en el código.
-* **En el prototipo todavía no es así:** la vista de Capacidad usa el perfil, pero el motor de fechas usa 8,4 h fijas (`scheduleEngine.ts`, `teamLoadAdvisor.ts`). Pedimos que producción lo haga bien desde el inicio y que confirme cómo está hoy.
+* Si Administración cambia la capacidad semanal de una persona (p. ej. de 40 h a 36 h por un contrato distinto), debe cambiar **todo** lo que depende de ella, no solo la vista de Capacidad: las fechas de «Iniciar proyecto», el día en que cae cada tarea, el aviso de sobrecarga, la persona que se sugiere por tener espacio, la meta diaria de horas (80 %) y la racha.
+* La jornada diaria es la capacidad semanal ÷ 5 (40 h → 8 h). Los festivos y ausencias se descuentan (§13).
+* El **80 %** (mínimo de horas cargadas) y el **80 %** de planeación (lo que se planea en tareas; §34.29) son **una sola configuración de la organización cada uno**, no números repetidos en el código.
+* En el prototipo la planeación es un solo valor (`PLANNING_RATIO`) y la jornada por defecto otro (`DEFAULT_WEEKLY_HOURS`, `scheduleEngine.ts`). Pedimos que producción lo haga igual desde el inicio y que confirme cómo está hoy.
 * **Aceptación:** una persona con 21 h semanales recibe la mitad de horas por día al iniciar un proyecto, su meta diaria es 3,4 h y su capacidad muestra 21 h.
 
 
@@ -1703,7 +1704,7 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 
 **Reglas (en orden)**
 1. **Orden:** primero lo más prioritario (Urgente → Alta → Media → Baja). A igual prioridad, la que se entrega antes; luego la que empieza antes.
-2. **Primeros días con espacio:** cada tarea ocupa los primeros días con espacio entre su inicio (o hoy, si ya empezó) y su entrega, contando todas las tareas de la persona en todos sus proyectos. Se llena hasta el **85 %** de la jornada (el 15 % es para chats, correos y reuniones). *Actualizado el 28 Nov 2026 (§34.29): ya no se sigue hasta el 100 %; si no cabe al 85 %, es «no cabe».*
+2. **Primeros días con espacio:** cada tarea ocupa los primeros días con espacio entre su inicio (o hoy, si ya empezó) y su entrega, contando todas las tareas de la persona en todos sus proyectos. Se llena hasta el **80 %** (§34.33; antes 85 %) de la jornada (el 15 % es para chats, correos y reuniones). *Actualizado el 28 Nov 2026 (§34.29): ya no se sigue hasta el 100 %; si no cabe al 85 %, es «no cabe».*
 3. **La entrega es el límite:** nunca se agenda después de la entrega. Si no cabe, lo que falta queda en el día de entrega y la tarea se marca «no cabe antes de la entrega».
 4. **Vencidas:** se agendan desde hoy y se marcan.
 5. **Horas que faltan:** se agenda lo que falta (horas de la tarea − horas ya cargadas). Las terminadas quedan donde estaban, como historia.
@@ -1717,7 +1718,7 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 * «Iniciar proyecto» sigue programando las fechas de cada tarea por capacidad (§31); la agenda decide qué día se trabaja cada tarea dentro de su ventana.
 
 **Aceptación**
-* Tareas de igual prioridad que caben antes de su entrega → sin aviso; la que se entrega antes va primero y las demás ocupan los días siguientes con espacio (hasta el 85 % por día).
+* Tareas de igual prioridad que caben antes de su entrega → sin aviso; la que se entrega antes va primero y las demás ocupan los días siguientes con espacio (hasta el 80 % por día).
 * Al crear una tarea Urgente que deja sin espacio a otra de menor prioridad de la misma persona → aviso «Cabe, pero se corre otra tarea de {Nombre}» con «Sugerencia:» de personas del rol con espacio. Al crearla igual: la Urgente va primero; la otra muestra «faltan N h»; en el Mi Día de la persona aparece «No te cabe antes del {fecha} · faltan N h»; el líder del proyecto ve «A {Nombre} no le cabe…».
 * Una tarea con inicio hoy y espacio hoy aparece en Mi Día con «Hoy ~N h» (las horas que la agenda le pone hoy).
 
@@ -1811,7 +1812,7 @@ Errores encontrados grabando la capacitación, corregidos en el prototipo. Revis
 * Una tarea creada en un fee queda en el mes que se está viendo (o en el mes en curso). Antes tomaba el mes de su fecha de inicio y, si ese mes no estaba en el contrato, no se veía en ningún mes.
 
 **3. «Libre» en Capacidad = lo que todavía se puede planear**
-* La agenda llena cada día hasta el 85 % de la jornada (§34.20). Capacidad mostraba «libre» contra el 100 %: un día ya lleno al 85 % seguía diciendo «+N h libre», pero la agenda ya no ponía nada ahí y la tarea aparecía al día siguiente. **Debe ser:** «+N h libre» hasta el 85 %; al llegar, «Lleno» (ámbar); por encima de la jornada, «+N h de más» (rojo). La regla se explica en el ícono «i» junto al título «Distribución de carga semanal», no en el texto (ver §34.29).
+* La agenda llena cada día hasta el 80 % de la jornada (§34.20, §34.33). Capacidad mostraba «libre» contra el 100 %: un día ya lleno seguía diciendo «+N h libre», pero la agenda ya no ponía nada ahí y la tarea aparecía al día siguiente. **Debe ser:** «+N h libre» hasta el 85 %; al llegar, «Lleno» (ámbar); por encima de la jornada, «+N h de más» (rojo). La regla se explica en el ícono «i» junto al título «Distribución de carga semanal», no en el texto (ver §34.29).
 * **Aceptación:** una tarea con inicio en un día que muestra «+N h libre» se agenda ese día (hasta N h); si el día dice «Lleno», pasa al siguiente día con espacio dentro de su ventana.
 
 * Prototipo: `projects/ProjectTasksTab.tsx`, `NewTaskModal.tsx`, `newbusiness/teamCandidates.ts` (`matchesQuotedRole`), `ProjectsView.tsx`, `TaskFlowPrototype.tsx`, `CapacityView.tsx`.
@@ -1836,9 +1837,9 @@ Revisión de las tarjetas de «Mi Capacidad» y «Organización» al cambiar ent
 * Ejecutado = horas registradas en esos días (§34.26 punto 4). El % al lado es **ejecutado ÷ capacidad**; antes en Organización mostraba el % asignado junto a las horas ejecutadas.
 * Lo que cargó alguien en vacaciones también cuenta como ejecutado (son horas reales). Su asignado sí queda en 0.
 
-**3. «Disponibilidad neta» (personal)** = lo que todavía se puede planear: 85 % de la capacidad neta − asignado (misma regla que la agenda y los días). Al llegar al 85 %: «Lleno» (ámbar). Por encima de la capacidad: «+N h de más» (rojo). En fin de semana con Hoy: «—». Antes se medía contra el 100 % y decía «Carga liviana» aunque la agenda ya no pusiera nada.
+**3. «Disponibilidad neta» (personal)** = lo que todavía se puede planear: 80 % de la capacidad neta − asignado, desde hoy (misma regla que la agenda y los días). Al llegar al 80 %: «Lleno» (ámbar). Por encima de la capacidad: «+N h de más» (rojo). En fin de semana con Hoy: «—». Antes se medía contra el 100 % y decía «Carga liviana» aunque la agenda ya no pusiera nada.
 
-**4. «Estado de carga de la organización»** = asignado ÷ capacidad del equipo. Estado por persona con su carga (la mayor entre asignado y ejecutado): menos de 75 % «con disponibilidad»; 75–85 % «En ritmo»; 85–100 % «Al límite»; más de 100 % «Sobrecarga». Cada tarjeta del mapa dice «+N h para planear» (hasta el 85 %), igual que «Libre» en su detalle.
+**4. «Estado de carga de la organización»** = asignado ÷ capacidad del equipo. Estado por persona con su carga (la mayor entre asignado y ejecutado): menos de 70 % «con disponibilidad»; 70–80 % «En ritmo»; 80–100 % «Al límite»; más de 100 % «Sobrecarga». Cada tarjeta del mapa dice «+N h para planear» (hasta el 85 %), igual que «Libre» en su detalle.
 
 **5. «Tu avance» / «Avance del equipo»: una sola regla**
 * Horas cargadas en los días hábiles **ya cerrados** del periodo vs. la **meta del 80 % de la jornada** (la misma de la racha y de Bucky), descontando ausencias. Hoy no cuenta hasta que termine.
@@ -1868,17 +1869,18 @@ Revisión de las tarjetas de «Mi Capacidad» y «Organización» al cambiar ent
 * **Aceptación:** para cada persona, el encabezado muestra el mismo rol que Capacidad › Organización y el detalle de sus tareas.
 * Prototipo: `userRoleLabel.ts` (usado en todas las pantallas), `mockData.ts` (usuarios), `types.ts` (`INTERNAL_SYSTEM_ROLES` + «Representante Legal»).
 
-### 34.29 ECO agenda hasta el 85 % de la jornada, en todo (28 Nov 2026, probado en el prototipo)
-Cambia la regla 2 de §34.20. Un solo valor global: `PLANNING_RATIO = 0,85` (8,4 h × 85 % = 7,1 h por día).
-* **Agenda de cada persona:** llena cada día hasta el 85 %. **Ya no usa el 15 % restante** (antes, si no alcanzaba al 85 %, seguía hasta el 100 %). Si no cabe antes de la entrega al 85 %, es «no cabe»: aviso a la persona y a quien lidera (§34.20 regla 3).
-* **Cronograma de «Iniciar proyecto»:** el día de trabajo se elige con 7,1 h por día, no 8,4 h.
-* **Sugerencias de persona** (al crear una tarea y en el proyecto): «N h libres» = 85 % de la jornada − lo agendado.
-* **Mi Día:** «Carga saludable: X h / 7,1 h» (antes «/ 8 h», un valor fijo que además no era la jornada).
-* **Capacidad:** «libre», «Lleno» y «para planear» ya usaban el 85 % (§34.26 y §34.27).
-* No cambia: la meta de registro de tiempo (80 % de la jornada, racha y Bucky) ni la capacidad total del periodo (100 %).
-* **El 85 % no se muestra en la interfaz** (decisión de Uhura, 28 Nov 2026). Las pantallas dicen horas («N h libre», «Lleno», «Puedes planear N h más en este periodo»), nunca el porcentaje ni «el 15 % para chats». La regla solo se explica en el ícono «i» (tooltip): junto al título «Distribución de carga semanal» (o «… · mes») y junto a «Disponibilidad neta». La línea «Jornada de 8,4 h/día…» debajo del título se quitó; la jornada va en el tooltip. Títulos: «Distribución de carga semanal» y, para el día elegido, «Tareas agendadas» (antes «Agendado»).
-* **Aceptación:** si una tarea Urgente llena un día hasta el 85 %, otra tarea de menor prioridad con entrega ese mismo día no recibe más horas ese día y muestra «faltan N h» (no se usa el 15 % restante).
-* Prototipo: `schedule/scheduleEngine.ts` (`PLANNING_RATIO`, `PLANNABLE_DAILY_HOURS`, `placeByCapacity`), `schedule/personalAgenda.ts`, `schedule/teamLoadAdvisor.ts`, `ProjectsView.tsx`, `MiDiaView.tsx`.
+### 34.29 ECO agenda hasta el 80 % de la jornada real, en todo (actualizado el 30 Nov 2026)
+Cambia la regla 2 de §34.20. Un solo valor global: `PLANNING_RATIO = 0,8` sobre la jornada real de 40 h a la semana (8 h × 80 % = 6,4 h por día; 32 h a la semana entre todos los proyectos). Antes era 85 % sobre 42 h.
+* **Agenda de cada persona:** llena cada día hasta el 80 %. El resto queda para coordinación, seguimiento e imprevistos y **no se usa**: si no cabe antes de la entrega, es «no cabe» (aviso a la persona y a quien lidera, §34.20 regla 3).
+* **Cronograma de «Iniciar proyecto»:** el día de trabajo se elige con 6,4 h por día. Al convertir una propuesta ganada en proyecto se conservan todas las horas cotizadas y se reparten en el cronograma de cada persona.
+* **Festivos:** ajustan el cronograma (no son días hábiles), no el costo por hora.
+* **Sugerencias de persona** (al crear una tarea y en el proyecto): «N h libres» = 80 % de la jornada − lo agendado, redondeado por día.
+* **Mi Día:** «Carga saludable: X h / 6,4 h».
+* **Capacidad:** «libre», «Lleno» y «para planear» usan el mismo 80 %, contado desde hoy.
+* No cambia: la capacidad total del periodo (100 % de la jornada) ni la regla de registro (§34.33).
+* **El porcentaje no se muestra en la interfaz** (decisión de Uhura, 28 Nov 2026). Las pantallas dicen horas («N h libre», «Lleno», «Puedes planear N h más en este periodo»). La regla solo se explica en el ícono «i» (tooltip) junto al título «Distribución de carga semanal» y junto a «Disponibilidad neta».
+* **Aceptación:** si una tarea Urgente llena un día hasta el 80 %, otra tarea de menor prioridad con entrega ese mismo día no recibe más horas ese día y muestra «faltan N h».
+* Prototipo: `schedule/scheduleEngine.ts` (`DEFAULT_WEEKLY_HOURS`, `PLANNING_RATIO`, `PLANNABLE_DAILY_HOURS`), `schedule/personalAgenda.ts`, `schedule/teamLoadAdvisor.ts`, `ProjectsView.tsx`, `MiDiaView.tsx`.
 
 ### 34.30 Crear tarea: el rol siempre pone a la persona (28 Nov 2026, probado en el prototipo)
 Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas) y a «+ Tarea» (proyecto).
@@ -1906,3 +1908,103 @@ Errores encontrados grabando la capacitación. Aplica a «Nueva tarea» (Tareas)
 * **«Fase» → «Entregable»** en toda la interfaz: «Iniciar proyecto» (columna «Entregable», «N entregables», insumos «se necesita para este entregable», «Bloquea el entregable»), «Ver cronograma y acuerdos» del cliente, gestión del backlog («Configurar entregables», «Todos los entregables», «Entregable 1…»), «Configuración de Entregables del Proyecto», el aviso de tarea que no cabe («Extender el entregable») y Mi Día («está frenando ese entregable»). El cronograma ya se arma por entregables; «fase» era el mismo concepto con otro nombre. En el código y la API pueden seguir llamándose `phase`.
 * **«Presentaciones al cliente» → «Aprobaciones del cliente»** en «Iniciar proyecto», «Nuevo proyecto» y la vista del cliente: columna «Aprobación», «Añadir aprobación», «Sin aprobaciones: el cliente solo recibe la entrega final». El tipo sigue siendo «Avance» (valida el rumbo, sin aprobación formal) o «Aprobación».
 * Excepción: en «Importar backlog» (pegar desde Excel) la primera columna se llama «Etapa», porque la segunda ya es «Entregable».
+
+### 34.33 Horas, costos, permisos y reglas de margen (decisiones de Dirección, 30 Nov 2026)
+**1. Jornada, planeación y registro**
+* **Jornada real:** 40 h a la semana (8 h por día hábil). Es la base de la capacidad y de los cronogramas.
+* **Planeación:** hasta el 80 % de la disponibilidad real de cada persona (32 h a la semana entre todos los proyectos), §34.29.
+* **Registro de tiempo:** cada persona registra a diario el tiempo real trabajado, en proyectos de clientes y en actividades internas. La referencia diaria es el 80 % de la jornada (6 h 24 min con jornada de 8 h). **El 80 % no es un tope.** El recordatorio solo sale **al cierre de la semana** (último día hábil, a las 4 p. m. Colombia / 5 p. m. para México) si lo registrado en la semana queda por debajo del 80 % de la capacidad neta de la semana (días hábiles sin festivos, menos ausencias). Ya no hay recordatorio diario.
+* La racha de días cargados (§24) se mantiene como está.
+
+**2. Costo por hora**
+* La calculadora de costos usa **176 h al mes** de referencia.
+* **Costo por hora = costo mensual de la persona ÷ 150 h productivas** (85 % de 176, redondeado). Ese 85 % se usa **solo para costos**, para comparar lo cotizado con lo que costó ejecutar y medir el margen con el mismo criterio. Si Dirección cambia la base, se ajusta un solo valor.
+* La depreciación por hora de equipos usa la misma base (150 h al mes).
+* **Factor prestacional:** uno por tipo de contrato — nómina Colombia, prestación de servicios y México. Los valores los entrega Administración. El historial de compensación guarda el tipo de contrato (`contractType`) junto con el factor.
+* **Salario en la ficha de la persona:** se guarda en la ficha, con historial de vigencias. Lo ven **solo Dirección y Administración, con un permiso aparte** (no por ser administrador del sistema).
+* Licencias y recurso externo en prestación de servicios: se registran con sus horas y su costo por hora. *Por confirmar con Administración si se les suma un porcentaje o si se deja a la calculadora actual.*
+
+**3. Comercial y finanzas**
+* **Cumplimiento comercial** se mide sobre **lo facturado** (así se liquidan las comisiones). Lo vendido se muestra como indicador.
+* **Alegra:** Indunova importa los clientes y los une por NIT. Mostrar el facturado histórico 2025–2026 por cliente.
+* **Proyectos vigentes al arrancar:** Comercial los crea con las horas y el valor que **faltan por ejecutar y facturar**, para que no salgan con margen del 100 %.
+* **Dirección y Finanzas:** Comercial ve el **margen agregado**, no el costo por persona.
+* **Fechas de facturación por proyecto**, para ver lo ejecutado que no se ha facturado.
+
+**4. Reglas para cuidar el margen**
+* Una cotización por debajo del **25 % de margen** pide aprobación de Dirección antes de enviarse.
+* **Alerta al 80 % de las horas cotizadas** de una tarea y de un proyecto, no solo cuando ya se pasaron (en el prototipo: tarea en curso «Ya usó el 80 % de las horas cotizadas»; proyecto en amarillo desde el 80 %).
+* **La ronda 3 siempre se cotiza**, con aviso automático a Comercial.
+* **Fee mensual:** alerta al 80 % de la bolsa del mes y aviso de renovación 60 días antes del fin del contrato.
+
+**5. La Colonia:** después del arranque. Pasaporte: opción 1 (comida y aprendizaje).
+
+* Prototipo: `costRules.ts`, `schedule/scheduleEngine.ts`, `buckyEngine.ts` (`LOW_TIME_LOGGED` semanal), `FloatingBeaverWidget.tsx`, `TaskFlowPrototype.tsx`, `assets/HardwareView.tsx`, `tasks/taskEngine.ts`, `ProjectsView.tsx`, `types.ts` (`UserCompensationHistoryEntry.contractType`).
+
+### 34.34 Permisos y coherencia corregidos en el QA del 28–30 Nov 2026 (probado en el prototipo)
+Revisar que producción no tenga estos errores.
+
+**Permisos**
+* **Nuevo proyecto:** solo con `proyectos:create` (líder y administrador del sistema). Comercial crea proyectos al convertir un negocio ganado. Antes lo podía usar cualquiera, también un colaborador.
+* **Perfil de otra persona y nivel de acceso:** solo el administrador del sistema los edita; los demás lo ven en modo lectura. «Invitar colaborador», solo el administrador del sistema. Antes Dirección podía cambiar el nivel de acceso de cualquiera, incluso a administrador del sistema.
+* **New Business:** el alcance lo editan Comercial y el líder **de ese negocio**; guardar la cotización, «Marcar como ganado» y «Convertir» son de Comercial (o del responsable comercial del negocio). Antes cualquiera que no fuera colaborador podía todo.
+* **Catálogo de servicios:** crea y edita el Product Lead; eliminar plantillas, administración.
+* **Clientes:** «Nueva cuenta» con `clientes:create`; editar cuenta, NIT y contactos con `clientes:edit`; «Habilitar portal», administración.
+* **Dirección y Finanzas:** «Ajustar meta anual» solo con `direccion-finanzas:edit`.
+* **Reforecast del proyecto:** líderes, Dirección y administración (antes también Comercial por tener rol «Admin»).
+* **Insumos del cliente:** los gestiona quien puede editar el proyecto (antes un colaborador veía «Nuevo insumo»).
+* **Tareas:** renombrar, duplicar y archivar una tarea solo quien puede crear tareas o quien la creó. «Sin revisión» solo lo decide un líder o Dirección, en los dos formularios.
+* **Horas:** cada persona ve y borra solo sus propios registros (antes la vista sumaba y dejaba borrar los de todos).
+
+**Coherencia**
+* «Hoy» es la fecha local (Colombia) en la agenda, Mi Día, Capacidad y los avisos; antes, después de las 7 p. m., ECO creía que ya era mañana.
+* Capacidad descuenta ausencias al agendar y no cuenta festivos como días hábiles; los días pasados se muestran como historia («Hecho N h» / «Sin registro»); «para planear» se cuenta desde hoy; el detalle de cada persona lista solo las tareas del periodo, con estados en español.
+* Mi Día: el radar de ausencias incluye las que están en curso.
+* El aviso de entrega llega a todos los que revisan (revisores de la tarea, los del proyecto por defecto, los etiquetados y el líder).
+* «Nueva tarea» usa la lista real de personas (nombre completo y rol), abre limpia y con un cliente que tenga proyectos; sin prioridad «Crítica» (las prioridades son Baja, Media, Alta y Urgente). «+ Tarea» del proyecto abre con entrega a 5 días.
+* Actividad de la tarea: autor real, estados y prioridades en español, sin entradas duplicadas; «Creación» con quien la creó y cuándo.
+* «Ajustar» un proyecto ya iniciado parte del cronograma guardado (aprobaciones, días, insumos); el modal se llama «Ajustar cronograma». En un fee en curso, ajustar no reprograma las tareas de los meses ni cambia el mes que se está viendo.
+* Los conflictos de capacidad al iniciar o ajustar solo incluyen tareas sin empezar y con ventana desde hoy.
+* Eliminar un entregable no reprograma lo demás; la vista del cliente deja de mostrarlo. Para reprogramar se usa «Ajustar».
+* **Fechas propuestas siempre en día hábil:** al abrir «Nueva tarea» o «+ Tarea», el inicio es hoy (o el siguiente día hábil) y la entrega, 5 días hábiles después, sin fines de semana ni festivos. Antes la entrega podía caer en sábado.
+* Encabezado: nivel de acceso en español («Líder», «Comercial», «Relación con clientes»…).
+* Restos de «Fase» y «Presentación» cambiados a «Entregable» y «Aprobación» (§34.32), incluida la vista del cliente y el correo del cronograma.
+
+**Pendiente (no corregido en el prototipo, para que Indunova lo construya bien)**
+* «Recalcular cronograma» por insumo tarde debe mover también las tareas y la vista del cliente.
+* Cambiar las semanas de producción no debe borrar aprobaciones; si no caben, avisa.
+* Fee › «Contrato completo» debe comparar contra la bolsa del contrato completo (meses × bolsa + traslados).
+* «Nuevo proyecto» y la conversión desde New Business deben dar la misma estructura (rondas, insumos sugeridos, líder por área, reparto de personas).
+* Vista del cliente: los días de aprobación por cada aprobación (no solo la primera) y la persona de Relación con clientes.
+* New Business: el selector de colaborador del alcance filtra por el rol cotizado; avisos en la campana al marcar el alcance listo y al pedir ajuste de alcance.
+
+### 34.35 Sincronización con Alegra (Dirección, 30 Nov 2026)
+Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simulados).
+
+**1. Acceso**
+* Uhura (Administración) entrega el usuario y el token de la API de Alegra. Se guardan como secreto del servidor, nunca en el frontend. Solo lectura.
+* Pantalla de estado (solo administración): conectado / sin conectar, última sincronización, errores.
+
+**2. Clientes: importar y unir por NIT**
+* Importar los contactos tipo cliente de Alegra y **unirlos con los clientes de ECO por NIT** (normalizado: sin puntos, guiones ni dígito de verificación).
+* Coincide el NIT → se vincula (`clients.alegra_id`); no se crea otro cliente. Alegra manda en los datos fiscales (razón social, NIT, dirección fiscal); ECO manda en lo operativo (contactos del proyecto, líder, estado).
+* No coincide → queda en una lista «Por conciliar» para que Administración lo una a mano o lo cree. Nunca se crean duplicados automáticos.
+* Un cliente de ECO puede tener varios NIT (§ Gestionar NITs): todos se usan para el cruce.
+
+**3. Facturas**
+* Importar las facturas de **2025 y 2026** (histórico) y luego sincronizar a diario (más un botón «Sincronizar ahora»).
+* Por factura: número, fecha de emisión, fecha de vencimiento, NIT del cliente, subtotal, impuestos, total, moneda y TRM de la fecha, estado (abierta, pagada, anulada), pagos recibidos y notas crédito.
+* **Vínculo con el proyecto:** obligatorio para el P&G (§17.4). Cada factura lleva el código del proyecto de ECO en un campo de Alegra que se acuerde con Administración (p. ej. referencia u observaciones). Sin código → «Por conciliar», y Administración la asigna a mano.
+* Anuladas no cuentan; las notas crédito restan del facturado del mes en que se emiten. USD se convierte con la TRM de la fecha de la factura (tabla `exchange_rates`, §17.4).
+
+**4. Dónde se usa**
+* **Cumplimiento comercial** (Dirección y Finanzas): sobre lo **facturado** del mes; lo vendido (New Business ganado + fees) se muestra como indicador aparte.
+* **Ficha del cliente:** facturado histórico 2025–2026, facturado del año y por cobrar (§27).
+* **Proyecto:** fechas de facturación por proyecto y **ejecutado no facturado** (horas × tarifa o avance contra lo facturado).
+* **Margen:** P&G del proyecto con lo facturado contra el costo real (costo por hora ÷ 150 h, §34.33).
+* Permisos: Dirección y Administración ven montos completos; Comercial ve el facturado y el margen agregado, no el costo por persona.
+
+**5. Preguntas para Indunova**
+* ¿Usan la API de Alegra o una exportación? ¿Hay límite de llamadas para importar el histórico?
+* ¿En qué campo de la factura de Alegra conviene poner el código del proyecto?
+* ¿Cuánto tarda la importación inicial y cómo muestran el resultado del cruce por NIT?

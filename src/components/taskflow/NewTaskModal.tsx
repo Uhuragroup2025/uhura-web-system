@@ -50,9 +50,10 @@ import { findBestCandidateForRole, matchesQuotedRole, hasAffineRole } from './ne
 import { InfoTip } from './ui/InfoTip';
 import { DependsOnPicker } from './tasks/DependsOnPicker';
 import { useSubmitOnce } from './ui/useSubmitOnce';
-import { todayLocalIso } from './schedule/scheduleEngine';
+import { todayLocalIso, toBusinessDay } from './schedule/scheduleEngine';
 import { userRoleLabel } from './userRoleLabel';
 import { getUserAccessLevel } from './auth/permissions';
+import { addBusinessDays } from './health/projectHealthEngine';
 
 export interface NewTaskModalProps {
   isOpen: boolean;
@@ -252,7 +253,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     if (!isOpen) return;
     const t = new Date();
     const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const due = new Date(t); due.setDate(due.getDate() + 5);
+    // Fechas propuestas siempre en día hábil (1 Dic 2026): inicio hoy o el siguiente hábil; entrega a 5 días hábiles
+    const startIso = toBusinessDay(iso(t));
     setTitle('');
     setBudgetedRole('');
     setRequiresReview(true);
@@ -263,8 +265,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     setDescription('');
     setBudgetedHours('4.0');
     setPriority('Medium');
-    setStartDate(iso(t));
-    setDueDate(iso(due));
+    setStartDate(startIso);
+    setDueDate(addBusinessDays(startIso, 5));
     setDependsOn([]);
     setCriteriaList([]);
     setCriterionInput('');

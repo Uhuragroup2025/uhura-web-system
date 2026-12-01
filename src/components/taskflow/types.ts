@@ -1118,7 +1118,8 @@ export interface UserCompensationHistoryEntry {
   effectiveFrom: string;           // Fecha inicio vigencia (YYYY-MM-DD)
   effectiveTo?: string | null;     // Fecha fin (null = vigente actual)
   baseSalaryCop: number;           // Salario base mensual en COP
-  benefitFactor: number;           // Factor prestacional definido por Finanzas
+  benefitFactor: number;           // Factor prestacional del tipo de contrato (lo define Administración)
+  contractType?: 'nomina_colombia' | 'prestacion_servicios' | 'mexico'; // Un factor por tipo de contrato (30 Nov 2026)
   changeReason?: string;           // ej. 'Ajuste anual', 'Ascenso', 'Ingreso inicial'
   approvedByUserId?: string;
 }

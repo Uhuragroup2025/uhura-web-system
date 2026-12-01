@@ -56,7 +56,7 @@ import { planPersonAgenda, type AgendaResult, type AgendaTask } from './personal
 import { earliestStartAfterDependencies } from '../tasks/taskDependencies';
 
 export const OVERLOAD_TOLERANCE_HOURS = 0.5;
-export const BUSY_DAY_RATIO = PLANNING_RATIO; // regla global de planeación (85 %)
+export const BUSY_DAY_RATIO = PLANNING_RATIO; // regla global de planeación (80 %)
 
 type Fit = 'own' | 'affine' | 'cover';
 

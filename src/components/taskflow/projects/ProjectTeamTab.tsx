@@ -66,7 +66,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
       status: 'Active',
       tasksCount: 0,
       joinedDate: '',
-      capacityHours: 42
+      capacityHours: 40
     } as UserItem);
 
   // Agregar Seguidor / Stakeholder (sin roleId ni consumo de horas)
@@ -147,7 +147,7 @@ export const ProjectTeamTab: React.FC<ProjectTeamTabProps> = ({
             </thead>
             <tbody className="divide-y divide-[#f1f5f9]">
               {visibleTeam.map((m) => {
-                const configured = m.user.capacityHours || 42;
+                const configured = m.user.capacityHours || 40;
                 const globalWeek = globalWeekLoad.get(m.user.id) || 0;
                 const free = Math.max(0, configured - globalWeek);
                 const over = Math.max(0, globalWeek - configured);

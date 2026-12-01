@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { formatDate } from '../../../utils/formatters';
-import { planProjectSchedule } from '../schedule/scheduleEngine';
+import { planProjectSchedule, toBusinessDay } from '../schedule/scheduleEngine';
 import {
   ProjectSummaryItem,
   TaskItem,
@@ -68,6 +68,7 @@ import { useSubmitOnce } from '../ui/useSubmitOnce';
 import { taskDeleteBlock } from '../deletePermissions';
 import { userRoleLabel } from '../userRoleLabel';
 import { todayLocalIso } from '../schedule/scheduleEngine';
+import { addBusinessDays } from '../health/projectHealthEngine';
 
 interface ProjectTasksTabProps {
   project: ProjectSummaryItem;
@@ -177,9 +178,11 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
    * tiempo de producción (el espacio liberado queda para avanzar con ellos). Las tareas completadas
    * conservan sus fechas. Fee mensual: no aplica (sus tareas van por mes).
    */
+  // Eliminar no reprograma lo demás (30 Nov 2026): antes se recalculaba sin aprobaciones ni insumos y las
+  // tareas quedaban antes de un insumo que bloquea o después de la entrega. Para reprogramar: «Ajustar».
   const replanAfterRemoval = (remainingDels: ProjectDeliverable[], remainingTasks: TaskItem[]) => {
-    const isFee = project.projectType === 'fee_monthly';
-    if (!project.isKickedOff || !project.startDate || isFee || remainingDels.length === 0) {
+    const keepAll = true;
+    if (keepAll || project.projectType === 'fee_monthly' || !project.isKickedOff || !project.startDate || remainingDels.length === 0) {
       return { deliverables: remainingDels, tasks: remainingTasks, replanned: false };
     }
     const plan = planProjectSchedule({
@@ -231,8 +234,11 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     const remainingTasks = tasks.filter((t) => t.deliverableId !== delId);
     const res = replanAfterRemoval(remainingDels, remainingTasks);
     // Un solo guardado (27 Nov 2026): antes el de las tareas devolvía el entregable eliminado
-    if (onUpdateTasks) onUpdateTasks(res.tasks, { deliverables: res.deliverables });
-    else onUpdateProject?.({ ...project, deliverables: res.deliverables });
+    // La vista del cliente (cronograma) también deja de mostrar ese entregable
+    const steps = (project as typeof project & { phaseSteps?: { id: string }[] }).phaseSteps;
+    const stepsPatch = steps ? { phaseSteps: steps.filter((st) => st.id !== delId) } : {};
+    if (onUpdateTasks) onUpdateTasks(res.tasks, { deliverables: res.deliverables, ...stepsPatch });
+    else onUpdateProject?.({ ...project, deliverables: res.deliverables, ...stepsPatch });
     setReplanNotice(
       res.replanned
         ? `Entregable eliminado. El cronograma de los demás entregables y sus tareas se recalculó desde el inicio del proyecto (${formatDate(project.startDate)}).`
@@ -398,11 +404,12 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
 
     setFormPriority('Medium');
     const todayIso = todayLocalIso();
-    const defaultStart = project.startDate && project.startDate > todayIso ? project.startDate : todayIso;
+    // Inicio en día hábil: el del proyecto si aún no empieza; si no, hoy o el siguiente hábil
+    const defaultStart = toBusinessDay(project.startDate && project.startDate > todayIso ? project.startDate : todayIso);
     setFormStartDate(defaultStart);
     // Entrega por defecto a 5 días, igual que «Nueva tarea» (antes vacía, con un aviso sin sentido)
-    const dueDefault = new Date(`${defaultStart}T12:00:00`); dueDefault.setDate(dueDefault.getDate() + 5);
-    setFormTargetDate(`${dueDefault.getFullYear()}-${String(dueDefault.getMonth() + 1).padStart(2, '0')}-${String(dueDefault.getDate()).padStart(2, '0')}`);
+    // Entrega a 5 días hábiles (sin fines de semana ni festivos)
+    setFormTargetDate(addBusinessDays(defaultStart, 5));
     setFormIsDeadlineStrict(false);
     setFormRequiresReview(true);
     setFormDependsOn([]);
@@ -1125,7 +1132,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                             <span className="text-[#64748b] truncate max-w-[80px]">{task.assignee?.name}</span>
                           </div>
 
-                          <span className="text-[#94a3b8]">{task.targetDate || 'Ciclo'}</span>
+                          <span className="text-[#94a3b8]">{task.dueDate || task.targetDate ? `${Number(String(task.dueDate || task.targetDate).slice(8, 10))} ${['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(String(task.dueDate || task.targetDate).slice(5, 7)) - 1] || ''}` : 'Sin fecha'}</span>
                         </div>
                       </div>
                     );
@@ -1227,6 +1234,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
         <ProjectDependenciesSection
           project={project}
           currentUser={currentUser}
+          canManageDependencies={!currentUser || can(currentUser, 'edit', 'proyectos')}
           allUsers={users}
           onUpdateProject={onUpdateProject}
           onDependencyReceived={onDependencyReceived}

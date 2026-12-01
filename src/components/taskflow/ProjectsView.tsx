@@ -11,7 +11,7 @@ import { ProjectOverviewTab } from './projects/ProjectOverviewTab';
 import { ProjectTeamTab } from './projects/ProjectTeamTab';
 import { ProjectTasksTab } from './projects/ProjectTasksTab';
 import { initialUsers, initialAbsenceEvents } from './mockData';
-import { computeScheduleBaseline, planProjectSchedule, buildExistingLoad, businessDaysInRange, DEFAULT_DAILY_CAPACITY, PLANNING_RATIO, type CapacityContext } from './schedule/scheduleEngine';
+import { computeScheduleBaseline, planProjectSchedule, buildExistingLoad, businessDaysInRange, DEFAULT_DAILY_CAPACITY, PLANNING_RATIO, todayLocalIso, type CapacityContext } from './schedule/scheduleEngine';
 import { matchesQuotedRole, isEligibleTeamMember, resolveServiceArea, hasAffineRole } from './newbusiness/teamCandidates';
 import { CATALOG_2026 } from './templates/catalog2026';
 import { ClientKickoffView, defaultClientAgreements, type ClientKickoffViewProps } from './projects/ClientKickoffView';
@@ -95,7 +95,8 @@ interface ProjectsViewProps {
   projectsList: ProjectSummaryItem[];
   selectedProjectId?: string | null;
   onSelectProject?: (projectId: string | null) => void;
-  onOpenNewProjectModal: () => void;
+  /** Sin permiso de crear proyectos (`proyectos:create`) no llega y no se muestra el botón. */
+  onOpenNewProjectModal?: () => void;
   onOpenNewTaskModalWithProject?: (projectName: string, clientName: string) => void;
   activeTimer: ActiveTimerState | null;
   onStartTimer: (task: TaskItem) => void;
@@ -196,6 +197,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     if (w) setClientViewExternal(true);
   };
   const [scheduleDurationWeeks, setScheduleDurationWeeks] = useState<number>(4);
+  /** Semanas con las que se abrió el modal: si no cambian, «Ajustar» parte del cronograma guardado. */
+  const [scheduleOpenedWeeks, setScheduleOpenedWeeks] = useState<number>(4);
   const [scheduleReworkRounds, setScheduleReworkRounds] = useState<number>(2);
   const [scheduleReworkRoundDays, setScheduleReworkRoundDays] = useState<number>(5);
   const [scheduleKickoffWaitDays, setScheduleKickoffWaitDays] = useState<number>(3);
@@ -370,7 +373,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       if (consumedHours > effectiveBudgetedHours && effectiveBudgetedHours > 0) {
         healthStatus = 'rojo';
         healthNote = `Desvío: +${(consumedHours - effectiveBudgetedHours).toFixed(1)}h sobre lo cotizado`;
-      } else if (consumedHours > effectiveBudgetedHours * 0.85 && effectiveBudgetedHours > 0) {
+      } else if (consumedHours >= effectiveBudgetedHours * 0.8 && effectiveBudgetedHours > 0) {
+        // Alerta al 80 % de las horas cotizadas (Dirección, 30 Nov 2026)
         healthStatus = 'amarillo';
         healthNote = `Consumo alto (${Math.round((consumedHours / effectiveBudgetedHours) * 100)}%)`;
       }
@@ -763,9 +767,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       const scopeWeeks = currentProject.scheduleConfig?.productionWeeks;
       if (scopeWeeks && scopeWeeks > 0) {
         setScheduleDurationWeeks(scopeWeeks);
+        setScheduleOpenedWeeks(scopeWeeks);
       } else {
         const estWeeks = Math.max(1, Math.round((currentProject.budgetedHours || 20) / 20));
         setScheduleDurationWeeks(estWeeks);
+        setScheduleOpenedWeeks(estWeeks);
       }
     }
   }, [currentProject?.id, isScheduleModalOpen]);
@@ -831,6 +837,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   // Pasos por defecto del arranque (los mismos para el modal, la vista del cliente y el proyecto)
   const kickoffDefaultSteps = useMemo((): PhaseSteps[] => {
     if (!currentProject || isCurrentProjectFee) return [];
+    // Proyecto ya iniciado: «Ajustar» parte de lo guardado (aprobaciones, días, insumos), no de la sugerencia.
+    // Antes abría con la sugerencia por defecto y confirmar sin tocar nada cambiaba la entrega (30 Nov 2026).
+    const saved = (currentProject as ProjectSummaryItem & { phaseSteps?: PhaseSteps[] }).phaseSteps;
+    if (currentProject.isKickedOff && saved && saved.length > 0 && scheduleDurationWeeks === scheduleOpenedWeeks) return saved;
     const projectTasks = (((currentProject as any).allTasks || currentProject.tasks) || []) as TaskItem[];
     const dels = currentProject.deliverables || [];
     const built = buildDefaultSteps(
@@ -858,7 +868,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     return isCurrentProjectInternal
       ? rebalanceToTarget(built.map((st) => ({ ...st, rounds: [] })), scheduleDurationWeeks * 5)
       : built;
-  }, [currentProject, isCurrentProjectFee, isCurrentProjectInternal, scheduleDurationWeeks]);
+  }, [currentProject, isCurrentProjectFee, isCurrentProjectInternal, scheduleDurationWeeks, scheduleOpenedWeeks]);
 
   const kickoffPlan = useMemo(() => {
     if (!currentProject || !scheduleKickoffDate || !isScheduleModalOpen) return null;
@@ -907,7 +917,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     const projectTasks = (((currentProject as any).allTasks || currentProject.tasks) || []) as TaskItem[];
     const baseLoad = withAbsences(buildExistingLoad(tasks, new Set(projectTasks.map((t) => t.id))));
     const pool = (users && users.length > 0 ? users : initialUsers).filter(isEligibleTeamMember);
-    return kickoffPlan.conflicts.map((c) => {
+    // Solo tareas sin empezar (por hacer, sin horas) y con ventana desde hoy: lo terminado o en curso no se
+    // reasigna (§31 «Carga del equipo»). Antes salían tareas completadas de meses pasados.
+    const today = todayLocalIso();
+    const movable = (t?: TaskItem) => Boolean(t) && !t!.completed && t!.status === 'To Do' && !((t!.consumedSeconds || 0) > 0);
+    return kickoffPlan.conflicts.filter((c) => c.windowEnd >= today && movable(projectTasks.find((t) => t.id === c.taskId))).map((c) => {
       const task = projectTasks.find((t) => t.id === c.taskId);
       const role = task?.budgetedRole || task?.assignee?.role || '';
       const days = businessDaysInRange(c.windowStart, c.windowEnd);
@@ -1219,7 +1233,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           periods: [{ months: scheduleContractMonths, monthlyHours: currentProject.budgetedHours }],
           rolloverPolicy: scheduleRollover,
           tasks: feeTasksForCycles,
-          generatedKeys: [feeStartKey]
+          // Un ajuste conserva los meses ya generados
+          generatedKeys: isFirstKickoff ? [feeStartKey] : Array.from(new Set([feeStartKey, ...(currentProject.monthlyCycles || []).filter((c) => c.tasksGenerated).map((c) => c.monthKey)]))
         })
       : undefined;
 
@@ -1238,7 +1253,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             contractStartDate: finalStartDate,
             contractEndDate: feeContractEnd,
             monthlyCycles: feeCycles,
-            currentMonthCycle: feeStartKey
+            // Un ajuste conserva el mes que se está viendo; solo el primer arranque abre en el primer mes
+            currentMonthCycle: isFirstKickoff ? feeStartKey : (currentProject.currentMonthCycle || feeStartKey)
           }
         : {}),
       deliverables: updatedDeliverables,
@@ -1270,7 +1286,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       scheduleConfig: isCurrentProjectFee
         ? { ...scheduleConfigDraft, includedReworkRounds: 0 }
         : { ...scheduleConfigDraft, includedReworkRounds: roundsFromSteps(phaseStepsDraft || kickoffDefaultSteps) ?? scheduleConfigDraft.includedReworkRounds },
-      healthNote: `Proyecto iniciado formalmente el ${finalStartDate} con cronograma alineado.`
+      healthNote: isFirstKickoff ? `Proyecto iniciado formalmente el ${finalStartDate} con cronograma alineado.` : `Cronograma ajustado el ${todayLocalIso()}.`
     };
 
     if (onUpdateProject) {
@@ -1283,6 +1299,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         if (!slot) return t;
         // Reajuste de un proyecto ya iniciado: lo terminado conserva sus fechas reales
         if (!isFirstKickoff && (t.completed || t.status === 'Done')) return t;
+        // Fee en curso: ajustar el contrato no reprograma las tareas de los meses (antes volvían a septiembre)
+        if (!isFirstKickoff && isCurrentProjectFee) return t;
         return {
           ...t,
           ...(isCurrentProjectFee ? { cycleKey: t.cycleKey || feeStartKey } : {}),
@@ -2322,7 +2340,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   <thead>
                     <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider bg-white">
                       <th className="py-3 px-4 min-w-[200px]">TAREA / DEPENDENCIAS</th>
-                      <th className="py-3 px-3 min-w-[90px]">FASE</th>
+                      <th className="py-3 px-3 min-w-[90px]">ENTREGABLE</th>
                       <th className="py-3 px-3 min-w-[90px]">SERVICIO</th>
                       <th className="py-3 px-3 min-w-[100px]">ROL COTIZADO</th>
                       <th className="py-3 px-3 min-w-[110px]">RESPONSABLE</th>
@@ -2751,7 +2769,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   </div>
                   <div>
                     <h3 className="font-extrabold text-base text-[#0f172a]">
-                      Iniciar proyecto 🚀
+                      {currentProject?.isKickedOff ? 'Ajustar cronograma' : 'Iniciar proyecto 🚀'}
                     </h3>
                     <p className="text-xs text-[#64748b]">
                       {currentProject.clientName} · <strong>{currentProject.name}</strong>
@@ -2915,7 +2933,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         <span className="relative group inline-flex">
                           <Info className="w-3.5 h-3.5 text-[#94a3b8] hover:text-[#501f92] cursor-help" aria-label="Cómo funcionan los insumos" />
                           <span className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-30 w-80 p-2.5 bg-[#0f172a] text-white text-[11px] font-normal rounded-xl shadow-xl leading-relaxed pointer-events-none">
-                            Cada insumo se pide en el kickoff y se necesita para un entregable: debe estar antes de que ese entregable empiece. No suma días al cronograma; mientras tanto se gestiona con anticipación. Quedan en Dependencias con esa fecha. Si la fase llega sin el insumo y «Bloquea», la fase se detiene y el desvío es del cliente.
+                            Cada insumo se pide en el kickoff y se necesita para un entregable: debe estar antes de que ese entregable empiece. No suma días al cronograma; mientras tanto se gestiona con anticipación. Quedan en Dependencias con esa fecha. Si el entregable llega sin el insumo y «Bloquea», el entregable se detiene y el desvío es del cliente.
                           </span>
                         </span>
                       </span>
@@ -3049,7 +3067,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           </p>
                           {prod > target && (
                             <p className="text-xs font-semibold text-[#b45309] bg-[#fffbeb] border border-[#fde68a] rounded-lg px-2.5 py-1.5">
-                              No cabe en {scheduleDurationWeeks} semana{scheduleDurationWeeks === 1 ? '' : 's'}: {steps.length} entregables (mínimo 1 día cada uno) y sus ajustes necesitan al menos {min} días. Sube las semanas o quita presentaciones.
+                              No cabe en {scheduleDurationWeeks} semana{scheduleDurationWeeks === 1 ? '' : 's'}: {steps.length} entregables (mínimo 1 día cada uno) y sus ajustes necesitan al menos {min} días. Sube las semanas o quita aprobaciones.
                             </p>
                           )}
                         </div>
@@ -3130,7 +3148,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   className="px-5 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#3d1572] disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-2 active:scale-95"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Iniciar proyecto</span>
+                  <span>{currentProject?.isKickedOff ? 'Guardar ajuste' : 'Iniciar proyecto'}</span>
                 </button>
               </div>
             </div>
@@ -3351,6 +3369,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             ))}
           </select>
 
+          {onOpenNewProjectModal && (
           <button
             onClick={onOpenNewProjectModal}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs cursor-pointer transition-all shrink-0 w-full sm:w-auto"
@@ -3358,6 +3377,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>Nuevo proyecto</span>
           </button>
+          )}
         </div>
       </div>
 

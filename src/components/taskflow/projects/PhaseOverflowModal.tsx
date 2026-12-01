@@ -27,7 +27,7 @@ export const PhaseOverflowModal: React.FC<{
     const rows: { label: string; from: string; to: string }[] = [];
     ph.rounds.forEach((r, j) => {
       const was = prev?.rounds[j]?.presentation;
-      if (was && was !== r.presentation) rows.push({ label: `Presentación · ${ph.name}`, from: was, to: r.presentation });
+      if (was && was !== r.presentation) rows.push({ label: `Aprobación · ${ph.name}`, from: was, to: r.presentation });
     });
     return rows;
   });

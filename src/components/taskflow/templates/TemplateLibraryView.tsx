@@ -7,7 +7,7 @@ import {
   ROLE_PENDING_DEFINITION,
   UserItem
 } from '../types';
-import { can } from '../auth/permissions';
+import { can, canEditMasterCatalog } from '../auth/permissions';
 import { TEMPLATE_CATEGORIES } from './templateData';
 import { TemplateEditorModal } from './TemplateEditorModal';
 import { CloneToQuoteModal } from './CloneToQuoteModal';
@@ -64,11 +64,12 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   quotes = [],
   currentUser
 }) => {
-  // Permission checks (Leaders, Commercial, Executives, and Admins can create and edit catalog templates)
-  const isNotCollaboratorOrPending = !currentUser || (currentUser.accessLevel !== 'collaborator' && currentUser.accessLevel !== 'pending');
-  const canCreateTemplate = can(currentUser, 'create', 'plantillas-producto') || isNotCollaboratorOrPending;
-  const canEditTemplate = can(currentUser, 'edit', 'plantillas-producto') || isNotCollaboratorOrPending;
-  const canDeleteTemplate = can(currentUser, 'administer', 'plantillas-producto') || isNotCollaboratorOrPending;
+  // Catálogo maestro (30 Nov 2026): lo crea y edita el Product Lead (`canEditMasterCatalog`); eliminar es de
+  // administración. Los demás consultan y clonan a New Business. Antes cualquiera que no fuera colaborador editaba.
+  const isSysAdmin = currentUser?.accessLevel === 'system_admin';
+  const canCreateTemplate = !currentUser || isSysAdmin || canEditMasterCatalog(currentUser);
+  const canEditTemplate = !currentUser || isSysAdmin || canEditMasterCatalog(currentUser);
+  const canDeleteTemplate = !currentUser || isSysAdmin || can(currentUser, 'administer', 'plantillas-producto');
 
   // Estado de búsqueda y filtros
   const [searchQuery, setSearchQuery] = useState<string>('');

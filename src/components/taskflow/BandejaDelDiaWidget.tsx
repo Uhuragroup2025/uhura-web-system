@@ -62,7 +62,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
             <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#f2ecfb] text-[#501f92] border border-[#8a4dff]/20">
               Bandeja de Horas del Día
             </span>
-            <span className="text-xs text-[#64748b]">• Hoy, 22 Agosto 2026</span>
+            <span className="text-xs text-[#64748b]">• Hoy, {new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
           </div>
           <h2 className="text-base sm:text-lg font-bold text-[#0f172a] mt-1 tracking-tight">
             Timeline de Horas Registradas vs. Disponibilidad ({configuredDailyHours.toFixed(1)}h)

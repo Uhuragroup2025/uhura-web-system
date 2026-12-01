@@ -34,7 +34,7 @@ import {
   commercialStructureSignature,
   validateCommercialStructure
 } from './quoteRules';
-import { can } from '../auth/permissions';
+import { can, canEditOpportunityScoping, canEditOpportunityFinancials } from '../auth/permissions';
 import { serviceValidationMessages, isScopeReadyForReview, isEligibleScopingLeader, getScopeWeeks } from './teamCandidates';
 import { BacklogScoper, type ScopeServiceDraft } from './BacklogScoper';
 import { NewOpportunityModal } from './NewOpportunityModal';
@@ -186,10 +186,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const users = teamUsers.filter((user) => user.status === 'Active');
 
   // Leaders, Commercial, Executives, and System Admins can create and manage opportunities
-  const isNotCollaboratorOrPending = !currentUser || (currentUser.accessLevel !== 'collaborator' && currentUser.accessLevel !== 'pending');
-  const canCreateOpp = can(currentUser, 'create', 'new-business') || isNotCollaboratorOrPending;
-  const canApproveOpp = can(currentUser, 'approve', 'new-business') || isNotCollaboratorOrPending;
-  const canEditOpp = can(currentUser, 'edit', 'new-business') || isNotCollaboratorOrPending;
+  // Permisos por rol (30 Nov 2026): antes cualquiera que no fuera colaborador podía todo.
+  // Crear: según la matriz. Alcance: Comercial y el líder del negocio. Precio, ganada y conversión: Comercial.
+  const isSysAdmin = currentUser?.accessLevel === 'system_admin';
+  const canCreateOpp = !currentUser || can(currentUser, 'create', 'new-business');
+  const canEditOppBase = !currentUser || isSysAdmin || canEditOpportunityScoping(currentUser);
 
   const [selectedOppId, setSelectedOppId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'scoping' | 'cotizacion'>('resumen');
@@ -356,6 +357,10 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   }, [showFlowInfo]);
 
   const activeOpp = opportunities.find((o) => o.id === selectedOppId);
+  /** Editar el alcance de ESTE negocio: Comercial o su líder (no cualquier líder). */
+  const canEditOpp = canEditOppBase && (!currentUser || isSysAdmin || canEditOpportunityScoping(currentUser, activeOpp));
+  /** Cotización, «Marcar como ganada» y conversión: Comercial (o el responsable comercial del negocio). */
+  const canQuote = !currentUser || isSysAdmin || canEditOpportunityFinancials(currentUser) || currentUser.name === activeOpp?.commercialOwner;
 
   const activeQuote = getOperationalQuote(activeOpp);
   // Referencia estable para «sin alcance»: un objeto nuevo en cada render disparaba la sincronización
@@ -805,9 +810,6 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     return (
       currentUser.accessLevel === 'commercial' ||
       currentUser.accessLevel === 'system_admin' ||
-      currentUser.accessLevel === 'leader' ||
-      currentUser.role?.toLowerCase().includes('comercial') ||
-      currentUser.role?.toLowerCase().includes('lead') ||
       currentUser.name === activeOpp?.commercialOwner
     );
   }, [currentUser, activeOpp?.commercialOwner, qaOverrideCommercialPermissions]);
@@ -2056,7 +2058,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </>
               )}
             </div>
-          ) : (hasAnyWonServices || activeOpp.status === 'won') ? (
+          ) : canQuote && (hasAnyWonServices || activeOpp.status === 'won') ? (
             <button
               type="button"
               onClick={() => setIsConvertModalOpen(true)}
@@ -2547,7 +2549,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   </button>
                 )}
                 {/* Ya listo: solo queda el tag «Listo para cotizar» (informativo), sin botón */}
-                {!isScopeMarkedReady && <button
+                {!isScopeMarkedReady && canEditOpp && <button
                   type="button"
                   onClick={handleRequestMarkScopeReady}
                   disabled={isScopeMarkedReady}
@@ -2670,7 +2672,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           {/* Scoper Operativo de Backlog (Frentes, Entregables y Actividades) */}
           <BacklogScoper
             quote={activeQuote}
-            readOnly={isScopeReadOnly}
+            readOnly={isScopeReadOnly || !canEditOpp} // sin permiso de alcance: solo lectura (1 Dic 2026)
             onRequestEdit={() => onChangeScopeUi(activeQuote.id, { ...scopeState, saved: false })}
             services={scopeState.services}
             onChangeServices={(services) => {
@@ -3356,7 +3358,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
               <div className="flex items-center gap-2 flex-wrap ml-auto">
                 {/* Se guarda en edición o cuando la cotización quedó desactualizada frente al alcance. */}
-                {(isEditingQuoteFields || quoteOutdated) && (
+                {canQuote && (isEditingQuoteFields || quoteOutdated) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -3421,7 +3423,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
                     {/* Botón 3: Aprobación Comercial Manual (cuando HubSpot no responde o es negocio manual) */}
                     {/* Con HubSpot: primero se crean los negocios y después se marca ganada. Sin HubSpot: aprobación manual (§12.4) */}
-                    {!hasAnyWonServices && activeOpp.status !== 'won' && (!hubspotConnected || hasAnyHubSpotDeals) && (
+                    {canQuote && !hasAnyWonServices && activeOpp.status !== 'won' && (!hubspotConnected || hasAnyHubSpotDeals) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3442,7 +3444,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   </div>
                 )}
 
-                {(hasAnyWonServices || activeOpp.status === 'won') && !activeOpp.convertedProjectId && (
+                {canQuote && (hasAnyWonServices || activeOpp.status === 'won') && !activeOpp.convertedProjectId && (
                   <button
                     type="button"
                     onClick={() => setIsConvertModalOpen(true)}

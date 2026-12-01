@@ -35,6 +35,7 @@ import {
   OrbitView
 } from './types';
 import { formatCurrency, formatHours } from '../../utils/formatters';
+import { can } from './auth/permissions';
 
 interface DireccionFinanzasViewProps {
   opportunities?: NewBusinessOpportunity[];
@@ -420,7 +421,8 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                   ✕
                 </button>
               </div>
-            ) : (
+            ) : (!currentUser || can(currentUser, 'edit', 'direccion-finanzas')) && (
+              // Ajustar la meta anual: solo quien puede editar Dirección y Finanzas (30 Nov 2026)
               <button
                 type="button"
                 onClick={() => {

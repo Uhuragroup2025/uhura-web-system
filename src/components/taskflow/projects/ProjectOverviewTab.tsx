@@ -86,7 +86,8 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
   const canConfirmReforecast = useMemo(() => {
     if (!currentUser) return true;
     const level = currentUser.accessLevel || 'collaborator';
-    return level === 'leader' || level === 'executive' || currentUser.role === 'Admin';
+    // Líderes, Dirección y administración (antes también cualquiera con rol «Admin», p. ej. Comercial)
+    return level === 'leader' || level === 'executive' || level === 'system_admin';
   }, [currentUser]);
 
   // Project Health Evaluation

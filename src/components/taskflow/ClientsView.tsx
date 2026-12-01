@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   FileText
 } from 'lucide-react';
+import { can } from './auth/permissions';
 
 interface ClientsViewProps {
   clients: ClientProfile[];
@@ -234,13 +235,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          {(!currentUser || can(currentUser, 'create', 'clientes')) && <button
             onClick={() => setIsCreateModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs transition-all cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Nueva cuenta</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -384,14 +385,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <span>Ver detalle de cuenta</span>
                           </button>
 
-                          <button
+                          {(!currentUser || can(currentUser, 'edit', 'clientes')) && <button
                             type="button"
                             onClick={(e) => handleEditClick(e, cli)}
                             className="w-full text-left px-3 py-1.5 hover:bg-[#f8fafc] text-[#0f172a] font-medium flex items-center gap-2 cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5 text-[#64748b]" />
                             <span>Editar cuenta</span>
-                          </button>
+                          </button>}
 
                           <button
                             type="button"

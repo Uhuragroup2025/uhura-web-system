@@ -63,6 +63,9 @@ const ALERT_RENUDGE_MS = 30 * 60 * 1000;
 
 interface FloatingBeaverWidgetProps {
   loggedHoursToday: number;
+  /** Horas registradas esta semana y meta de la semana (80 % de la capacidad neta). */
+  loggedHoursWeek?: number;
+  weekLogGoalHours?: number;
   targetDayHours?: number;
   onQuickLogHours?: (hours: number, label: string, category?: 'client' | 'internal', projectName?: string) => void;
   onNavigateToView: (view: OrbitView) => void;
@@ -354,6 +357,8 @@ interface FloatingBeaverCoreProps extends FloatingBeaverWidgetProps {
 
 const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   loggedHoursToday,
+  loggedHoursWeek = 0,
+  weekLogGoalHours = 0,
   targetDayHours = 8.0,
   onQuickLogHours,
   onNavigateToView,
@@ -499,8 +504,19 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   // Colombia (9:00–19:00 hora Colombia), así que su recordatorio sale a las 5:00 p. m. hora Colombia.
   const bogotaHour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: 'America/Bogota' }).format(new Date()));
   const reminderHourBogota = (currentUser as { workCalendar?: 'CO' | 'MX' } | undefined)?.workCalendar === 'MX' ? 17 : 16;
+  // Solo al cierre de la semana (30 Nov 2026): el último día hábil de la semana (viernes, o el anterior si es festivo)
+  const isLastBusinessDayOfWeek = (() => {
+    const d = new Date(`${todayIsoMascot}T00:00:00Z`);
+    if (!isBusinessDay(d)) return false;
+    for (let k = 1; k <= 7 - d.getUTCDay(); k++) {
+      const n = new Date(d); n.setUTCDate(d.getUTCDate() + k);
+      if (n.getUTCDay() === 6 || n.getUTCDay() === 0) break;
+      if (isBusinessDay(n)) return false;
+    }
+    return true;
+  })();
   const timeLogReminderDue =
-    Boolean(currentUser) && isBusinessDay(new Date(`${todayIsoMascot}T00:00:00Z`)) && !myAbsentToday && bogotaHour >= reminderHourBogota;
+    Boolean(currentUser) && isLastBusinessDayOfWeek && !myAbsentToday && bogotaHour >= reminderHourBogota;
 
   const [isFirstVisitToday] = useState<boolean>(() => {
     try {
@@ -515,6 +531,8 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
 
   const buckyState = resolveBuckyState({
     loggedHoursToday,
+    loggedHoursWeek,
+    weekLogGoalHours,
     targetDayHours,
     criticalOvertimeTasks,
     activeTimer,

@@ -6,6 +6,8 @@ import { orbitOperationalAlerts } from './mockData';
 import { ActiveTimerState, TaskItem, TimeLog, UserItem } from './types';
 import { UserAvatar } from './UserAvatar';
 import { userRoleLabel } from './userRoleLabel';
+/** Nivel de acceso en español (30 Nov 2026; antes «LEADER», «CLIENT_RELATIONSHIP»…). */
+const ACCESS_LEVEL_LABEL_ES: Record<string, string> = { leader: 'Líder', collaborator: 'Colaborador', commercial: 'Comercial', client_relationship: 'Relación con clientes', administrative: 'Administrativo', executive: 'Dirección', system_admin: 'Admin. del sistema', pending: 'Pendiente' };
 
 export function formatHeaderTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -605,7 +607,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                   {userRoleLabel(currentUser, 'Product Lead')}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.2 rounded-full font-semibold uppercase tracking-wider bg-[#f3e8ff] text-[#6b21a8]">
-                  {currentUser?.accessLevel || 'leader'}
+                  {ACCESS_LEVEL_LABEL_ES[currentUser?.accessLevel || 'leader'] || currentUser?.accessLevel}
                 </span>
               </div>
             </div>

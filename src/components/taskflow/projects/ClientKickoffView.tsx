@@ -64,8 +64,8 @@ export function defaultClientAgreements(isFee: boolean, includedRounds: number, 
         'Cada mes cierra con un reporte de resultados y la propuesta de ajustes.'
       ]
     : [
-        'Cada presentación incluye una ronda: el cliente revisa y nosotros ajustamos. Las rondas adicionales se cotizan aparte antes de ejecutarlas.',
-        `El cliente tiene ${approvalDays} días hábiles para aprobar cada presentación; sin respuesta, la entrega se da por aprobada.`,
+        'Cada aprobación incluye una ronda: el cliente revisa y nosotros ajustamos. Las rondas adicionales se cotizan aparte antes de ejecutarlas.',
+        `El cliente tiene ${approvalDays} días hábiles para aprobar cada avance; sin respuesta, la entrega se da por aprobada.`,
         'Los comentarios llegan consolidados, de un solo interlocutor del cliente.',
         'Si el encargado del cliente no está, aprueba su suplente; si ninguno responde a tiempo, aplica la aprobación del punto anterior.',
         'Si un insumo que bloquea llega después de la fecha acordada, el entregable y la entrega final se corren los mismos días hábiles.',
@@ -198,7 +198,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
   const plain = [
     `Cronograma y acuerdos — ${props.projectName}${props.clientName ? ` (${props.clientName})` : ''}`,
     '',
-    ...(!isFee ? schedule.phases.map((p) => `${p.name}: ${formatDate(p.start)} → ${formatDate(p.end)}${p.rounds.map((r) => ` · presentación ${formatDate(r.presentation)}, aprobación hasta ${formatDate(r.approvalEnd)}`).join('')}`) : []),
+    ...(!isFee ? schedule.phases.map((p) => `${p.name}: ${formatDate(p.start)} → ${formatDate(p.end)}${p.rounds.map((r) => ` · aprobación ${formatDate(r.presentation)}, aprobación hasta ${formatDate(r.approvalEnd)}`).join('')}`) : []),
     !isFee ? `Entrega final: ${formatDate(endDate)}` : '',
     '',
     ...(commitments.length ? ['Lo que necesitamos:', ...commitments.map((c) => `• ${c.title} — ${formatDate(c.date)}`)] : []),
@@ -384,7 +384,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
                                 <Step
                                   kind={isCheck ? 'checkpoint' : 'presentation'}
                                   whenStrong
-                                  label={<>{isCheck ? 'Avance' : 'Presentación'} · {r.label}{isCheck && <span className="font-normal text-[#64748b]"> (valida el rumbo, sin aprobación formal)</span>}</>}
+                                  label={<>{isCheck ? 'Avance' : 'Aprobación'} · {r.label}{isCheck && <span className="font-normal text-[#64748b]"> (valida el rumbo, sin aprobación formal)</span>}</>}
                                   when={editing
                                     ? <span className="inline-flex items-center gap-1">
                                         <input type="date" value={r.presentation} onChange={(e) => setPresentationDate(idx, k, e.target.value)} className={inputCls} aria-label={`Presentación ${r.n} de ${ph.name}`} />
@@ -420,7 +420,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
               })}
             </ol>
             <p className="mt-3 text-[12px] text-[#64748b] leading-relaxed">
-              Una <span className="font-semibold">aprobación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros ajustamos. Si la revisión se extiende, lo que sigue se corre los mismos días. A las presentaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
+              Una <span className="font-semibold">aprobación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros ajustamos. Si la revisión se extiende, lo que sigue se corre los mismos días. A las aprobaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
             </p>
           </section>
         ) : (

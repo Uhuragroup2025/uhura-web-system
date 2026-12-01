@@ -170,10 +170,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setEndDateOverride(null);
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const totalHours = quote.deliverables.reduce(
+  // Redondeado a un decimal (antes salía «42.10000000000001 h»)
+  const totalHours = Number(quote.deliverables.reduce(
     (sum, d) => sum + d.backlogItems.reduce((s, i) => s + (Number(i.estimatedHours) || 0), 0),
     0
-  );
+  ).toFixed(1));
   const taskCount = quote.deliverables.reduce((n, d) => n + d.backlogItems.length, 0);
   const scopeWeeks = getScopeWeeks(quote, services);
   const productionWeeks = weeksOverride ?? scopeWeeks;
@@ -453,7 +454,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 <p className="mt-1.5 text-[11px] text-[#64748b]">
                   {isFee
                     ? 'Servicio continuo por meses, con una bolsa de horas cada mes: soporte y mantenimiento web, administración de parrillas, SEO mensual… Sin fecha de entrega ni rondas de ajuste: los ajustes del día a día salen de la bolsa de horas.'
-                    : 'Tiene inicio y entrega, sea del área que sea: una web, un chatbot, una estrategia SEO, una campaña de Navidad… Se planea con el alcance, las semanas de producción y las presentaciones al cliente.'}
+                    : 'Tiene inicio y entrega, sea del área que sea: una web, un chatbot, una estrategia SEO, una campaña de Navidad… Se planea con el alcance, las semanas de producción y las aprobaciones del cliente.'}
                 </p>
                 <label className="mt-3 flex items-start gap-2.5 p-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] cursor-pointer select-none">
                   <input type="checkbox" checked={nonBillable} onChange={(e) => setNonBillable(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#501f92]" />
@@ -573,7 +574,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   {suggested && (
                     <p className="text-[11px] text-[#475569] bg-[#faf7ff] border border-[#ede9fe] rounded-xl px-3 py-2">
                       <strong>Entrega sugerida: {formatDate(suggested.endDate)}</strong> · producción {suggested.productionDays} días
-                      {suggested.clientQaDays > 0 ? ` + revisión del cliente ${suggested.clientQaDays} días (${suggested.presentations} presentación${suggested.presentations === 1 ? '' : 'es'})` : ''}
+                      {suggested.clientQaDays > 0 ? ` + revisión del cliente ${suggested.clientQaDays} días (${suggested.presentations} aprobaci${suggested.presentations === 1 ? 'ón' : 'ones'})` : ''}
                       {` = ${suggested.totalBusinessDays} días hábiles`} (sin fines de semana ni festivos). Es el mismo cálculo de «Iniciar proyecto», donde se programa cada tarea.
                     </p>
                   )}

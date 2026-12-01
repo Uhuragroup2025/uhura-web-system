@@ -664,7 +664,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
                       <span className="w-2 h-2 rounded-full bg-[#501f92]" />
                       <span>{leadObj.name}</span>
                       <span className="text-[10px] text-[#64748b]">
-                        ({leadObj.officialRole || leadObj.role || 'Líder'})
+                        ({userRoleLabel(leadObj, 'Líder')})
                       </span>
                     </span>
                   );
