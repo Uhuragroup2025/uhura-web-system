@@ -36,7 +36,15 @@ import {
 } from './types';
 import { formatCurrency, formatHours } from '../../utils/formatters';
 import { can } from './auth/permissions';
-import { COMPANY_INVOICED_BY_MONTH, useAlegra, pendingReconciliation, allInvoices, receivableCop, sumCop, formatMillions, projectMargins } from './billing/alegraBilling';
+import { COMPANY_INVOICED_BY_MONTH, useAlegra, pendingReconciliation, allInvoices, receivableCop, sumCop, formatMillions, projectMargins, hourlyCostAt } from './billing/alegraBilling';
+import { leaderRoleCoverage, coverageAlerts, lastMonths, ROLE_COVERAGE_THRESHOLD_HOURS } from './billing/roleCoverage';
+import { roleFit } from './projects/teamFromTasks';
+import { areaForRole } from './newbusiness/teamCandidates';
+import { getUserAccessLevel } from './auth/permissions';
+
+/** Meses de ensayo de los indicadores de rentabilidad (§35): enero 2027, mientras el equipo termina la inducción. */
+const PROFITABILITY_TRIAL_MONTHS = ['2027-01'];
+const AREA_LABEL: Record<string, string> = { producto: 'Producto Digital', creativo: 'Creativo', growth: 'Growth', otra: 'Otros roles' };
 
 interface DireccionFinanzasViewProps {
   opportunities?: NewBusinessOpportunity[];
@@ -145,6 +153,20 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
     const noCost = marginRows.reduce((a, r) => a + r.hoursWithoutCost, 0);
     return { invoiced, noCost, hours, pct: invoiced > 0 && hours - noCost > 0 ? Math.round(((invoiced - cost) / invoiced) * 100) : null };
   }, [marginRows]);
+
+  // Matriz rol cotizado vs. ejecutado (§35): horas de líderes en tareas de otro rol, por área del rol cotizado
+  const coverageMonths = useMemo(() => lastMonths(selectedMonth, 3), [selectedMonth]);
+  const coverageCells = useMemo(() => leaderRoleCoverage(tasks as TaskItem[], timeLogs as any, users, {
+    isLeader: (u) => getUserAccessLevel(u) === 'leader',
+    roleFit,
+    areaForRole: (role) => areaForRole(role),
+    hourlyCost: (u, date) => hourlyCostAt(u, date)
+  }), [tasks, timeLogs, users]);
+  const coverageAlertRows = useMemo(() => coverageAlerts(coverageCells, selectedMonth), [coverageCells, selectedMonth]);
+  const coverageAreas = useMemo(() => [...new Set(coverageCells.filter((c) => coverageMonths.includes(c.month)).map((c) => c.area))], [coverageCells, coverageMonths]);
+  // El costo por área puede revelar el salario de una persona: solo Dirección, Administración y el administrador del sistema
+  const canSeeCoverageCost = !currentUser || ['executive', 'administrative', 'system_admin'].includes(getUserAccessLevel(currentUser));
+  const isTrialMonth = PROFITABILITY_TRIAL_MONTHS.includes(selectedMonth);
 
   // TOTAL COMERCIAL EFECTIVO (Si Dirección aplicó ajuste manual, tiene precedencia para salvar el delay con contabilidad)
   const isManuallyAdjusted = manualMonthAdjustments[selectedMonth] !== undefined;
@@ -720,7 +742,9 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
         {/* MARGEN AGREGADO (§34.33): facturado − costo de las horas registradas. Sin costo por persona. */}
         <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Margen agregado">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#0f172a]">Margen agregado por proyecto (desde que ECO está en uso)</span>
+            <span className="text-xs font-bold text-[#0f172a] flex items-center gap-2 flex-wrap">Margen agregado por proyecto (desde que ECO está en uso)
+              {isTrialMonth && <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-[#fef3c7] text-[#92400e] uppercase" title="Enero es mes de ensayo de los indicadores de rentabilidad: sirven para ajustar, no para evaluar.">Mes de ensayo</span>}
+            </span>
             <span className="text-xs font-bold text-[#0f172a]">Total: {marginTotals.pct === null ? '—' : `${marginTotals.pct} %`}{marginTotals.noCost > 0 && marginTotals.pct !== null ? ' (parcial)' : ''}</span>
           </div>
           <div className="overflow-x-auto">
@@ -747,8 +771,63 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
               </tbody>
             </table>
           </div>
+          {marginRows.some((r) => r.exchangeDifference !== 0) && (
+            <p className="text-[11px] text-[#475569]" aria-label="Diferencia cambiaria">
+              Diferencia cambiaria (aparte del margen): {marginRows.filter((r) => r.exchangeDifference !== 0).map((r) => `${r.projectName} ${r.exchangeDifference > 0 ? '+' : '−'}${formatMillions(Math.abs(r.exchangeDifference))}`).join(' · ')}
+            </p>
+          )}
           <p className="text-[10.5px] text-[#94a3b8]">
-            Margen = facturado sin IVA − costo de las horas registradas. El costo de cada hora sale del salario que Administración registra en la ficha de la persona (÷ 150 h); aquí no se muestra el costo de nadie. «Sin costos»: todavía no hay salarios registrados para quienes trabajaron en el proyecto. «Parcial»: algunas horas aún no tienen costo.
+            Margen = facturado sin IVA − costo de las horas registradas. Lo facturado en USD o MXN se valora a la tasa con la que se cotizó; la diferencia frente a la tasa de la factura se muestra aparte. El costo de cada hora sale del salario que Administración registra en la ficha de la persona (÷ 150 h); aquí no se muestra el costo de nadie. «Sin costos»: todavía no hay salarios registrados para quienes trabajaron en el proyecto. «Parcial»: algunas horas aún no tienen costo.
+          </p>
+        </div>
+
+        {/* ROL COTIZADO VS. ROL EJECUTADO (§35): líderes que cubren tareas de otro rol, por área */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Rol cotizado vs. rol ejecutado">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#0f172a] flex items-center gap-2 flex-wrap">Líderes cubriendo otro rol · por área del rol cotizado
+              {isTrialMonth && <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-[#fef3c7] text-[#92400e] uppercase">Mes de ensayo</span>}
+            </span>
+            <span className="text-[10.5px] text-[#64748b]">Alerta: más de {ROLE_COVERAGE_THRESHOLD_HOURS} h al mes, dos meses seguidos</span>
+          </div>
+          {coverageAlertRows.map((a) => (
+            <p key={a.area} role="alert" className="text-[11px] font-semibold rounded-lg px-2.5 py-1.5 bg-[#fffbeb] border border-[#fde68a] text-[#92400e]">
+              ⚠️ {AREA_LABEL[a.area] || a.area}: {a.hours.map((h) => `${Math.round(h)} h`).join(' y ')} en los últimos dos meses. Revisar si se contrata o se apoya con externos.
+            </p>
+          ))}
+          {coverageAreas.length === 0 ? (
+            <p className="text-[11px] text-[#64748b]">En estos meses ningún líder registró horas en tareas de otro rol.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-[10px] text-[#64748b]">
+                    <th className="py-1 pr-2 font-semibold">Área del rol cotizado</th>
+                    {coverageMonths.map((m) => <th key={m} className="py-1 pr-2 font-semibold text-right">{['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m.slice(5, 7)) - 1]} {m.slice(2, 4)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {coverageAreas.map((area) => (
+                    <tr key={area} className="border-t border-[#e2e8f0]">
+                      <td className="py-1.5 pr-2 text-[#0f172a]">{AREA_LABEL[area] || area}</td>
+                      {coverageMonths.map((m) => {
+                        const cell = coverageCells.find((c) => c.month === m && c.area === area);
+                        const over = (cell?.hours || 0) > ROLE_COVERAGE_THRESHOLD_HOURS;
+                        return (
+                          <td key={m} className={`py-1.5 pr-2 text-right font-mono ${over ? 'text-[#b45309] font-bold' : ''}`}
+                            title={cell ? Object.entries(cell.roles).map(([r, h]) => `${r}: ${Math.round(h * 10) / 10} h`).join('\n') : undefined}>
+                            {cell ? `${Math.round(cell.hours * 10) / 10} h` : '—'}
+                            {cell && canSeeCoverageCost && <span className="block text-[10px] text-[#64748b] font-normal">{cell.cost > 0 ? `${formatMillions(cell.cost)}${cell.hoursWithoutCost > 0 ? ' (parcial)' : ''}` : 'Sin salario registrado'}</span>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-[10.5px] text-[#94a3b8]">
+            Horas que los líderes registraron en tareas cotizadas para un rol que no es el suyo ni afín («cubre rol»). Se agrupan por el área del rol cotizado, que es donde faltaría gente.{canSeeCoverageCost ? ' El costo sale del salario de cada líder (÷ 150 h).' : ' El costo lo ven Dirección y Administración.'}
           </p>
         </div>
       </div>

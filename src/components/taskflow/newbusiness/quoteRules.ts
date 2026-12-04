@@ -29,7 +29,10 @@ export const commercialStructureSignature = (
       modality: i.modality,
       totalValue: i.totalValue || 0,
       monthlyValue: i.monthlyValue || 0,
-      monthsDuration: i.monthsDuration || 0
+      monthsDuration: i.monthsDuration || 0,
+      // Moneda de facturación (§35): cambiarla también deja la cotización por guardar
+      billingCurrency: i.billingCurrency || 'COP',
+      quoteExchangeRate: i.quoteExchangeRate || 0
     }))
   });
 };

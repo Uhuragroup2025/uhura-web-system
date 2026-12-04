@@ -2025,3 +2025,95 @@ Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simu
 * ¿Usan la API de Alegra o una exportación? ¿Hay límite de llamadas para importar el histórico?
 * ¿En qué campo de la factura de Alegra conviene poner el código del proyecto?
 * ¿Cuánto tarda la importación inicial y cómo muestran el resultado del cruce por NIT?
+
+## 35. Comercial y rentabilidad (4 Dic 2026, rama `uhura/comercial-2026-12-04`)
+
+Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de la reunión del 3 Dic. Prevalece sobre lo anterior donde lo contradiga (§12.1 estados de HubSpot y moneda, §28 «Crear negocios», §31.16).
+
+### 35.1 Horas por rol de cada servicio (alcance → proyecto)
+* Cada servicio guarda **sus propias horas por rol** desde el alcance. No se agrupan entre servicios. Un mismo rol (p. ej. Digital Content Specialist) puede estar en dos servicios con horas distintas, una por cada calculadora.
+* El resumen del alcance (panel derecho) muestra un bloque por servicio: nombre, horas totales, semanas y horas por rol. El total de horas de la propuesta va arriba. Las horas por rol de toda la propuesta quedan plegadas, solo como consulta.
+* **El servicio se llama como lo nombre el equipo.** Al importar una plantilla toma su nombre. Al crear un alcance a la medida queda «Alcance a medida». En los dos casos el equipo lo cambia mientras edita el servicio, por ejemplo «Branding de marca Neroli». No se puede guardar sin nombre. Ese nombre es el que aparece en el resumen, en la cotización, en el negocio de HubSpot y en el proyecto. Si el equipo lo renombró, cambiar la cantidad de un servicio por unidad ya no se lo reescribe.
+* **Plazo de la propuesta = el servicio más largo**, porque los servicios corren en paralelo. No es la suma de las semanas.
+* Al ganar, cada proyecto nace con las horas por rol de **su** servicio, tal cual. No se reparten «mitad y mitad» y los roles no llevan sufijos de área.
+* Fuente: `quote_deliverables.role_budgets` de los entregables que forman el servicio (`scope_services.deliverable_ids`).
+
+### 35.2 Pipeline real de HubSpot
+* Etapas del «Pipeline de ventas», en orden:
+  1. Cita programada
+  2. Reunión presentación UHURA y captura de necesidad
+  3. Elaboración de propuesta y cotización
+  4. Presentación de propuesta y envío a cliente
+  5. Ajustes cotización o propuesta
+  6. Contrato o acuerdo enviado para firma
+  7. Cierre ganado
+  8. Cierre perdido
+  9. Información enviada para facturación
+* Las etapas 1 y 2 pasan antes de ECO. **ECO crea los negocios (uno por servicio) en «Elaboración de propuesta y cotización»** cuando la cotización está lista. Comercial los mueve a «Presentación de propuesta y envío a cliente» cuando envía la propuesta, y desde ahí los avanza en HubSpot.
+* **El mapeo es por configuración, no por nombre.** En Integraciones › HubSpot, el administrador del sistema elige el pipeline y a qué etapa corresponde cada momento:
+  * crear el negocio
+  * ganado
+  * perdido
+  * enviado para facturar
+  
+  Ganado = «Cierre ganado» o «Información enviada para facturación». Si falta la configuración, no se reintenta en silencio: se avisa al administrador del sistema (ticket de error de HubSpot del 3 Dic).
+
+### 35.3 Estado del negocio después de cotizar: «Cotizado»
+* Nuevo estado `quoted` («Cotizado»). Se pone cuando se crean los negocios en HubSpot (`discovery` / `quoting` / `internal_review` → `quoted`). Si falta crear el negocio de algún servicio activo, se muestra «Cotizado · falta N negocio(s)».
+* **ECO no copia las 9 etapas de HubSpot.** La etapa comercial es de HubSpot. Cada servicio muestra la suya, que llega con la sincronización. ECO solo lleva su propio ciclo:
+  * por dimensionar
+  * en alcance
+  * listo para cotizar
+  * cotizado
+  * ganado o perdido, que se calcula por servicio como hoy
+* «Cotizado» no retrocede si después se vuelve a marcar el alcance listo. Cuenta como «esperando respuesta» en New Business. En Mi Día de Comercial sale «Cotizado · enviar la propuesta».
+
+### 35.4 Moneda: precio oficial en COP (propuesta de Ana, 4 Dic)
+* **El precio oficial de cada servicio es en COP** (`total_value` / `monthly_value`). Con él se mide la rentabilidad y es el valor que va a HubSpot. Desaparece el selector COP/USD de la cotización.
+* Campos informativos **por servicio**, en `service_commercial_items`:
+  * `billing_currency`: COP, MXN o USD; por defecto COP.
+  * `billing_value`: valor en esa moneda, con la misma unidad que el valor COP (total o mensual).
+  * `quote_exchange_rate`: COP por 1 unidad de esa moneda. Es obligatoria si la moneda no es COP.
+  * `quote_exchange_rate_fixed_at`: la tasa queda fija al guardar la versión de la cotización; si la tasa no cambia, se conserva la fecha.
+  * `billing_value` = COP ÷ tasa, editable. Si se edita, la tasa se recalcula.
+  * La moneda y la tasa del primer servicio se precargan en los demás mientras no tengan una propia.
+* Al convertir, el proyecto hereda esos cuatro campos y `sold_value_cop` siempre queda con el valor COP.
+* **Alegra:** también se aceptan facturas en MXN. En las facturas en otra moneda de un proyecto con tasa cotizada:
+  * **Facturado operativo** = subtotal en esa moneda × tasa cotizada. Entra al margen.
+  * **Diferencia cambiaria** = subtotal × (tasa de la factura − tasa cotizada). Se muestra aparte, en el proyecto y en Dirección y Finanzas, y **no entra en el margen**.
+  * Las notas crédito restan en los dos valores y las anuladas no cuentan.
+  * Sin tasa cotizada, todo es operativo (como en §34.35).
+
+### 35.5 Matriz rol cotizado vs. rol ejecutado (Dirección y Finanzas)
+* Cada mes: horas que los **líderes** (`access_level = leader`) registraron en tareas de otro rol (`roleFit = cover`: ni su rol ni uno afín, §31.16) y lo que costaron.
+* Se agrupa por el **área del rol cotizado** de la tarea (Producto Digital, Creativo, Growth u otros), que es donde faltaría gente. El detalle por rol cotizado va en el tooltip.
+* Se ven los últimos 3 meses hasta el mes elegido.
+* **Alerta:** si un área pasa de **20 h al mes dos meses seguidos**, se revisa si se contrata o se apoya con externos.
+* El costo sale de la misma regla de §34.33 (salario × factor ÷ 150 h). **Lo ven solo Dirección, Administración y el administrador del sistema**, porque con un solo líder por área revelaría su salario. Comercial ve las horas.
+* Fuente: registro de horas (`time_logs.user_id`, `date`, duración) contra el rol cotizado de la tarea (`tasks.budgeted_role_id`).
+
+### 35.6 Rondas de ajuste: consolidadas y desde la ronda 3 se cotiza
+* El kickoff y el cronograma del cliente lo dicen explícito. El cliente manda sus comentarios en un solo envío, y **Uhura entrega los ajustes de cada ronda consolidados, en una sola entrega (no por partes)**.
+* Acuerdo por defecto (proyecto único): «Desde la ronda N de ajustes, cada ronda se cotiza aparte y se aprueba antes de ejecutarla». N es la siguiente a las incluidas, máximo 3.
+* El fee lleva el acuerdo equivalente: «Nosotros entregamos los ajustes de cada entrega consolidados».
+* El aviso a Comercial para cotizar desde la ronda 3 sigue igual (§34.33).
+* Los acuerdos ya guardados en un proyecto no se reescriben.
+
+### 35.7 Inducción
+* Nuevo campo `users.induction_completed_at` (fecha o vacío). En Equipo & Accesos va la columna «Inducción» (Pendiente o Completa con fecha) y el filtro «Inducción pendiente (N)».
+* La marcan el administrador del sistema y el comité operativo (líderes, Comercial y Dirección). **No bloquea el acceso.** Es para que el comité vea quién la tiene pendiente.
+* **Enero 2027 es mes de ensayo** de los indicadores de rentabilidad. En Dirección y Finanzas, el margen y la matriz de roles muestran el sello «Mes de ensayo»: sirven para ajustar, no para evaluar.
+
+### 35.8 Prototipo
+* Alcance: `newbusiness/BacklogScoper.tsx` (panel por servicio).
+* Estados y HubSpot:
+  * `types.ts`: `OpportunityStatus.quoted`, `HubSpotDealStage`
+  * `newbusiness/hubspotSimulatedData.ts`: etapas, `HUBSPOT_INITIAL_STAGE`
+  * `newbusiness/NewBusinessView.tsx`
+* Moneda:
+  * `billing/billingCurrency.ts` (reglas puras, con prueba `billing/billingCurrency.test.ts`)
+  * `newbusiness/BillingCurrencyFields.tsx`
+  * `billing/alegraBilling.ts`: `invoiceExchangeSplit`, `PROJECT_QUOTED_RATE`
+  * `billing/ProjectBillingCard.tsx`
+* Matriz: `billing/roleCoverage.ts` (con prueba `billing/roleCoverage.test.ts`) y `DireccionFinanzasView.tsx`.
+* Rondas: `projects/ClientKickoffView.tsx`. Inducción: `UsersView.tsx`.

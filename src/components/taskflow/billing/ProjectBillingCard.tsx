@@ -12,8 +12,10 @@
 import React from 'react';
 import { Receipt } from 'lucide-react';
 import {
-  useAlegra, invoicesForProject, sumCop, invoicedCop, receivableCop, BILLING_MILESTONES, PROJECT_SOLD_VALUE, formatCop
+  useAlegra, invoicesForProject, sumCop, invoicedCop, receivableCop, BILLING_MILESTONES, PROJECT_SOLD_VALUE, PROJECT_QUOTED_RATE, formatCop,
+  invoiceExchangeSplit
 } from './alegraBilling';
+import type { BillingCurrency } from '../types';
 import { todayLocalIso } from '../schedule/scheduleEngine';
 
 interface Props {
@@ -23,16 +25,25 @@ interface Props {
   consumedHours: number;
   /** Fin del contrato del fee (YYYY-MM-DD). Lo ejecutado no pasa de este mes. */
   contractEndDate?: string | null;
+  /** Moneda de facturación y tasa cotizada del proyecto (§35). */
+  billingCurrency?: BillingCurrency;
+  quoteExchangeRate?: number;
 }
 
-export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours, contractEndDate }) => {
+export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours, contractEndDate, billingCurrency, quoteExchangeRate }) => {
   const alegra = useAlegra();
   const value = PROJECT_SOLD_VALUE[projectId];
   const invoices = invoicesForProject(projectId, alegra);
   const milestones = BILLING_MILESTONES.filter((m) => m.projectId === projectId);
-  if (!value && invoices.length === 0 && milestones.length === 0) return null;
+  const hasForeignBilling = Boolean(billingCurrency && billingCurrency !== 'COP') || Boolean(PROJECT_QUOTED_RATE[projectId]);
+  if (!value && invoices.length === 0 && milestones.length === 0 && !hasForeignBilling) return null;
   const today = todayLocalIso();
-  const invoiced = sumCop(invoices);
+  const quotedRate = quoteExchangeRate || PROJECT_QUOTED_RATE[projectId]?.rate;
+  const foreignCurrency = billingCurrency && billingCurrency !== 'COP' ? billingCurrency : PROJECT_QUOTED_RATE[projectId]?.currency;
+  const splits = invoices.map((inv) => invoiceExchangeSplit(inv, quotedRate));
+  // Facturado operativo: lo de otra moneda a la tasa cotizada. La diferencia cambiaria va aparte (§35)
+  const invoiced = splits.reduce((a, x) => a + x.operationalCOP, 0);
+  const exchangeDifference = splits.reduce((a, x) => a + x.differenceCOP, 0);
   const receivable = sumCop(invoices, receivableCop);
   let executed = 0;
   if (value?.monthlyFee && value.feeSince) {
@@ -60,6 +71,13 @@ export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgeted
         <div className={`p-2.5 rounded-xl border ${executedNotInvoiced > 0 ? 'bg-[#fffbeb] border-[#fde68a]' : 'bg-[#f8fafc] border-[#e2e8f0]'}`}><span className="block text-[10px] text-[#64748b]">Ejecutado no facturado</span><strong className={executedNotInvoiced > 0 ? 'text-[#b45309]' : 'text-[#0f172a]'}>{formatCop(executedNotInvoiced)}</strong></div>
         <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">{isFee ? 'Por facturar a la fecha' : 'Por facturar del contrato'}</span><strong className="text-[#0f172a]">{formatCop(toInvoice)}</strong></div>
       </div>
+
+      {(foreignCurrency || exchangeDifference !== 0) && (
+        <p className="text-[11px] text-[#475569]">
+          {foreignCurrency && <>Se factura en {foreignCurrency}{quotedRate ? ` · tasa de la cotización ${quotedRate.toLocaleString('es-CO')} COP` : ''}. </>}
+          {exchangeDifference !== 0 && <>Diferencia cambiaria: <strong className={exchangeDifference > 0 ? 'text-[#047857]' : 'text-[#dc2626]'}>{exchangeDifference > 0 ? '+' : '−'}{formatCop(Math.abs(exchangeDifference))}</strong> (aparte, no entra en el margen).</>}
+        </p>
+      )}
 
       {milestones.length > 0 && (
         <div className="overflow-x-auto rounded-xl border border-[#e2e8f0]">

@@ -42,7 +42,7 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
   const [stageDrafts, setStageDrafts] = useState<Record<string, HubSpotDealStage>>(() => {
     const init: Record<string, HubSpotDealStage> = {};
     services.forEach((s) => {
-      init[s.serviceId] = s.hubspotDealStage || 'Presentación a cliente';
+      init[s.serviceId] = s.hubspotDealStage || 'Elaboración de propuesta y cotización';
     });
     return init;
   });
@@ -61,8 +61,8 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
     setTimeout(() => {
       const nowIso = new Date().toISOString();
       const updated = services.map((s) => {
-        const nextStage = stageDrafts[s.serviceId] || s.hubspotDealStage || 'Presentación a cliente';
-        const isApproved = nextStage === 'Cierre ganado' || nextStage === 'Enviado para facturar';
+        const nextStage = stageDrafts[s.serviceId] || s.hubspotDealStage || 'Elaboración de propuesta y cotización';
+        const isApproved = nextStage === 'Cierre ganado' || nextStage === 'Información enviada para facturación';
 
         return {
           ...s,
@@ -119,11 +119,11 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
           {/* Lista de negocios en HubSpot */}
           <div className="space-y-3">
             {services.map((svc, idx) => {
-              const currentStage = stageDrafts[svc.serviceId] || svc.hubspotDealStage || 'Presentación a cliente';
+              const currentStage = stageDrafts[svc.serviceId] || svc.hubspotDealStage || 'Elaboración de propuesta y cotización';
               const isWon = currentStage === 'Cierre ganado';
-              const isBilling = currentStage === 'Enviado para facturar';
+              const isBilling = currentStage === 'Información enviada para facturación';
               const isLost = currentStage === 'Cierre perdido';
-              const isPresenting = currentStage === 'Presentación a cliente';
+              const isPresenting = !isWon && !isBilling && !isLost; // cualquier etapa abierta del pipeline
 
               return (
                 <div
@@ -223,7 +223,7 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
                       )}
                       {isPresenting && (
                         <p className="text-[#64748b] italic">
-                          En negociación comercial. Debe pasar a Ganado o Enviado para facturar antes de convertir.
+                          En negociación comercial. Debe pasar a Ganado o Información enviada para facturación antes de convertir.
                         </p>
                       )}
                     </div>

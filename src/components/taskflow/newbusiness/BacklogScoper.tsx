@@ -56,6 +56,8 @@ export type ScopeServiceDraft = {
   quantity?: number;
   /** Nombre del catálogo; con cantidad > 1 el nombre visible pasa a «Diseño de 18 posts…». */
   baseName?: string;
+  /** El equipo le cambió el nombre: la cantidad ya no lo reescribe (4 Dic 2026). */
+  nameEdited?: boolean;
 };
 
 /** Borrador de servicio a partir de una plantilla del catálogo. */
@@ -372,7 +374,7 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
     // Primero la cotización y luego el servicio: el padre reescribe los servicios al actualizar la cotización
     onUpdateQuote(recomputeQuoteRollups(updated));
     onChangeServices(services.map((item) => item.id === service.id
-      ? { ...item, quantity, baseName: serviceBase, name: nameForQuantity(serviceBase, unit, quantity), saved: false }
+      ? { ...item, quantity, baseName: serviceBase, name: item.nameEdited ? item.name : nameForQuantity(serviceBase, unit, quantity), saved: false }
       : item));
   };
 
@@ -518,7 +520,16 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
       <div className="flex items-start gap-3">
         {/* Título con sus datos al lado (horas, semanas, cantidad); si el título es largo, bajan */}
         <div className="flex-1 min-w-0 flex items-center gap-x-2 gap-y-1 flex-wrap">
-          <h3 className="font-bold text-[#3b176d] leading-snug">{service.name}</h3>
+          {locked || readOnly
+            ? <h3 className="font-bold text-[#3b176d] leading-snug">{service.name}</h3>
+            : <input
+                aria-label="Nombre del servicio"
+                title="Así se llama el servicio en la cotización, en HubSpot y en el proyecto. Cámbialo cuando quieras."
+                value={service.name}
+                placeholder="Ej.: Branding de marca Neroli"
+                onChange={(event) => onChangeServices(services.map((item) => item.id === service.id ? { ...item, name: event.target.value, nameEdited: true, saved: false } : item))}
+                className={`min-w-0 flex-1 basis-56 font-bold text-[#3b176d] bg-white border rounded-lg px-2 py-1 ${service.name.trim() ? 'border-[#c4b5fd]' : 'border-[#dc2626] ring-1 ring-[#fecaca]'}`}
+              />}
           <span className="rounded-full px-2 py-0.5 bg-[#ede9fe] text-xs font-bold text-[#501f92] whitespace-nowrap">{hoursLabel} h</span>
           {locked && <span className="rounded-full px-2 py-0.5 bg-[#ede9fe] text-xs font-bold text-[#501f92] whitespace-nowrap">{service.weeks} sem.</span>}
           {locked && service.unitLabel && <span className="rounded-full px-2 py-0.5 bg-[#fef3c7] text-xs font-bold text-[#92400e] whitespace-nowrap">× {service.quantity || 1} {pluralUnit(service.unitLabel, service.quantity || 1)}</span>}
@@ -588,43 +599,66 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
     </section>;
   };
 
-  const totalWeeks = services.reduce((acc, s) => acc + (parseInt(s.weeks, 10) || 0), 0);
+  // Los servicios corren en paralelo: el plazo total es el del servicio más largo (igual que getScopeWeeks)
+  const totalWeeks = services.reduce((acc, s) => Math.max(acc, parseInt(s.weeks, 10) || 0), 0);
+
+  // Resumen por servicio: cada servicio muestra sus propias horas por rol (como la calculadora de Comercial).
+  // Un mismo rol puede salir en dos servicios con horas distintas: no se suman entre servicios.
+  const serviceSummaries = useMemo(() => {
+    const rollupFor = (deliverableIds: string[]) => computeRoleBudgetsFromActivities(
+      quote.deliverables.filter((d) => deliverableIds.includes(d.id)).flatMap((d) => d.backlogItems)
+        .map((b) => ({ roleId: b.roleName, roleName: b.roleName, estimatedHours: b.estimatedHours }))
+    );
+    const rows = services.map((service) => {
+      const roles = rollupFor(service.deliverableIds);
+      return { id: service.id, name: service.name, weeks: Math.max(0, parseInt(service.weeks, 10) || 0), roles, hours: computeTotalHoursFromRoleBudgets(roles) };
+    });
+    const assigned = new Set(services.flatMap((service) => service.deliverableIds));
+    const loose = quote.deliverables.filter((d) => !assigned.has(d.id)).map((d) => d.id);
+    if (loose.length > 0) {
+      const roles = rollupFor(loose);
+      if (roles.length > 0) rows.push({ id: 'sin-servicio', name: 'Sin servicio', weeks: 0, roles, hours: computeTotalHoursFromRoleBudgets(roles) });
+    }
+    return rows;
+  }, [services, quote.deliverables]);
+
+  const fmtH = (value: number) => (Math.round(value * 10) / 10).toLocaleString('es-CO');
 
   const hoursSummary = <aside aria-label="Resumen de horas del alcance" className="lg:col-span-4 lg:sticky lg:top-4 p-5 rounded-2xl border border-[#e2e8f0] bg-white space-y-4">
     <h3 className="font-bold text-[#0f172a]">Resumen del alcance</h3>
     <div className="border-b border-[#e2e8f0] pb-4 grid grid-cols-2 gap-4">
       <div>
-        <strong className="text-3xl font-bold text-[#501f92]">{totalHours.toLocaleString('es-CO')} h</strong>
+        <strong className="text-3xl font-bold text-[#501f92]">{fmtH(totalHours)} h</strong>
         <p className="text-xs text-[#64748b] mt-1">Esfuerzo total estimado</p>
       </div>
       <div>
         <strong className="text-3xl font-bold text-[#501f92]">{totalWeeks} Sem.</strong>
-        <p className="text-xs text-[#64748b] mt-1">Semanas totales</p>
+        <p className="text-xs text-[#64748b] mt-1" title="Los servicios corren en paralelo: el plazo es el del servicio más largo">Plazo (servicios en paralelo)</p>
       </div>
     </div>
-    <h3 className="font-bold text-[#0f172a]">Horas por rol</h3>
-    <div className="divide-y divide-[#f1f5f9]">{globalRoleRollup.map((role) => <div key={role.roleId} className="flex justify-between gap-3 text-xs py-2"><span>{role.roleName}</span><strong className="whitespace-nowrap">{role.quotedHours.toLocaleString('es-CO')} h</strong></div>)}</div>
-    {/* Semanas por servicio */}
-    <div className="border-t border-[#e2e8f0] pt-3 space-y-2">
-      <h3 className="font-bold text-[#0f172a]">Semanas por servicio</h3>
-      <div className="divide-y divide-[#f1f5f9]">
-        {services.length === 0 ? (
-          <p className="text-xs text-[#94a3b8] py-1">Sin servicios incorporados</p>
-        ) : (
-          services.map((service) => {
-            const w = Math.max(0, parseInt(service.weeks, 10) || 0);
-            return (
-              <div key={service.id} className="flex justify-between gap-3 text-xs py-1.5">
-                <span className="text-[#334155]">{service.name}</span>
-                <strong className="text-[#0f172a] whitespace-nowrap">
-                  {w} {w === 1 ? 'semana' : 'semanas'}
-                </strong>
-              </div>
-            );
-          })
-        )}
+    {serviceSummaries.length === 0 ? (
+      <p className="text-xs text-[#94a3b8]">Sin servicios incorporados</p>
+    ) : (
+      <div className="space-y-3" aria-label="Horas por rol de cada servicio">
+        {serviceSummaries.map((row) => (
+          <section key={row.id} data-service-summary={row.id} className="rounded-xl border border-[#ede9fe] bg-[#faf5ff] px-3 py-2.5 space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <h4 className="font-bold text-sm text-[#3b176d] leading-snug">{row.name}</h4>
+              <span className="text-xs font-bold text-[#501f92] whitespace-nowrap">{fmtH(row.hours)} h{row.id !== 'sin-servicio' && ` · ${row.weeks} sem.`}</span>
+            </div>
+            <div className="divide-y divide-[#ede9fe]">
+              {row.roles.map((role) => <div key={role.roleId} className="flex justify-between gap-3 text-xs py-1.5"><span className="text-[#334155]">{role.roleName}</span><strong className="whitespace-nowrap">{fmtH(role.quotedHours)} h</strong></div>)}
+            </div>
+          </section>
+        ))}
       </div>
-    </div>
+    )}
+    {serviceSummaries.length > 1 && (
+      <details className="border-t border-[#e2e8f0] pt-3 group">
+        <summary className="cursor-pointer text-xs font-semibold text-[#64748b] hover:text-[#501f92]">Ver horas por rol de toda la propuesta</summary>
+        <div className="divide-y divide-[#f1f5f9] mt-2">{globalRoleRollup.map((role) => <div key={role.roleId} className="flex justify-between gap-3 text-xs py-2"><span>{role.roleName}</span><strong className="whitespace-nowrap">{fmtH(role.quotedHours)} h</strong></div>)}</div>
+      </details>
+    )}
   </aside>;
 
   const readingDeliverable = (deliverable: QuoteDeliverable) => <article className="bg-white border border-[#e2e8f0] rounded-xl overflow-hidden">

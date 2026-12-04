@@ -114,12 +114,12 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
         ...svc,
         hubspotDealId: dealId,
         hubspotDealName: dealName,
-        hubspotDealStage: svc.hubspotDealStage || 'Presentación a cliente',
+        hubspotDealStage: svc.hubspotDealStage || 'Elaboración de propuesta y cotización',
         hubspotLastSyncedAt: nowIso,
         hubspotSyncedValue: summary?.dealValue || 0,
         hubspotSyncedCurrency: currency,
         // Si ya estaba aprobado o en stage ganado, conservarlo
-        approved: svc.hubspotDealStage === 'Cierre ganado' || svc.hubspotDealStage === 'Enviado para facturar'
+        approved: svc.hubspotDealStage === 'Cierre ganado' || svc.hubspotDealStage === 'Información enviada para facturación'
       };
     });
 
@@ -193,7 +193,7 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
                 <span className="text-[11px] text-[#78716c] block">Pipeline & Etapa:</span>
                 <strong className="text-[#0f172a] font-bold">{HUBSPOT_PIPELINE_NAME}</strong>
                 <span className="text-[10px] text-[#16a34a] font-semibold block">
-                  Etapa inicial: Presentación a cliente
+                  Etapa inicial: Elaboración de propuesta y cotización
                 </span>
               </div>
             </div>

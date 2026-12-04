@@ -459,6 +459,11 @@ export interface ProjectSummaryItem {
   soldValue?: number;         // Valor contractual acordado en la moneda original (soldCurrency)
   soldValueCOP?: number;      // Valor real en COP únicamente si soldCurrency === 'COP' (undefined si es USD, nunca 0 ficticio)
   soldCurrency?: 'COP' | 'USD';
+  // Moneda de facturación heredada del servicio cotizado (§35). Informativa: soldValueCOP es el precio oficial.
+  billingCurrency?: BillingCurrency;
+  billingValue?: number;
+  quoteExchangeRate?: number;
+  quoteExchangeRateFixedAt?: string;
   startDate?: string;
   endDate?: string;
   brief?: string;
@@ -1053,6 +1058,8 @@ export interface UserItem {
   lastLoginAt?: string | null;         // Último ingreso (ISO)
   hasPassword?: boolean;               // Tiene contraseña asignada (el valor nunca viaja al frontend)
   mustChangePassword?: boolean;        // Debe cambiar la contraseña temporal al entrar
+  /** Inducción paso a paso terminada (§35). No bloquea el acceso: el comité ve quién la tiene pendiente. */
+  inductionCompletedAt?: string | null;
   utilizedPercent?: number;
   jobTitle?: string;
   officialRole?: StandardUhuraRole; // Rol cotizable principal (compatibilidad)
@@ -1522,6 +1529,7 @@ export type OpportunityStatus =
   | 'discovery'        // Discovery / Briefing inicial
   | 'quoting'          // En Cotización / Estimación técnica con plantillas
   | 'internal_review'  // Revisión interna entre Líder y Dirección
+  | 'quoted'           // Cotizado: negocios creados en HubSpot (1 por servicio). La etapa comercial la lleva HubSpot (§35)
   | 'proposal_sent'    // Propuesta presentada al cliente
   | 'negotiation'      // Ajustes de alcance o versiones alternativas
   | 'won'              // Ganada: todas o selección de cotizaciones aprobadas
@@ -1627,11 +1635,19 @@ export type ServiceCommercialModality = 'fixed_project' | 'fee_monthly';
 /**
  * Etapas comerciales de un negocio en HubSpot (Fuente de verdad comercial)
  */
+/** Moneda en que se factura un servicio (informativa: el precio oficial es en COP · §35). */
+export type BillingCurrency = 'COP' | 'MXN' | 'USD';
+
 export type HubSpotDealStage =
-  | 'Presentación a cliente'
+  | 'Cita programada'
+  | 'Reunión presentación UHURA y captura de necesidad'
+  | 'Elaboración de propuesta y cotización'      // ECO crea aquí los negocios (1 por servicio)
+  | 'Presentación de propuesta y envío a cliente' // Comercial la mueve al enviar la propuesta
+  | 'Ajustes cotización o propuesta'
+  | 'Contrato o acuerdo enviado para firma'
   | 'Cierre ganado'
   | 'Cierre perdido'
-  | 'Enviado para facturar';
+  | 'Información enviada para facturación';
 
 /**
  * Tipo general de la propuesta calculado automáticamente por ECO
@@ -1650,8 +1666,14 @@ export interface ServiceCommercialItem {
   totalValue?: number;            // Proyecto único: valor total del servicio
   monthlyValue?: number;          // Fee mensual: valor mensual
   monthsDuration?: number;        // Fee mensual: vigencia en meses
-  approved?: boolean;             // Confirmación de aprobación (Cierre ganado o Enviado para facturar)
+  approved?: boolean;             // Confirmación de aprobación (Cierre ganado o Información enviada para facturación)
   deliverableIds?: string[];      // IDs de entregables que componen este servicio
+
+  // Moneda de facturación (§35). totalValue / monthlyValue son SIEMPRE el precio oficial en COP.
+  billingCurrency?: BillingCurrency;      // Moneda en que se factura (default COP)
+  billingValue?: number;                  // Valor en esa moneda, misma unidad que el valor COP (total o mensual)
+  quoteExchangeRate?: number;             // COP por 1 unidad de la moneda, con la que se cotizó
+  quoteExchangeRateFixedAt?: string;      // Cuándo quedó fija la tasa (al guardar la versión)
 
   // HubSpot Integration (1 servicio = 1 deal en HubSpot)
   hubspotDealId?: string | null;      // ID único simulado del negocio en HubSpot

@@ -1317,6 +1317,15 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 5. **Nuevo proyecto desde Proyectos (§34.6):** mismo flujo que New Business (Proyecto único o Fee mensual; «Interno · no facturable» como característica; alcance con el mismo editor; entrega sugerida con el cálculo de «Iniciar proyecto», editable). Un proyecto interno se inicia sin presentaciones, rondas ni insumos del cliente.
 6. **Reportado en producción (§34.7):** detener el timer en la propuesta, «Plazo del alcance» que no guarda y costo en pesos de la preventa.
 
+**3f. Entrega del 4 Dic 2026 (rama `uhura/comercial-2026-12-04`): comercial y rentabilidad.** Reglas completas en `BACKEND_REQUIREMENTS.md` §35.
+1. **Horas por servicio (§35.1):** el resumen del alcance muestra cada servicio con sus horas por rol y sus semanas, sin sumar un rol entre servicios. El plazo es el del servicio más largo, porque corren en paralelo. Al ganar, cada proyecto nace con las horas de su servicio, sin «mitad y mitad».
+2. **Pipeline real de HubSpot (§35.2):** las 9 etapas del «Pipeline de ventas». ECO crea los negocios en «Elaboración de propuesta y cotización». El mapeo de etapas es por configuración.
+3. **Estado «Cotizado» (§35.3):** se pone al crear los negocios. ECO no copia las etapas de HubSpot; cada servicio muestra la suya.
+4. **Moneda (§35.4):** el precio oficial es en COP. Por servicio se guarda en qué moneda se factura (COP, MXN o USD), el valor en esa moneda y la tasa fija de la cotización. La diferencia cambiaria de Alegra sale aparte y no entra en el margen.
+5. **Rol cotizado vs. ejecutado (§35.5):** en Dirección y Finanzas, las horas de los líderes en tareas de otro rol y su costo, por área. Alerta si un área pasa de 20 h al mes dos meses seguidos.
+6. **Rondas consolidadas (§35.6):** el kickoff dice que Uhura entrega los ajustes de cada ronda en una sola entrega, y que desde la ronda 3 se cotiza aparte.
+7. **Inducción (§35.7):** marca en Equipo & Accesos, sin bloquear el acceso. Enero 2027 es el mes de ensayo de los indicadores de rentabilidad.
+
 **4. Lo que solo es del prototipo (no va a producción):** Simulador QA, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
 
 
