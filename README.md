@@ -18,12 +18,12 @@ ECO no tiene una «entrega final»: se mejora con entregas periódicas.
 | Pieza | Regla |
 |---|---|
 | `main` | La única verdad: lo aprobado. No se trabaja directo sobre `main`. |
-| Una rama por ronda | Sale de `main` con su fecha o tema (ej. `claude/mejoras-2026-11-24`), llega con un pull request y se borra al unirse. |
+| Una rama por ronda | Sale de `main` con su fecha o tema (ej. `uhura/mejoras-2026-11-24`), llega con un pull request y se borra al unirse. |
 | Pull request | Resume qué trae la ronda y apunta a su sección de `BACKEND_REQUIREMENTS.md`. Indunova lo revisa e implementa. |
 | Versión | Cada ronda unida a `main` se marca con una versión (numeración por acordar con Indunova para que coincida con producción). |
 | Registro de cambios | `ORBIT_PRODUCT_STATUS.md` §8.0 y la sección de la ronda en `BACKEND_REQUIREMENTS.md`, en palabras simples. |
 | Pedidos a Indunova | Por tickets: **errores** (algo que debía funcionar y no funciona) y **mejoras** (algo nuevo), con entregas semanales. |
-| Propuestas en evaluación | Van en su propia rama y no tocan `main` hasta que se aprueben (ej. La Colonia en `claude/new-session-22mvgh`). |
+| Propuestas en evaluación | Van en su propia rama y no tocan `main` hasta que se aprueben (ej. La Colonia en `uhura/la-colonia`). |
 
 ## Documentación principal
 
