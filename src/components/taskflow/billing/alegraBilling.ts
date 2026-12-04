@@ -15,6 +15,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ClientProfile, TaskItem, TimeLogItem, UserItem } from '../types';
 import { hourlyCostFromMonthly } from '../costRules';
+import { splitExchangeDifference } from './billingCurrency';
 
 /** Desde esta fecha las facturas deben traer el código del proyecto de ECO. */
 export const ECO_BILLING_LIVE_FROM = '2026-09-01';
@@ -31,8 +32,8 @@ export interface AlegraInvoice {
   subtotal: number;
   tax: number;
   total: number;
-  currency: 'COP' | 'USD';
-  /** TRM de la fecha de la factura (solo USD). */
+  currency: 'COP' | 'USD' | 'MXN';
+  /** Tasa de la fecha de la factura en COP por unidad (USD o MXN). */
   trm?: number;
   status: AlegraInvoiceStatus;
   paid: number;
@@ -50,6 +51,13 @@ export interface BillingMilestone {
   /** Número de la factura cuando ya se emitió. */
   invoiceNumber?: string;
 }
+
+/**
+ * Tasa con la que se cotizó cada proyecto que se factura en otra moneda (§35). En producción sale del proyecto
+ * (`quoteExchangeRate`, fija al guardar la cotización). Con ella, lo facturado en USD/MXN se valora a la tasa
+ * cotizada para el margen y la diferencia frente a la TRM de la factura queda aparte.
+ */
+export const PROJECT_QUOTED_RATE: Record<string, { currency: 'USD' | 'MXN'; rate: number }> = {};
 
 /** Valor vendido (sin IVA) de los proyectos de ejemplo; en producción viene del proyecto. */
 export const PROJECT_SOLD_VALUE: Record<string, { sold: number; monthlyFee?: number; feeSince?: string }> = {
@@ -128,18 +136,30 @@ export const normalizeNit = (nit: string): string => {
 export const allInvoices = (s: AlegraState = state): AlegraInvoice[] =>
   INVOICES.map((inv) => (s.manualProjectCodes[inv.id] ? { ...inv, projectCode: s.manualProjectCodes[inv.id] } : inv));
 
-/** Facturado (sin IVA) en COP: anuladas 0, notas crédito restan, USD × TRM. */
+/** Facturado (sin IVA) en COP: anuladas 0, notas crédito restan, USD/MXN × la tasa de la factura. */
 export const invoicedCop = (inv: AlegraInvoice): number => {
   if (inv.status === 'void') return 0;
-  const cop = inv.currency === 'USD' ? inv.subtotal * (inv.trm || 0) : inv.subtotal;
+  const cop = inv.currency !== 'COP' ? inv.subtotal * (inv.trm || 0) : inv.subtotal;
   return inv.kind === 'credit_note' ? -cop : cop;
+};
+
+/**
+ * Facturado separado en operativo (a la tasa cotizada, entra al margen) y diferencia cambiaria (aparte).
+ * Facturas en COP o sin tasa cotizada: todo es operativo.
+ */
+export const invoiceExchangeSplit = (inv: AlegraInvoice, quotedRate?: number): { operationalCOP: number; differenceCOP: number } => {
+  if (inv.status === 'void') return { operationalCOP: 0, differenceCOP: 0 };
+  const sign = inv.kind === 'credit_note' ? -1 : 1;
+  if (inv.currency === 'COP') return { operationalCOP: sign * inv.subtotal, differenceCOP: 0 };
+  const split = splitExchangeDifference(inv.subtotal, inv.trm, quotedRate);
+  return { operationalCOP: sign * split.operationalCOP, differenceCOP: sign * split.differenceCOP };
 };
 
 /** Por cobrar (con IVA) en COP: facturas abiertas, total − pagos. */
 export const receivableCop = (inv: AlegraInvoice): number => {
   if (inv.status !== 'open' || inv.kind === 'credit_note') return 0;
   const pending = Math.max(0, inv.total - inv.paid);
-  return inv.currency === 'USD' ? pending * (inv.trm || 0) : pending;
+  return inv.currency !== 'COP' ? pending * (inv.trm || 0) : pending;
 };
 
 /** Cliente de ECO para un NIT (por sus razones sociales o por la unión manual). */
@@ -190,9 +210,12 @@ export interface ProjectMarginRow {
   hours: number;
   hoursWithoutCost: number;
   marginPct: number | null;
+  /** Diferencia cambiaria (facturas en USD/MXN frente a la tasa cotizada). No entra en el margen. */
+  exchangeDifference: number;
 }
 
-const hourlyCostAt = (user: UserItem | undefined, date: string): number | null => {
+/** Costo por hora de la persona vigente en la fecha (salario × (1 + factor) ÷ 150 h); null sin salario. */
+export const hourlyCostAt = (user: UserItem | undefined, date: string): number | null => {
   const entry = (user?.compensationHistory || []).find(
     (h) => h.effectiveFrom <= date && (!h.effectiveTo || date < h.effectiveTo)
   );
@@ -224,7 +247,11 @@ export function projectMargins(
       if (rate === null) hoursWithoutCost += h;
       else hoursCost += h * rate;
     });
-    const invoiced = sumCop(invoicesForProject(projectId, s));
+    // Lo facturado en otra moneda entra al margen a la tasa cotizada; la diferencia cambiaria va aparte (§35)
+    const quotedRate = PROJECT_QUOTED_RATE[projectId]?.rate;
+    const splits = invoicesForProject(projectId, s).map((inv) => invoiceExchangeSplit(inv, quotedRate));
+    const invoiced = splits.reduce((a, x) => a + x.operationalCOP, 0);
+    const exchangeDifference = splits.reduce((a, x) => a + x.differenceCOP, 0);
     const projectName = tasks.find((t) => t.projectId === projectId)?.projectName || projectId;
     const costed = hours - hoursWithoutCost > 0;
     return {
@@ -234,6 +261,7 @@ export function projectMargins(
       hoursCost,
       hours,
       hoursWithoutCost,
+      exchangeDifference,
       marginPct: invoiced > 0 && costed ? Math.round(((invoiced - hoursCost) / invoiced) * 100) : null
     };
   });

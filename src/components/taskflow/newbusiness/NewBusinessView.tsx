@@ -42,6 +42,9 @@ import { ConvertOpportunityModal } from './ConvertOpportunityModal';
 import { HubSpotCreateDealsModal } from './HubSpotCreateDealsModal';
 import { HubSpotSyncModal } from './HubSpotSyncModal';
 import { useHubSpotConnected } from './hubspotConnection';
+import { HUBSPOT_STAGES, HUBSPOT_INITIAL_STAGE } from './hubspotSimulatedData';
+import { BillingCurrencyFields } from './BillingCurrencyFields';
+import { billingCurrencyErrors, billingValueFromRate, fixQuoteRates } from '../billing/billingCurrency';
 import { UHURA_LEGAL_SIGNER } from './slaEngine';
 import { formatCurrency, formatHours } from '../../../utils/formatters';
 import { ExternalResourcesEditor } from './ExternalResourcesEditor';
@@ -437,7 +440,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     if (activeQuote) {
       const val = activeQuote.totalQuotedValue ?? activeQuote.totalQuotedValueCOP ?? 0;
       setQuoteValueDraft(val > 0 ? String(val) : '');
-      setQuoteCurrencyDraft(activeQuote.currency || 'COP');
+      // Precio oficial siempre en COP (§35); la moneda de facturación va por servicio
+      setQuoteCurrencyDraft('COP');
       setQuoteSheetUrlDraft(activeQuote.externalFinanceSheetUrl || '');
       setQuoteNotesDraft(activeQuote.commercialNotes || '');
       setQuoteMarginDraft(activeQuote.marginPercent !== undefined ? String(activeQuote.marginPercent) : '');
@@ -589,11 +593,10 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const handleSaveQuote = () => {
     if (!activeQuote) return;
     setHasAttemptedSaveQuote(true);
-    const errors = validateCommercialStructure(
-      currentScopeServices,
-      commercialStructureDraft,
-      quoteSheetUrlDraft
-    );
+    const errors = [
+      ...validateCommercialStructure(currentScopeServices, commercialStructureDraft, quoteSheetUrlDraft),
+      ...billingCurrencyErrors(commercialStructureDraft, currentScopeServices)
+    ];
     if (errors.length > 0) {
       setIsQuoteSavedFeedback(false);
       // Aviso corto: el detalle va marcado en rojo junto a cada campo y desaparece al corregirlo.
@@ -610,10 +613,13 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     }
     const needsMarginApproval = marginValue < MIN_MARGIN_WITHOUT_APPROVAL;
     const nextVersion = (activeQuote.commercialVersions?.length || 0) + 1;
-    const sig = commercialStructureSignature(commercialStructureDraft, quoteSheetUrlDraft);
+    // La tasa de cada servicio en MXN/USD queda fija al guardar la versión (§35)
+    const structureWithRates = fixQuoteRates(commercialStructureDraft, activeQuote.commercialStructure, new Date().toISOString());
+    setCommercialStructureDraft(structureWithRates);
+    const sig = commercialStructureSignature(structureWithRates, quoteSheetUrlDraft);
     const updatedQuote: QuoteProposal = {
       ...activeQuote,
-      commercialStructure: commercialStructureDraft,
+      commercialStructure: structureWithRates,
       commercialProposalType: derivedProposalType,
       commercialTotalOneOff: commercialTotals.totalOneOff,
       commercialTotalMonthlyFee: commercialTotals.totalMonthlyFee,
@@ -639,10 +645,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         }
       ]
     };
-    handleUpdateQuote(updatedQuote);
+    // Una sola actualización: la cotización nueva y, si había, se apaga el aviso de «alcance actualizado»
+    // para Comercial (antes eran dos llamadas y la segunda pisaba la cotización con la versión anterior).
+    if (activeOpp) {
+      onUpdateOpportunity({
+        ...withOperationalQuote(activeOpp, updatedQuote),
+        scopeUpdateNotice: activeOpp.scopeUpdateNotice ? null : activeOpp.scopeUpdateNotice,
+        updatedAt: new Date().toISOString()
+      });
+    }
     onSetQuoteSaved(activeQuote.id, sig);
-    // Cotización al día con el alcance: se apaga el aviso de «alcance actualizado» para Comercial
-    if (activeOpp?.scopeUpdateNotice) onUpdateOpportunity({ ...activeOpp, scopeUpdateNotice: null, updatedAt: new Date().toISOString() });
     setIsQuoteSavedFeedback(true);
     setIsEditingQuoteFields(false);
     setQuoteRevisionSig(null);
@@ -683,7 +695,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       .join(',');
     return `${services}|${hours}`;
   }, [activeQuote, currentScopeServices]);
-  const isScopeStatusReady = Boolean(activeOpp && ['internal_review', 'proposal_sent', 'negotiation', 'won'].includes(activeOpp.status));
+  const isScopeStatusReady = Boolean(activeOpp && ['internal_review', 'quoted', 'proposal_sent', 'negotiation', 'won'].includes(activeOpp.status));
   const scopeChangedSinceReady = Boolean(
     activeOpp && isScopeStatusReady && activeOpp.status !== 'won' && activeOpp.scopeReadySignature && activeOpp.scopeReadySignature !== scopeSignatureNow
   );
@@ -756,7 +768,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     const added = isUpdate ? nowServices.filter((sv) => !prev.some((p) => p.id === sv.id)).map((sv) => sv.name) : [];
     const removed = isUpdate ? prev.filter((p) => !nowServices.some((sv) => sv.id === p.id)).map((p) => p.name) : [];
     // Si Comercial ya avanzó (propuesta enviada / negociación), el negocio conserva su etapa
-    const keepStatus = activeOpp.status === 'proposal_sent' || activeOpp.status === 'negotiation';
+    const keepStatus = activeOpp.status === 'quoted' || activeOpp.status === 'proposal_sent' || activeOpp.status === 'negotiation';
     onUpdateOpportunity({
       ...activeOpp,
       status: keepStatus ? activeOpp.status : 'internal_review',
@@ -798,7 +810,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const handleCancelQuoteEdit = () => {
     if (!activeQuote || !quoteRevisionSig) return;
     setCommercialStructureDraft(activeQuote.commercialStructure || []);
-    setQuoteCurrencyDraft(activeQuote.currency || 'COP');
+    setQuoteCurrencyDraft('COP');
     setQuoteSheetUrlDraft(activeQuote.externalFinanceSheetUrl || '');
     setQuoteNotesDraft(activeQuote.commercialNotes || '');
     onSetQuoteSaved(activeQuote.id, quoteRevisionSig);
@@ -809,7 +821,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
   const hasAnyWonServices = useMemo(() => {
     return commercialStructureDraft.some(
-      (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Enviado para facturar' || s.approved === true
+      (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación' || s.approved === true
     );
   }, [commercialStructureDraft]);
 
@@ -867,7 +879,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   // Context counts for pipeline overview
   const porDimensionarCount = opportunities.filter((o) => o.status === 'discovery').length;
   const scopingCount = opportunities.filter((o) => o.status === 'quoting' || o.status === 'internal_review').length;
-  const negotiationCount = opportunities.filter((o) => o.status === 'proposal_sent' || o.status === 'negotiation').length;
+  const negotiationCount = opportunities.filter((o) => o.status === 'quoted' || o.status === 'proposal_sent' || o.status === 'negotiation').length;
   const wonCount = opportunities.filter((o) => o.status === 'won').length;
 
   const isScopingTimerRunning = activeTimer?.taskId === scopingTask?.id;
@@ -1015,9 +1027,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       commercialStructure: updatedServices,
       updatedAt: new Date().toISOString()
     };
-    handleUpdateQuote(updatedQuote);
+    // Con los negocios en HubSpot, el negocio pasa a «Cotizado» (§35). ECO no copia las etapas de HubSpot:
+    // cada servicio muestra la suya. Ganado/perdido siguen llegando por servicio desde HubSpot.
+    const canBeQuoted = ['discovery', 'quoting', 'internal_review'].includes(activeOpp.status);
+    onUpdateOpportunity({
+      ...withOperationalQuote(activeOpp, updatedQuote),
+      status: canBeQuoted ? 'quoted' : activeOpp.status,
+      updatedAt: new Date().toISOString()
+    });
     onSetQuoteSaved(activeQuote.id, sig);
-    setConversionSuccessMessage(`✅ Se crearon exitosamente ${updatedServices.length} negocio(s) en HubSpot (1 por servicio). Etapa inicial: Presentación a cliente.`, {
+    setConversionSuccessMessage(`✅ Se crearon ${updatedServices.filter((s) => s.hubspotDealId).length} negocio(s) en HubSpot (1 por servicio), en la etapa «${HUBSPOT_INITIAL_STAGE}». El negocio queda «Cotizado».`, {
       timeoutMs: 6000
     });
   };
@@ -1031,8 +1050,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     const newAuditEntries: HubSpotSyncAuditEntry[] = [];
     updatedServices.forEach((s) => {
       const prev = commercialStructureDraft.find((item) => item.serviceId === s.serviceId);
-      const prevStage = prev?.hubspotDealStage || 'Presentación a cliente';
-      const newStage = s.hubspotDealStage || 'Presentación a cliente';
+      const prevStage = prev?.hubspotDealStage || 'Elaboración de propuesta y cotización';
+      const newStage = s.hubspotDealStage || 'Elaboración de propuesta y cotización';
 
       if (prevStage !== newStage) {
         newAuditEntries.push({
@@ -1068,7 +1087,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     const sig = commercialStructureSignature(updatedServices, quoteSheetUrlDraft);
 
     const hasWonOrBilling = updatedServices.some(
-      (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Enviado para facturar'
+      (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación'
     );
     const allLost = updatedServices.length > 0 && updatedServices.every((s) => s.hubspotDealStage === 'Cierre perdido');
 
@@ -1101,14 +1120,14 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     onUpdateOpportunity(updatedOpp);
     onSetQuoteSaved(activeQuote.id, sig);
 
-    const wonCount = updatedServices.filter((s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Enviado para facturar').length;
+    const wonCount = updatedServices.filter((s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación').length;
     const lostCount = updatedServices.filter((s) => s.hubspotDealStage === 'Cierre perdido').length;
 
     let syncMessage = `Sincronización con HubSpot completada: `;
     if (wonCount > 0 && lostCount > 0) {
       syncMessage += `${wonCount} servicio(s) ganado(s) habilitado(s) para conversión, y ${lostCount} perdido(s) descartado(s).`;
     } else if (wonCount > 0) {
-      syncMessage += `${wonCount} servicio(s) en Cierre ganado / Enviado para facturar. ¡Listos para convertir!`;
+      syncMessage += `${wonCount} servicio(s) en Cierre ganado / Información enviada para facturación. ¡Listos para convertir!`;
     } else if (allLost) {
       syncMessage += `Todos los servicios fueron registrados como Cierre perdido.`;
     } else {
@@ -1127,7 +1146,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     if (!targetService) return;
     if (targetService.hubspotDealStage === newStage) return; // Regla 9: Evita duplicados o ciclos
 
-    const prevStage = targetService.hubspotDealStage || 'Presentación a cliente';
+    const prevStage = targetService.hubspotDealStage || 'Elaboración de propuesta y cotización';
 
     // 1. Estado transitorio: Sincronizando con HubSpot...
     setCommercialStructureDraft((prev) =>
@@ -1175,7 +1194,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
       // Confirmación exitosa recibida de HubSpot
       const nowIso = new Date().toISOString();
-      const isApproved = newStage === 'Cierre ganado' || newStage === 'Enviado para facturar';
+      const isApproved = newStage === 'Cierre ganado' || newStage === 'Información enviada para facturación';
 
       let updatedList: ServiceCommercialItem[] = [];
       setCommercialStructureDraft((prev) => {
@@ -1224,7 +1243,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       };
       setSyncAuditTrail((prev) => [auditEntry, ...prev]);
 
-      // Si el servicio pasó a Cierre ganado o Enviado para facturar, actualizar estado del negocio a 'won'
+      // Si el servicio pasó a Cierre ganado o Información enviada para facturación, actualizar estado del negocio a 'won'
       if (isApproved) {
         const updatedOpp: NewBusinessOpportunity = {
           ...activeOpp,
@@ -1250,7 +1269,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     setSimulateSyncError(false);
     const targetService = commercialStructureDraft.find((s) => s.serviceId === serviceId);
     if (!targetService) return;
-    const stage = targetService.hubspotDealStage || 'Presentación a cliente';
+    const stage = targetService.hubspotDealStage || 'Elaboración de propuesta y cotización';
     handleUpdateStageFromOrbit(serviceId, stage);
   };
 
@@ -1599,6 +1618,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         bg: 'bg-[#f59e0b]/10 text-[#b45309] border-[#f59e0b]/20'
                       };
                       nextAction = 'Comercial: Revisar precio y margen';
+                    } else if (opp.status === 'quoted') {
+                      statusBadge = {
+                        label: 'Cotizado',
+                        bg: 'bg-[#0ea5e9]/10 text-[#0369a1] border-[#0ea5e9]/20'
+                      };
+                      nextAction = 'Enviar la propuesta y avanzar la etapa en HubSpot';
                     } else if (opp.status === 'proposal_sent' || opp.status === 'negotiation') {
                       statusBadge = {
                         label: 'En negociación',
@@ -1922,6 +1947,13 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
             ) : activeOpp.status === 'internal_review' ? (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#f59e0b]/15 text-[#b45309] border border-[#f59e0b]/25">
                 Cotización / Por Pricing
+              </span>
+            ) : activeOpp.status === 'quoted' ? (
+              <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#0ea5e9]/15 text-[#0369a1] border border-[#0ea5e9]/25" title="Los negocios ya están en HubSpot. La etapa de cada servicio la lleva HubSpot.">
+                Cotizado{(() => {
+                  const missing = (activeQuote?.commercialStructure || []).filter((s) => s.hubspotDealStage !== 'Cierre perdido' && !s.hubspotDealId).length;
+                  return missing > 0 ? ` · falta${missing === 1 ? '' : 'n'} ${missing} negocio${missing === 1 ? '' : 's'}` : ' · negocios en HubSpot';
+                })()}
               </span>
             ) : activeOpp.status === 'proposal_sent' || activeOpp.status === 'negotiation' ? (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#8b5cf6]/15 text-[#6d28d9] border border-[#8b5cf6]/25">
@@ -2556,7 +2588,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     Colaboradores sugeridos por rol y menor carga registrada; editables antes de guardar. Cambiar la persona actualiza el rol cotizado.
                   </div>
                 </div>
-                <span className="rounded-full bg-[#f5f3ff] px-2 py-1 text-[11px] font-semibold text-[#501f92]">{isScopeMarkedReady ? 'Listo para cotizar' : 'En elaboración'}</span>
+                <span className="rounded-full bg-[#f5f3ff] px-2 py-1 text-[11px] font-semibold text-[#501f92]">{isScopeMarkedReady ? (activeOpp.status === 'quoted' ? 'Cotizado' : 'Listo para cotizar') : 'En elaboración'}</span>
               </div>
               <div className="flex items-center gap-2">
                 {isScopeReadOnly && !isScopeMarkedReady && (
@@ -2588,7 +2620,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   }
                 >
                   <CheckCircle2 className={`w-3.5 h-3.5 ${isScopeMarkedReady ? 'text-[#d4ff4a]' : scopeCanBeMarkedReady ? 'text-white' : 'text-[#501f92]'}`} />
-                  <span>{isScopeMarkedReady ? 'Listo para cotizar' : 'Marcar alcance listo'}</span>
+                  <span>{isScopeMarkedReady ? (activeOpp.status === 'quoted' ? 'Cotizado' : 'Listo para cotizar') : 'Marcar alcance listo'}</span>
                 </button>}
                 {isScopeMarkedReady && activeOpp?.status !== 'won' && canEditOpp && canRequestScopeChange && (
                   <button
@@ -2719,7 +2751,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               if (!scopeState.saved || !isScopeReadyForReview(activeQuote, scopeState.services)) return;
               const updatedOpp: NewBusinessOpportunity = {
                 ...activeOpp,
-                status: 'internal_review',
+                // Si ya se cotizó o Comercial avanzó, el negocio conserva su estado (no retrocede)
+                status: ['quoted', 'proposal_sent', 'negotiation'].includes(activeOpp.status) ? activeOpp.status : 'internal_review',
                 updatedAt: new Date().toISOString()
               };
               onUpdateOpportunity(updatedOpp);
@@ -2800,17 +2833,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
               {/* Selector de Moneda y botón de edición */}
               <div className="flex items-center gap-2.5 ml-auto">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-xs">
-                  <span className="text-[11px] font-medium text-[#64748b]">Moneda:</span>
-                  <select
-                    disabled={!isEditingQuoteFields}
-                    value={quoteCurrencyDraft}
-                    onChange={(e) => setQuoteCurrencyDraft(e.target.value as 'COP' | 'USD')}
-                    className="font-bold text-xs bg-transparent text-[#501f92] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <option value="COP">COP ($)</option>
-                    <option value="USD">USD ($)</option>
-                  </select>
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-xs" title="El precio oficial es en COP: con él se mide la rentabilidad. Si un servicio se factura en MXN o USD, se indica en el servicio con su tasa.">
+                  <span className="text-[11px] font-medium text-[#64748b]">Precio oficial:</span>
+                  <span className="font-bold text-xs text-[#501f92]">COP</span>
                 </div>
 
                 {!isEditingQuoteFields && isQuoteDiligenciada && (activeQuote.commercialVersions?.length || 0) > 0 && (
@@ -2976,12 +3001,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         return (
                           <div className="flex items-center gap-1">
                             <select
-                              value={item.hubspotDealStage || 'Presentación a cliente'}
+                              value={item.hubspotDealStage || 'Elaboración de propuesta y cotización'}
                               onChange={(e) => handleUpdateStageFromOrbit(item.serviceId, e.target.value as HubSpotDealStage)}
                               className={`text-[10.5px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer focus:ring-1 focus:ring-[#ea580c] ${
                                 item.hubspotDealStage === 'Cierre ganado'
                                   ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                                  : item.hubspotDealStage === 'Enviado para facturar'
+                                  : item.hubspotDealStage === 'Información enviada para facturación'
                                   ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
                                   : item.hubspotDealStage === 'Cierre perdido'
                                   ? 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]'
@@ -2989,10 +3014,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                               }`}
                               title="Cambiar etapa en ECO y sincronizar con HubSpot"
                             >
-                              <option value="Presentación a cliente">Presentación a cliente</option>
-                              <option value="Cierre ganado">Cierre ganado 🏆</option>
-                              <option value="Enviado para facturar">Enviado para facturar 📄</option>
-                              <option value="Cierre perdido">Cierre perdido ❌</option>
+                              {HUBSPOT_STAGES.map(({ stage }) => (
+                                <option key={stage} value={stage}>{stage}{stage === 'Cierre ganado' ? ' 🏆' : stage === 'Información enviada para facturación' ? ' 📄' : stage === 'Cierre perdido' ? ' ❌' : ''}</option>
+                              ))}
                             </select>
                           </div>
                         );
@@ -3003,7 +3027,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1 ${
                             item.hubspotDealStage === 'Cierre ganado'
                               ? 'bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]'
-                              : item.hubspotDealStage === 'Enviado para facturar'
+                              : item.hubspotDealStage === 'Información enviada para facturación'
                               ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
                               : item.hubspotDealStage === 'Cierre perdido'
                               ? 'bg-[#fff1f2] text-[#be123c] border border-[#fecdd3]'
@@ -3012,7 +3036,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           title="Solo usuarios con permisos comerciales pueden cambiar la etapa"
                         >
                           <Lock className="w-2.5 h-2.5 text-current/60" />
-                          <span>{item.hubspotDealStage || 'Presentación a cliente'}</span>
+                          <span>{item.hubspotDealStage || 'Elaboración de propuesta y cotización'}</span>
                         </span>
                       );
                     };
@@ -3098,6 +3122,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                 </div>
                               </div>
                             )}
+                            {item.billingCurrency && item.billingCurrency !== 'COP' && (
+                              <div className="text-right" title="Informativo: la rentabilidad se mide en COP. La tasa quedó fija al cotizar.">
+                                <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Se factura en {item.billingCurrency}</span>
+                                <span className="text-xs font-bold text-[#0f172a]">
+                                  {item.billingCurrency} {(item.billingValue || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 })}{isFixed ? '' : ' / mes'}
+                                </span>
+                                <span className="text-[10px] text-[#64748b] block">Tasa {(item.quoteExchangeRate || 0).toLocaleString('es-CO')} COP</span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -3167,7 +3200,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         {isFixed ? (
                           <div className="space-y-1">
                             <label className="font-semibold text-[#475569] block text-xs">
-                              Valor total del servicio ({quoteCurrencyDraft}): <span className="text-red-500">*</span>
+                              Valor total del servicio (COP, precio oficial): <span className="text-red-500">*</span>
                             </label>
                             <MoneyInput
                               placeholder="0"
@@ -3184,7 +3217,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end max-w-xl">
                             <div className="space-y-1">
                               <label className="font-semibold text-[#475569] block text-xs">
-                                Valor mensual ({quoteCurrencyDraft}): <span className="text-red-500">*</span>
+                                Valor mensual (COP, precio oficial): <span className="text-red-500">*</span>
                               </label>
                               <MoneyInput
                                 placeholder="0"
@@ -3219,6 +3252,32 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                             </div>
                           </div>
                         ) : null}
+                        {item.modality && (
+                          <BillingCurrencyFields
+                            item={item}
+                            copValue={isFixed ? item.totalValue || 0 : item.monthlyValue || 0}
+                            unitLabel={isFixed ? 'total' : 'mensual'}
+                            showErrors={hasAttemptedSaveQuote}
+                            onChange={(patch) =>
+                              setCommercialStructureDraft((prev) =>
+                                prev.map((s, sIdx) => {
+                                  if (s.serviceId === item.serviceId) return { ...s, ...patch };
+                                  // La moneda y la tasa del primer servicio se precargan en los demás mientras no tengan
+                                  // una propia (sin moneda, o con la misma moneda y la tasa que traía el primero)
+                                  const isFirst = prev[0]?.serviceId === item.serviceId;
+                                  if (!isFirst || sIdx === 0) return s;
+                                  const nextCurrency = patch.billingCurrency ?? item.billingCurrency;
+                                  if (!nextCurrency || nextCurrency === 'COP') return s;
+                                  const followsFirst = !s.billingCurrency || (s.billingCurrency === item.billingCurrency && (s.quoteExchangeRate ?? undefined) === (item.quoteExchangeRate ?? undefined));
+                                  if (!followsFirst) return s;
+                                  const rate = 'quoteExchangeRate' in patch ? patch.quoteExchangeRate : item.quoteExchangeRate;
+                                  const cop = s.modality === 'fee_monthly' ? s.monthlyValue || 0 : s.totalValue || 0;
+                                  return { ...s, billingCurrency: nextCurrency, quoteExchangeRate: rate, billingValue: billingValueFromRate(cop, rate) };
+                                })
+                              )
+                            }
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -3836,7 +3895,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     serviceId: s.serviceId,
                     serviceName: s.serviceName,
                     dealId: s.hubspotDealId || null,
-                    previousStage: s.hubspotDealStage || 'Presentación a cliente',
+                    previousStage: s.hubspotDealStage || 'Elaboración de propuesta y cotización',
                     newStage: 'Cierre ganado' as HubSpotDealStage,
                     userId: currentUser?.id || 'commercial-manual',
                     userName: currentUser?.name || 'Aprobación Comercial Manual',
@@ -4259,7 +4318,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </div>
               ) : (
                 syncAuditTrail.map((entry) => {
-                  const isWonStage = entry.newStage === 'Cierre ganado' || entry.newStage === 'Enviado para facturar';
+                  const isWonStage = entry.newStage === 'Cierre ganado' || entry.newStage === 'Información enviada para facturación';
                   const isLostStage = entry.newStage === 'Cierre perdido';
                   const isOutbound = entry.origin === 'ECO';
 

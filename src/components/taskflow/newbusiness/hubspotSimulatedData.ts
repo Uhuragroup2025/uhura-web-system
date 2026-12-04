@@ -169,29 +169,32 @@ export const HUBSPOT_SIMULATED_COMPANIES: HubSpotCompanyItem[] = [
   }
 ];
 
-export const HUBSPOT_PIPELINE_NAME = 'Pipeline Comercial Ventas Uhura';
+export const HUBSPOT_PIPELINE_NAME = 'Pipeline de ventas';
 
+/** Etapa en la que ECO crea los negocios (1 por servicio) cuando la cotización está lista. */
+export const HUBSPOT_INITIAL_STAGE: HubSpotDealStage = 'Elaboración de propuesta y cotización';
+
+/** Ganado para ECO: habilita convertir el servicio en proyecto. */
+export const isWonHubSpotStage = (stage?: HubSpotDealStage | string | null) =>
+  stage === 'Cierre ganado' || stage === 'Información enviada para facturación';
+
+const OPEN_STAGE_BADGE = 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]';
+
+/**
+ * Pipeline real de Uhura en HubSpot (en orden). En producción no se busca por nombre:
+ * el administrador del sistema mapea en Integraciones › HubSpot qué etapa es «crear», «ganado»,
+ * «perdido» y «enviado para facturar» (BACKEND_REQUIREMENTS §35).
+ */
 export const HUBSPOT_STAGES: { stage: HubSpotDealStage; description: string; badgeColor: string }[] = [
-  {
-    stage: 'Presentación a cliente',
-    description: 'Propuesta enviada y en sustentación con los tomadores de decisión.',
-    badgeColor: 'bg-[#501f92]/10 text-[#501f92] border-[#d8b4fe]'
-  },
-  {
-    stage: 'Cierre ganado',
-    description: 'Servicio aprobado formalmente por el cliente. Habilita creación de proyecto.',
-    badgeColor: 'bg-[#059669]/10 text-[#047857] border-[#a7f3d0]'
-  },
-  {
-    stage: 'Cierre perdido',
-    description: 'Servicio no aprobado por el cliente. No se convertirá en proyecto.',
-    badgeColor: 'bg-[#dc2626]/10 text-[#dc2626] border-[#fecaca]'
-  },
-  {
-    stage: 'Enviado para facturar',
-    description: 'Servicio aprobado y en trámite de anticipo/facturación. No bloquea el proyecto.',
-    badgeColor: 'bg-[#3b82f6]/10 text-[#1d4ed8] border-[#bfdbfe]'
-  }
+  { stage: 'Cita programada', description: 'Antes de ECO: Comercial agenda la primera cita.', badgeColor: OPEN_STAGE_BADGE },
+  { stage: 'Reunión presentación UHURA y captura de necesidad', description: 'Antes de ECO: reunión con el cliente; de aquí sale la petición de alcance.', badgeColor: OPEN_STAGE_BADGE },
+  { stage: 'Elaboración de propuesta y cotización', description: 'ECO crea aquí el negocio cuando la cotización está lista.', badgeColor: 'bg-[#501f92]/10 text-[#501f92] border-[#d8b4fe]' },
+  { stage: 'Presentación de propuesta y envío a cliente', description: 'Comercial envió la propuesta al cliente.', badgeColor: 'bg-[#501f92]/10 text-[#501f92] border-[#d8b4fe]' },
+  { stage: 'Ajustes cotización o propuesta', description: 'El cliente pidió cambios a la propuesta.', badgeColor: OPEN_STAGE_BADGE },
+  { stage: 'Contrato o acuerdo enviado para firma', description: 'Contrato o acuerdo enviado; falta la firma.', badgeColor: OPEN_STAGE_BADGE },
+  { stage: 'Cierre ganado', description: 'Servicio aprobado por el cliente. Habilita crear el proyecto.', badgeColor: 'bg-[#059669]/10 text-[#047857] border-[#a7f3d0]' },
+  { stage: 'Cierre perdido', description: 'Servicio no aprobado. No se convierte en proyecto.', badgeColor: 'bg-[#dc2626]/10 text-[#dc2626] border-[#fecaca]' },
+  { stage: 'Información enviada para facturación', description: 'Servicio aprobado y enviado a facturación. No bloquea el proyecto.', badgeColor: 'bg-[#3b82f6]/10 text-[#1d4ed8] border-[#bfdbfe]' }
 ];
 
 export const searchHubspotCompanies = (query: string): HubSpotCompanyItem[] => {

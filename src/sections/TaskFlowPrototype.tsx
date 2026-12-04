@@ -1837,6 +1837,10 @@ export const TaskFlowPrototype: React.FC = () => {
       soldValue?: number;
       soldMonthlyValue?: number;
       monthsDuration?: number;
+      billingCurrency?: import('../components/taskflow/types').BillingCurrency;
+      billingValue?: number;
+      quoteExchangeRate?: number;
+      quoteExchangeRateFixedAt?: string;
       deliverableIds: string[];
       leadUserId?: string;
       leadUserName?: string;
@@ -2021,6 +2025,11 @@ export const TaskFlowPrototype: React.FC = () => {
           soldValue: soldValue > 0 ? soldValue : undefined,
           soldValueCOP,
           soldCurrency: quoteCurrency,
+          // Moneda de facturación del servicio (§35): informativa, el precio oficial es soldValueCOP
+          billingCurrency: projItem.billingCurrency || 'COP',
+          billingValue: projItem.billingValue,
+          quoteExchangeRate: projItem.quoteExchangeRate,
+          quoteExchangeRateFixedAt: projItem.quoteExchangeRateFixedAt,
           startDate: undefined, // Se define al «Iniciar proyecto»
           endDate: undefined,
           brief: opp.briefSummary || opp.discoveryNotes,

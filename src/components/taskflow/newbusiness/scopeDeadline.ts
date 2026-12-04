@@ -47,7 +47,7 @@ const fmtDeadline = (d: Date) =>
 /** Cuánto le queda al responsable del alcance. Sin fecha límite, muestra el plazo total. */
 export function scopeTimeLeft(opp: Pick<NewBusinessOpportunity, 'handoffHours' | 'handoffDeadline' | 'status'>, now = new Date()): ScopeTimeLeft {
   const total = opp.handoffHours || 36;
-  const done = ['internal_review', 'won', 'lost', 'converted'].includes(String(opp.status || ''));
+  const done = ['internal_review', 'quoted', 'won', 'lost', 'converted'].includes(String(opp.status || ''));
   if (done) return { label: 'Alcance entregado', title: `Plazo del alcance: ${total} h hábiles`, tone: 'done' };
   const deadline = opp.handoffDeadline ? new Date(opp.handoffDeadline) : null;
   if (!deadline || isNaN(deadline.getTime())) {

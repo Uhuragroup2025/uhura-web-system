@@ -109,9 +109,10 @@ export const searchActiveTeam = (users: UserItem[], query: string): UserItem[] =
 export const isEligibleScopingLeader = (user: UserItem): boolean => user.id !== 'u-19' && isEligibleTeamMember(user) &&
   ['leader', 'executive', 'system_admin'].includes(user.accessLevel || 'pending');
 
-export const serviceValidationMessages = (service: { weeks: string }): string[] => {
+export const serviceValidationMessages = (service: { weeks: string; name?: string }): string[] => {
   const weeks = Number(service.weeks);
   return [
+    ...(service.name !== undefined && !service.name.trim() ? ['Ponle nombre al servicio (p. ej. «Branding de marca Neroli»).'] : []),
     ...(!service.weeks.trim() || !Number.isFinite(weeks) || weeks < 1 ? ['Define la duración estimada del servicio.'] : [])
   ];
 };
@@ -185,6 +186,9 @@ const ROLE_AREA: Record<string, ServiceArea> = {
   growthmanager: 'growth',
   traffickermedia: 'growth'
 };
+
+/** Área de un rol cotizable (Producto, Creativo o Growth). Roles fuera de las áreas (Comercial, Dirección…): null. */
+export const areaForRole = (roleName?: string | null): ServiceArea | null => ROLE_AREA[normalized(roleName || '')] ?? areaFromLabel(roleName);
 
 export const areaFromLabel = (label?: string | null): ServiceArea | null => {
   const n = normalized(label || '');

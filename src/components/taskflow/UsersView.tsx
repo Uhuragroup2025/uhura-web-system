@@ -87,6 +87,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  // Inducción (§35): marca en Usuarios, sin bloquear el acceso. La marcan el administrador del sistema y el comité operativo.
+  const [inductionFilter, setInductionFilter] = useState<'all' | 'pending' | 'done'>('all');
+  const canMarkInduction = !currentUser || ['system_admin', 'executive', 'leader', 'commercial'].includes(currentUser.accessLevel || '');
 
   // Sincronizar si cambia desde props
   useEffect(() => {
@@ -147,6 +150,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
       }
     }
     if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+    if (inductionFilter === 'pending' && u.inductionCompletedAt) return false;
+    if (inductionFilter === 'done' && !u.inductionCompletedAt) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -308,6 +313,20 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-[#6b7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
+
+              <div className="relative w-full sm:w-auto">
+                <select
+                  aria-label="Filtrar por inducción"
+                  value={inductionFilter}
+                  onChange={(e) => setInductionFilter(e.target.value as 'all' | 'pending' | 'done')}
+                  className="w-full sm:w-auto appearance-none bg-white border border-[#e5e7eb] text-[#374151] px-4 py-2 pr-9 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#8a4dff]"
+                >
+                  <option value="all">Inducción: todas</option>
+                  <option value="pending">Inducción pendiente ({users.filter((u) => u.status !== 'Inactive' && !u.inductionCompletedAt).length})</option>
+                  <option value="done">Inducción completa</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-[#6b7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
             </div>
           </div>
 
@@ -320,6 +339,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                     <th className="py-3.5 px-6 font-semibold">COLABORADOR</th>
                     <th className="py-3.5 px-6 font-semibold">NIVEL RBAC / ROL</th>
                     <th className="py-3.5 px-6 font-semibold">ESTADO</th>
+                    <th className="py-3.5 px-6 font-semibold">INDUCCIÓN</th>
                     <th className="py-3.5 px-6 font-semibold">LÍDER DIRECTO</th>
                     <th className="py-3.5 px-6 font-semibold">FECHA DE INGRESO</th>
                     <th className="py-3.5 px-6 font-semibold text-right">ACCIONES</th>
@@ -328,7 +348,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 <tbody className="divide-y divide-[#f3f4f6] text-sm">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-[#9ca3af] text-sm">
+                      <td colSpan={7} className="py-12 text-center text-[#9ca3af] text-sm">
                         No se encontraron colaboradores con esos criterios.
                       </td>
                     </tr>
@@ -390,6 +410,25 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           >
                             {user.status === 'Active' ? 'Activo' : 'Invitado'}
                           </span>
+                        </td>
+
+                        <td className="py-4 px-6 text-xs" onClick={(e) => e.stopPropagation()}>
+                          {user.inductionCompletedAt ? (
+                            <span className="inline-flex flex-col gap-0.5">
+                              <span className="px-2.5 py-1 rounded-full font-medium bg-[#f0fdf4] text-[#16a34a] w-fit">Completa</span>
+                              <span className="text-[10px] text-[#6b7280]">{new Date(user.inductionCompletedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}</span>
+                              {canMarkInduction && onUpdateUser && (
+                                <button type="button" onClick={() => onUpdateUser({ ...user, inductionCompletedAt: null })} className="text-[10px] text-[#64748b] underline w-fit cursor-pointer">Desmarcar</button>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex flex-col gap-1">
+                              <span className="px-2.5 py-1 rounded-full font-medium bg-[#fffbeb] text-[#b45309] w-fit">Pendiente</span>
+                              {canMarkInduction && onUpdateUser && (
+                                <button type="button" onClick={() => onUpdateUser({ ...user, inductionCompletedAt: new Date().toISOString() })} className="text-[10px] font-semibold text-[#501f92] underline w-fit cursor-pointer" aria-label={`Marcar inducción completa de ${user.name}`}>Marcar completa</button>
+                              )}
+                            </span>
+                          )}
                         </td>
 
                         <td className="py-4 px-6 text-xs text-[#374151]">

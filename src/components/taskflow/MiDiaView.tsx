@@ -860,7 +860,9 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                                   : accessLevel === 'leader'
                                     ? '🟣 Nuevo brief asignado'
                                     // Comercial / Dirección: qué le falta a su lado del negocio
-                                    : opp.status === 'internal_review'
+                                    : opp.status === 'quoted'
+                                      ? '📨 Cotizado · enviar la propuesta'
+                                      : opp.status === 'internal_review'
                                       ? ((getOperationalQuote(opp)?.commercialVersions?.length || 0) > 0 ? '📨 Lista para enviar la propuesta' : '💰 Alcance listo · por cotizar')
                                       : '⏳ En alcance con el líder'}
                               </span>

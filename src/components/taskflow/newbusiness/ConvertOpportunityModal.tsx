@@ -33,6 +33,10 @@ export interface ConvertedProjectPlan {
   soldValue?: number;
   soldMonthlyValue?: number;
   monthsDuration?: number;
+  billingCurrency?: import('../types').BillingCurrency;
+  billingValue?: number;
+  quoteExchangeRate?: number;
+  quoteExchangeRateFixedAt?: string;
   rolloverPolicy?: 'none' | 'carry_over' | 'contractual_cap';
   deliverableIds: string[];
   leadUserId?: string;
@@ -126,13 +130,13 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
     }));
   }, [activeQuote, opportunity.projectType]);
 
-  // Regla HubSpot: Solo los servicios en 'Cierre ganado' o 'Enviado para facturar'
+  // Regla HubSpot: Solo los servicios en 'Cierre ganado' o 'Información enviada para facturación'
   // (o approved: true si se validó previamente) se aprueban para conversión.
   // Los servicios en 'Cierre perdido' son expresamente excluidos.
   const wonServices = useMemo(() => {
     const won = allServices.filter((s) => {
       if (s.hubspotDealStage === 'Cierre perdido') return false;
-      if (s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Enviado para facturar') return true;
+      if (s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación') return true;
       return s.approved === true;
     });
 
@@ -288,6 +292,10 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
         soldMonthlyValue: svc.modality === 'fee_monthly' ? svc.monthlyValue : undefined,
         monthsDuration: svc.modality === 'fee_monthly' ? (serviceContractMonths[svc.serviceId] ?? svc.monthsDuration ?? 6) : undefined,
         rolloverPolicy: svc.modality === 'fee_monthly' ? (serviceRollover[svc.serviceId] ?? 'none') : undefined,
+        billingCurrency: svc.billingCurrency || 'COP',
+        billingValue: svc.billingValue,
+        quoteExchangeRate: svc.quoteExchangeRate,
+        quoteExchangeRateFixedAt: svc.quoteExchangeRateFixedAt,
         deliverableIds: serviceDeliverables.map((d) => d.id),
         leadUserId: svcLeadId,
         leadUserName: svcLeadUser?.name || 'Líder de Proyecto',
@@ -466,7 +474,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
                         )}
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${
-                            service.hubspotDealStage === 'Enviado para facturar'
+                            service.hubspotDealStage === 'Información enviada para facturación'
                               ? 'bg-[#3b82f6]/10 text-[#1d4ed8] border border-[#bfdbfe]'
                               : 'bg-[#059669]/10 text-[#047857] border border-[#a7f3d0]'
                           }`}

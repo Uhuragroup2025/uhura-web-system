@@ -26,7 +26,8 @@ Este documento compila las definiciones oficiales de arquitectura y reglas de ne
 ```
 
 - **Regla Fundamental:** Cada servicio del alcance técnico es una unidad comercial y operativa independiente.
-- **Cotización:** En la pestaña Cotización, cada servicio cuenta con su propio bloque/calculadora independiente con su modalidad (`fixed_project` o `fee_monthly`), su valor, su vigencia (en caso de fee) y su moneda (`COP` o `USD`).
+- **Cotización:** En la pestaña Cotización, cada servicio cuenta con su propio bloque/calculadora independiente con su modalidad (`fixed_project` o `fee_monthly`), su valor, su vigencia (en caso de fee) y sus horas por rol, que salen del alcance de ese servicio y pasan intactas al proyecto. **El precio oficial siempre es en COP.** La moneda de facturación (`COP`, `MXN` o `USD`), el valor en esa moneda y la tasa de la cotización son informativos y quedan fijos al guardar (4 Dic 2026, `BACKEND_REQUIREMENTS.md` §35.4).
+- **Estados (4 Dic 2026):** al crear los negocios en HubSpot (uno por servicio, en «Elaboración de propuesta y cotización»), la oportunidad queda **«Cotizado»**. Desde ahí, la etapa comercial es de HubSpot y cada servicio la muestra. ECO no la copia. El mapeo de etapas es por configuración (§35.2–35.3).
 - **Conversión (Ticket #132):** Al convertir una oportunidad a proyectos, el backend **NUNCA** debe agrupar los servicios en un solo proyecto. Cada servicio ganado genera **un registro independiente en la tabla de proyectos**, asociado al mismo Cliente en el directorio.
 
 ---

@@ -27,7 +27,7 @@ export interface MyDayOpportunity {
 }
 
 const SCOPE_OPEN = ['discovery', 'quoting'];
-const COMMERCIAL_TURN = ['internal_review'];
+const COMMERCIAL_TURN = ['internal_review', 'quoted'];
 const CLOSED = ['won', 'lost', 'converted'];
 
 export function isOpportunityInMyDay(o: MyDayOpportunity, user: MyDayUser): boolean {
