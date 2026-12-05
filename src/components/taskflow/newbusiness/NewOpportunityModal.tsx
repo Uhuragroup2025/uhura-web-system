@@ -7,6 +7,7 @@ import {
   UserItem
 } from '../types';
 import { isEligibleScopingLeader, isEligibleTeamMember } from './teamCandidates';
+import { useHubSpotConnected } from './hubspotConnection';
 import {
   HubSpotCompanyItem,
   HubSpotContactItem,
@@ -27,6 +28,7 @@ import {
   Mail
 } from 'lucide-react';
 import { useSubmitOnce } from '../ui/useSubmitOnce';
+import { InfoTip } from '../ui/InfoTip';
 import { businessHoursBetween } from './scopeDeadline';
 import { userRoleLabel } from '../userRoleLabel';
 
@@ -53,6 +55,10 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
 }) => {
   // Mode toggle: 'hubspot' | 'manual'
   const [mode, setMode] = useState<'hubspot' | 'manual'>(initialMode);
+  // HubSpot manda (5 Dic 2026): con HubSpot conectado se busca allá primero. «Crear sin HubSpot» queda como
+  // respaldo dentro del mismo flujo (HubSpot caído o la empresa aún no existe) y se vincula después en la Cotización.
+  const hubspotConnected = useHubSpotConnected();
+  useEffect(() => { if (!hubspotConnected) setMode('manual'); }, [hubspotConnected]);
 
   // Available leaders for assignment (filtered from users)
   const availableUsers = users.filter((user) => user.status === 'Active');
@@ -80,8 +86,10 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
 
   // Manual Mode State (Replicating Screenshot 2)
-  const [accountType, setAccountType] = useState<'new' | 'existing'>('new');
+  // Respaldo sin HubSpot: un solo campo «Empresa». Si coincide con un cliente de ECO se enlaza; si no, queda como prospecto.
   const [selectedExistingClientId, setSelectedExistingClientId] = useState<string>('');
+  const [companySuggestOpen, setCompanySuggestOpen] = useState(false);
+  const [manualContactRole, setManualContactRole] = useState<string>('');
   const [manualCompanyName, setManualCompanyName] = useState<string>('');
   const [manualContactName, setManualContactName] = useState<string>('');
   const [manualContactEmail, setManualContactEmail] = useState<string>('');
@@ -127,8 +135,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode || 'hubspot');
-      setAccountType('new');
-      setSelectedExistingClientId(existingClients[0]?.id || '');
+      setSelectedExistingClientId('');
+      setCompanySuggestOpen(false);
+      setManualContactRole('');
       setManualCompanyName('');
       setManualContactName('');
       setManualContactEmail('');
@@ -197,6 +206,15 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
     return selectedCompany.notes.find((n) => n.id === selectedNoteId);
   }, [selectedCompany, selectedNoteId]);
 
+  const manualQuery = manualCompanyName.trim().toLowerCase();
+  const manualClientSuggestions = manualQuery.length >= 2
+    ? existingClients.filter((c) => c.name.toLowerCase().includes(manualQuery)).slice(0, 5)
+    : [];
+  const manualLinkedClient =
+    existingClients.find((c) => c.id === selectedExistingClientId) ||
+    existingClients.find((c) => c.name.toLowerCase().trim() === manualQuery) ||
+    null;
+
   const { busy, claim } = useSubmitOnce(); // evita el doble guardado (§34.17)
   if (!isOpen) return null;
 
@@ -230,18 +248,13 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
       ) || null;
     } else {
       // Modo manual
-      if (accountType === 'existing') {
-        const found = existingClients.find((c) => c.id === selectedExistingClientId);
-        if (!found) return;
-        clientMatch = found;
-        prospectName = found.name;
-      } else {
-        if (!manualCompanyName.trim()) return;
-        prospectName = manualCompanyName.trim();
-        clientMatch = existingClients.find(
-          (c) => c.name.toLowerCase().trim() === prospectName.toLowerCase().trim()
-        ) || null;
-      }
+      const typedCompany = manualCompanyName.trim();
+      if (!typedCompany) return;
+      clientMatch =
+        existingClients.find((c) => c.id === selectedExistingClientId) ||
+        existingClients.find((c) => c.name.toLowerCase().trim() === typedCompany.toLowerCase()) ||
+        null;
+      prospectName = clientMatch ? clientMatch.name : typedCompany;
       contactN = manualContactName.trim();
       contactE = manualContactEmail.trim();
     }
@@ -287,6 +300,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
       prospectAccountName: prospectName,
       contactName: contactN || undefined,
       contactEmail: contactE || undefined,
+      contactRole: mode === 'manual' ? manualContactRole.trim() || undefined : currentContact?.role || undefined,
       leadUserId: resolvedLeadUserId,
       leadUserIds: selectedLeaders.map((user) => user.id),
       leadUserName: resolvedLeadUserName,
@@ -330,7 +344,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
     mode === 'hubspot'
       ? Boolean(selectedCompany && !hasNoCompanyMatch && selectedContactId && title.trim() && selectedLeadUserIds.length > 0 && commercialUserIds.length > 0)
       : Boolean(
-          (accountType === 'existing' ? selectedExistingClientId : manualCompanyName.trim()) &&
+          manualCompanyName.trim() &&
+          manualContactName.trim() &&
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(manualContactEmail.trim()) &&
           title.trim() &&
           selectedLeadUserIds.length > 0 &&
           commercialUserIds.length > 0
@@ -355,13 +371,12 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-extrabold tracking-tight">Nuevo negocio</h3>
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#d4ff4a]/20 text-[#d4ff4a] border border-[#d4ff4a]/30">
-                    Handoff Comercial
+                  <span className="text-white/80">
+                    <InfoTip label="Qué es un nuevo negocio">
+                      Aquí Comercial registra un negocio en prospección (de HubSpot, o manual si HubSpot no responde) para que uno o varios líderes armen el alcance. Al crearlo, ECO les asigna la tarea de alcance con la fecha límite que pongas y empieza a contar el plazo. El cliente en ECO se crea cuando el negocio se gana.
+                    </InfoTip>
                   </span>
                 </div>
-                <p className="text-[11px] text-white/75 mt-0.5">
-                  Cuando un negocio calificado requiere scoping de un líder, ECO activa el SLA e inicia su tarea de preventa
-                </p>
               </div>
             </div>
             <button
@@ -373,32 +388,6 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
             </button>
           </div>
 
-          {/* Segmented Control: Traer desde HubSpot vs Crear manualmente */}
-          <div className="flex items-center p-1 rounded-xl bg-black/25 border border-white/10 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode('hubspot')}
-              className={`flex-1 py-1.5 px-3 rounded-lg font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                mode === 'hubspot'
-                  ? 'bg-white text-[#501f92] shadow-sm'
-                  : 'text-white/80 hover:text-white'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-[#ff5c35]" />
-              <span>Traer desde HubSpot</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('manual')}
-              className={`flex-1 py-1.5 px-3 rounded-lg font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                mode === 'manual'
-                  ? 'bg-white text-[#501f92] shadow-sm'
-                  : 'text-white/80 hover:text-white'
-              }`}
-            >
-              <span>Crear manualmente</span>
-            </button>
-          </div>
         </div>
 
         {/* Formulario */}
@@ -443,6 +432,12 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
 
                   {isSearchingCompany && (
                     <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl border border-[#cbd5e1] shadow-xl z-20 max-h-52 overflow-y-auto divide-y divide-[#f1f5f9]">
+                      {matchingCompanies.length === 0 && (
+                        <div className="p-2.5 text-[11px] text-[#64748b] flex flex-wrap items-center justify-between gap-2">
+                          <span>No encontramos esa empresa en HubSpot.</span>
+                          <button type="button" onClick={() => { setMode('manual'); setIsSearchingCompany(false); if (!manualCompanyName) setManualCompanyName(companySearchQuery); }} className="font-bold text-[#c2410c] underline underline-offset-2 cursor-pointer">Crear sin HubSpot</button>
+                        </div>
+                      )}
                       {matchingCompanies.map((c) => (
                         <button
                           type="button"
@@ -466,6 +461,16 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                {!selectedCompany && (
+                  <p className="text-[11px] text-[#9a3412]">
+                    ¿No aparece o HubSpot no responde?{' '}
+                    <button type="button" onClick={() => { setMode('manual'); setIsSearchingCompany(false); }} className="font-bold underline underline-offset-2 cursor-pointer hover:text-[#ea580c]">
+                      Crear sin HubSpot
+                    </button>{' '}
+                    y lo vinculas después en la Cotización.
+                  </p>
+                )}
 
                 {selectedCompany && (
                   <div className="p-2.5 rounded-xl bg-white border border-[#fed7aa] flex items-center justify-between text-xs">
@@ -545,84 +550,75 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
             /* MODO MANUAL (Screenshot 2: Idéntico a Producción) */
             /* ========================================================================= */
             <>
-              {/* Tipo de Cuenta: Cliente nuevo vs Cliente existente */}
-              <div className="p-3.5 bg-[#f8fafc] rounded-2xl border border-[#e2e8f0] space-y-2.5">
-                <span className="font-bold text-[#475569] block text-xs">Tipo de Cuenta:</span>
-                <div className="flex items-center gap-6">
-                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-[#0f172a]">
-                    <input
-                      type="radio"
-                      name="accountType"
-                      value="new"
-                      checked={accountType === 'new'}
-                      onChange={() => setAccountType('new')}
-                      className="w-4 h-4 text-[#501f92] focus:ring-[#501f92] cursor-pointer"
-                    />
-                    <span>Cliente nuevo</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-[#0f172a]">
-                    <input
-                      type="radio"
-                      name="accountType"
-                      value="existing"
-                      checked={accountType === 'existing'}
-                      onChange={() => setAccountType('existing')}
-                      className="w-4 h-4 text-[#501f92] focus:ring-[#501f92] cursor-pointer"
-                    />
-                    <span>Cliente existente</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Empresa o Cuenta */}
-              {accountType === 'new' ? (
-                <div className="space-y-1">
-                  <label className="font-bold text-[#475569] block">
-                    Empresa o Cuenta: <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ej: Danone S.A., GeoTours, BrandCo..."
-                    value={manualCompanyName}
-                    onChange={(e) => {
-                      setManualCompanyName(e.target.value);
-                      if (!title) setTitle(`Propuesta ${e.target.value}`);
-                    }}
-                    className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] font-semibold bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
-                  />
+              {/* Respaldo sin HubSpot: se vincula después desde la tarjeta de HubSpot de la Cotización */}
+              {hubspotConnected ? (
+                <div className="p-3 rounded-xl border border-[#fed7aa] bg-[#fff7ed] text-[11px] text-[#9a3412] flex flex-wrap items-center justify-between gap-2">
+                  <span><strong>Sin HubSpot por ahora.</strong> El negocio queda «Sin vincular» y lo vinculas a su empresa en la Cotización antes de crear los negocios.</span>
+                  <button type="button" onClick={() => setMode('hubspot')} className="font-bold underline underline-offset-2 cursor-pointer hover:text-[#ea580c]">← Buscar en HubSpot</button>
                 </div>
               ) : (
-                <div className="space-y-1">
-                  <label className="font-bold text-[#475569] block">
-                    Seleccionar Cliente existente: <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={selectedExistingClientId}
-                    onChange={(e) => {
-                      setSelectedExistingClientId(e.target.value);
-                      const c = existingClients.find((cli) => cli.id === e.target.value);
-                      if (c && !title) setTitle(`Propuesta ${c.name}`);
-                    }}
-                    className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] font-semibold bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
-                  >
-                    <option value="">Selecciona un cliente de la lista...</option>
-                    {existingClients.map((client) => (
-                      <option key={client.id} value={client.id}>
-                        {client.name} {(client as any).brand ? `(${(client as any).brand})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                <div className="p-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] text-[11px] text-[#475569]">
+                  HubSpot está desconectado: el negocio se crea en ECO (modo manual).
                 </div>
               )}
+
+              {/* Empresa: un solo campo. Sugiere clientes de ECO para no duplicar; si no eliges ninguno queda como prospecto */}
+              <div className="space-y-1 relative">
+                <label className="font-bold text-[#475569] block">
+                  Empresa: <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej: Danone S.A., GeoTours, BrandCo..."
+                  value={manualCompanyName}
+                  onFocus={() => setCompanySuggestOpen(true)}
+                  onBlur={() => setTimeout(() => setCompanySuggestOpen(false), 150)}
+                  onChange={(e) => {
+                    setManualCompanyName(e.target.value);
+                    setSelectedExistingClientId('');
+                    setCompanySuggestOpen(true);
+                    // El nombre sugerido sigue a la empresa mientras nadie lo haya cambiado a mano
+                    if (!title || title === `Propuesta ${manualCompanyName}`) setTitle(`Propuesta ${e.target.value}`);
+                  }}
+                  className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] font-semibold bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
+                />
+                {companySuggestOpen && !selectedExistingClientId && manualClientSuggestions.length > 0 && (
+                  <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-[#e2e8f0] rounded-xl shadow-lg overflow-hidden">
+                    <p className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#64748b]">Ya es cliente en ECO</p>
+                    {manualClientSuggestions.map((client) => (
+                      <button
+                        key={client.id}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setSelectedExistingClientId(client.id);
+                          setManualCompanyName(client.name);
+                          setCompanySuggestOpen(false);
+                          if (!title || title.startsWith('Propuesta ')) setTitle(`Propuesta ${client.name}`);
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f5f3ff] cursor-pointer"
+                      >
+                        {client.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {manualCompanyName.trim() && (
+                  <p className="text-[10px] text-[#64748b]">
+                    {manualLinkedClient
+                      ? <>Ya es cliente en ECO: se enlaza a <strong className="text-[#501f92]">{manualLinkedClient.name}</strong></>
+                      : <>Empresa nueva: queda como prospecto. El cliente se crea en ECO cuando el negocio se gana.</>}
+                  </p>
+                )}
+              </div>
             </>
           )}
 
           {/* Nombre / Título del negocio */}
           <div className="space-y-1">
             <label className="font-bold text-[#475569] block">
-              Nombre del negocio / requerimiento:{' '}
+              Nombre del negocio:{' '}
               <span className="text-red-500">*</span>
             </label>
             <input
@@ -638,7 +634,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
           {/* Brief (opcional) */}
           <div className="space-y-1">
             <label className="font-bold text-[#475569] block">
-              Brief (opcional):
+              Brief:
             </label>
             <textarea
               rows={6}
@@ -651,9 +647,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
 
           {/* Contacto Principal & Email (en modo manual) */}
           {mode === 'manual' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="font-bold text-[#475569] block">Contacto Principal:</label>
+                <label className="font-bold text-[#475569] block">Contacto principal: <span className="text-red-500">*</span></label>
                 <input
                   type="text"
                   placeholder="Ej: Carlos Mendoza"
@@ -664,12 +660,23 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-[#475569] block">Email de Contacto:</label>
+                <label className="font-bold text-[#475569] block">Correo del contacto: <span className="text-red-500">*</span></label>
                 <input
                   type="email"
                   placeholder="carlos@empresa.com"
                   value={manualContactEmail}
                   onChange={(e) => setManualContactEmail(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-[#475569] block">Cargo:</label>
+                <input
+                  type="text"
+                  placeholder="Ej: Gerente de marca"
+                  value={manualContactRole}
+                  onChange={(e) => setManualContactRole(e.target.value)}
                   className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
                 />
               </div>

@@ -1225,6 +1225,8 @@ export interface OperationalAlert {
   recipientUserIds?: string[];
   /** Al hacer clic se abre esta tarea. */
   taskId?: string;
+  /** Al hacer clic se abre la cotización de este negocio (aviso de margen, 4 Dic 2026). */
+  opportunityId?: string;
 }
 
 export interface TopClient {
@@ -1784,10 +1786,14 @@ export interface QuoteProposal {
   externalResources?: ExternalResourceItem[];   // Costos subcontratados (fuera de capacidad y roles)
   /** Versiones guardadas de la cotización comercial (ronda 2): v1 al guardar, v2… al guardar cambios tras el feedback del cliente. */
   commercialVersions?: QuoteCommercialVersion[];
-  /** Margen calculado en la calculadora oficial (%, 30 Nov 2026). */
+  /** Margen operativo de la calculadora oficial (%, 30 Nov 2026; nombre del 4 Dic). El margen esperado se evalúa después en Dirección y Finanzas. */
   marginPercent?: number;
   /** Margen por debajo del 25 %: necesita aprobación de Dirección antes de marcar el negocio como ganado. */
-  marginApproval?: { status: 'pending' | 'approved'; requestedAt: string; requestedBy?: string; approvedAt?: string; approvedBy?: string } | null;
+  /**
+   * Aprobación de Dirección: por margen operativo < 25 % y/o porque Comercial la pidió con el check
+   * «Requiere aprobación de Dirección» (5 Dic 2026). `reasons` dice por qué; `note` es el motivo de Comercial.
+   */
+  marginApproval?: { status: 'pending' | 'approved'; requestedAt: string; requestedBy?: string; approvedAt?: string; approvedBy?: string; reasons?: ('margen' | 'comercial')[]; note?: string } | null;
 }
 
 /**
@@ -1908,6 +1914,7 @@ export interface NewBusinessOpportunity {
   prospectAccountName?: string;   // Nombre comercial si clientId es null
   contactName?: string;
   contactEmail?: string;
+  contactRole?: string;           // Cargo del contacto (manual sin HubSpot o desde HubSpot)
   contactPhone?: string;
 
   leadUserId: string;             // Responsable principal de preventa / comercial en Uhura (compatibilidad)
@@ -1956,6 +1963,10 @@ export interface NewBusinessOpportunity {
 
   status: OpportunityStatus;      // 'discovery' | 'quoting' | ... | 'won' | 'lost'
   lossReason?: string;            // Documentación de causa si pasa a 'lost'
+  /** Ganado porque HubSpot lo movió a «Cierre ganado» (webhook): la celebración queda pendiente para Comercial (5 Dic 2026). */
+  wonViaHubspotAt?: string;
+  /** Usuarios que ya vieron la celebración de este negocio ganado. */
+  wonCelebrationSeenBy?: string[];
   lossNotes?: string;
 
   // DECISIÓN 2: Múltiples cotizaciones simultáneas

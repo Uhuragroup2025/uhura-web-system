@@ -599,8 +599,6 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
     </section>;
   };
 
-  // Los servicios corren en paralelo: el plazo total es el del servicio más largo (igual que getScopeWeeks)
-  const totalWeeks = services.reduce((acc, s) => Math.max(acc, parseInt(s.weeks, 10) || 0), 0);
 
   // Resumen por servicio: cada servicio muestra sus propias horas por rol (como la calculadora de Comercial).
   // Un mismo rol puede salir en dos servicios con horas distintas: no se suman entre servicios.
@@ -626,15 +624,10 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
 
   const hoursSummary = <aside aria-label="Resumen de horas del alcance" className="lg:col-span-4 lg:sticky lg:top-4 p-5 rounded-2xl border border-[#e2e8f0] bg-white space-y-4">
     <h3 className="font-bold text-[#0f172a]">Resumen del alcance</h3>
-    <div className="border-b border-[#e2e8f0] pb-4 grid grid-cols-2 gap-4">
-      <div>
-        <strong className="text-3xl font-bold text-[#501f92]">{fmtH(totalHours)} h</strong>
-        <p className="text-xs text-[#64748b] mt-1">Esfuerzo total estimado</p>
-      </div>
-      <div>
-        <strong className="text-3xl font-bold text-[#501f92]">{totalWeeks} Sem.</strong>
-        <p className="text-xs text-[#64748b] mt-1" title="Los servicios corren en paralelo: el plazo es el del servicio más largo">Plazo (servicios en paralelo)</p>
-      </div>
+    {/* Sin plazo total (4 Dic 2026): cada servicio tiene sus semanas y corren en paralelo; el plazo se lee en cada servicio */}
+    <div className="border-b border-[#e2e8f0] pb-4">
+      <strong className="text-3xl font-bold text-[#501f92]">{fmtH(totalHours)} h</strong>
+      <p className="text-xs text-[#64748b] mt-1">Esfuerzo total estimado{services.length > 1 ? ` · ${services.length} servicios` : ''}</p>
     </div>
     {serviceSummaries.length === 0 ? (
       <p className="text-xs text-[#94a3b8]">Sin servicios incorporados</p>
@@ -642,9 +635,14 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
       <div className="space-y-3" aria-label="Horas por rol de cada servicio">
         {serviceSummaries.map((row) => (
           <section key={row.id} data-service-summary={row.id} className="rounded-xl border border-[#ede9fe] bg-[#faf5ff] px-3 py-2.5 space-y-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <h4 className="font-bold text-sm text-[#3b176d] leading-snug">{row.name}</h4>
-              <span className="text-xs font-bold text-[#501f92] whitespace-nowrap">{fmtH(row.hours)} h{row.id !== 'sin-servicio' && ` · ${row.weeks} sem.`}</span>
+            <h4 className="font-bold text-sm text-[#3b176d] leading-snug">{row.name}</h4>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="rounded-lg bg-[#501f92] text-white px-2.5 py-1 text-sm font-bold whitespace-nowrap">{fmtH(row.hours)} h</span>
+              {row.id !== 'sin-servicio' && (
+                <span aria-label={`Duración: ${row.weeks} semanas`} className={`rounded-lg px-2.5 py-1 text-sm font-bold whitespace-nowrap ${row.weeks > 0 ? 'bg-[#ede9fe] text-[#501f92]' : 'bg-[#fef3c7] text-[#92400e]'}`}>
+                  {row.weeks > 0 ? `${row.weeks} ${row.weeks === 1 ? 'semana' : 'semanas'}` : 'Sin semanas'}
+                </span>
+              )}
             </div>
             <div className="divide-y divide-[#ede9fe]">
               {row.roles.map((role) => <div key={role.roleId} className="flex justify-between gap-3 text-xs py-1.5"><span className="text-[#334155]">{role.roleName}</span><strong className="whitespace-nowrap">{fmtH(role.quotedHours)} h</strong></div>)}

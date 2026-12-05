@@ -27,31 +27,31 @@ export function BillingCurrencyFields({
   const rate = item.quoteExchangeRate;
   const missingRate = currency !== 'COP' && !(rate && rate > 0);
 
+  // Dos piezas para la fila del servicio (5 Dic 2026): el selector estrecho va al lado del valor y,
+  // solo con MXN/USD, la tasa y el valor en esa moneda van debajo ocupando toda la fila (md:col-span-2).
   return (
-    <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 space-y-2 max-w-xl" role="group" aria-label={`Facturación de ${item.serviceName}`}>
-      <div className="flex items-center gap-3 flex-wrap text-xs">
-        <label className="font-semibold text-[#475569] flex items-center gap-2">
-          Se factura en
-          <select
-            aria-label={`Moneda de facturación de ${item.serviceName}`}
-            disabled={disabled}
-            value={currency}
-            onChange={(event) => {
-              const next = event.target.value as BillingCurrency;
-              if (next === 'COP') onChange({ billingCurrency: 'COP', billingValue: undefined, quoteExchangeRate: undefined, quoteExchangeRateFixedAt: undefined });
-              else onChange({ billingCurrency: next, billingValue: billingValueFromRate(copValue, item.quoteExchangeRate) });
-            }}
-            className="border border-[#cbd5e1] rounded-lg bg-white px-2 py-1 font-bold text-[#501f92] disabled:opacity-70"
-          >
-            <option value="COP">COP</option>
-            <option value="MXN">MXN</option>
-            <option value="USD">USD</option>
-          </select>
-        </label>
-        {currency === 'COP' && <span className="text-[#64748b]">El precio oficial y la factura van en COP.</span>}
-      </div>
+    <>
+    <div className="space-y-1 min-w-0" role="group" aria-label={`Facturación de ${item.serviceName}`}>
+      <label htmlFor={`billing-${item.serviceId}`} className="font-semibold text-[#475569] block text-xs">Se factura en</label>
+      <select
+        id={`billing-${item.serviceId}`}
+        aria-label={`Moneda de facturación de ${item.serviceName}`}
+        disabled={disabled}
+        value={currency}
+        onChange={(event) => {
+          const next = event.target.value as BillingCurrency;
+          if (next === 'COP') onChange({ billingCurrency: 'COP', billingValue: undefined, quoteExchangeRate: undefined, quoteExchangeRateFixedAt: undefined });
+          else onChange({ billingCurrency: next, billingValue: billingValueFromRate(copValue, item.quoteExchangeRate) });
+        }}
+        className="w-full p-2.5 rounded-xl border border-[#cbd5e1] bg-white text-sm font-bold text-[#501f92] focus:ring-2 focus:ring-[#501f92] disabled:opacity-70 cursor-pointer"
+      >
+        <option value="COP">COP</option>
+        <option value="MXN">MXN</option>
+        <option value="USD">USD</option>
+      </select>
+    </div>
       {currency !== 'COP' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="md:col-span-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <label className="space-y-1 block">
             <span className="font-semibold text-[#475569] block">Tasa de la cotización (COP por 1 {currency}) <span className="text-red-500">*</span></span>
             <input
@@ -91,6 +91,6 @@ export function BillingCurrencyFields({
           {showErrors && missingRate && <p role="alert" className="sm:col-span-2 text-[11px] font-semibold text-[#dc2626]">Falta la tasa con la que se cotizó en {currency}.</p>}
         </div>
       )}
-    </div>
+    </>
   );
 }

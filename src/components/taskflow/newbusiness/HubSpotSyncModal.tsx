@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import {
   ServiceCommercialItem,
-  HubSpotDealStage
+  HubSpotDealStage,
+  HubSpotSyncAuditEntry
 } from '../types';
 import { HUBSPOT_STAGES, HUBSPOT_PIPELINE_NAME } from './hubspotSimulatedData';
 import { formatCurrency } from '../../../utils/formatters';
@@ -26,6 +27,8 @@ interface HubSpotSyncModalProps {
   currency: 'COP' | 'USD';
   onClose: () => void;
   onApplySync: (updatedServices: ServiceCommercialItem[]) => void;
+  /** Historial de cambios de etapa (antes era el modal «Trazabilidad HubSpot», 5 Dic 2026). */
+  auditTrail?: HubSpotSyncAuditEntry[];
 }
 
 export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
@@ -34,7 +37,8 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
   clientName,
   currency,
   onClose,
-  onApplySync
+  onApplySync,
+  auditTrail = []
 }) => {
   if (!isOpen) return null;
 
@@ -96,12 +100,9 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-extrabold tracking-tight">Sincronizar con HubSpot</h3>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#ff5c35]/20 text-[#fed7aa] border border-[#ff5c35]/30">
-                  CRM Source of Truth
-                </span>
               </div>
               <p className="text-xs text-white/75">
-                Concilia y actualiza las etapas comerciales de cada negocio independiente en HubSpot
+                Cada servicio es un negocio en HubSpot. Elige la etapa en la que está.
               </p>
             </div>
           </div>
@@ -114,124 +115,67 @@ export const HubSpotSyncModal: React.FC<HubSpotSyncModalProps> = ({
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-4 text-xs text-[#0f172a]">
-          {/* Lista de negocios en HubSpot */}
-          <div className="space-y-3">
-            {services.map((svc, idx) => {
+        {/* Content: una fila por servicio con un desplegable de etapas (5 Dic 2026) */}
+        <div className="p-5 overflow-y-auto space-y-4 text-xs text-[#0f172a]">
+          <ul className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0]">
+            {services.map((svc) => {
               const currentStage = stageDrafts[svc.serviceId] || svc.hubspotDealStage || 'Elaboración de propuesta y cotización';
               const isWon = currentStage === 'Cierre ganado';
               const isBilling = currentStage === 'Información enviada para facturación';
               const isLost = currentStage === 'Cierre perdido';
-              const isPresenting = !isWon && !isBilling && !isLost; // cualquier etapa abierta del pipeline
-
+              const value = svc.modality === 'fixed_project' ? svc.totalValue || 0 : (svc.monthlyValue || 0) * (svc.monthsDuration || 1);
               return (
-                <div
-                  key={svc.serviceId}
-                  className="p-4 rounded-2xl bg-white border border-[#e2e8f0] shadow-2xs space-y-3"
-                >
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-lg bg-[#ff5c35]/15 text-[#ea580c] font-black text-xs flex items-center justify-center">
-                        {idx + 1}
-                      </span>
-                      <div>
-                        <strong className="text-xs text-[#0f172a] block">
-                          {svc.hubspotDealName || `${svc.serviceName} — ${clientName}`}
-                        </strong>
-                        <span className="text-[10px] text-[#64748b] font-mono">
-                          ID HubSpot: {svc.hubspotDealId || 'Pendiente de sincronizar'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-xs font-black text-[#0f172a] block">
-                        {formatCurrency(
-                          svc.modality === 'fixed_project'
-                            ? svc.totalValue || 0
-                            : (svc.monthlyValue || 0) * (svc.monthsDuration || 1),
-                          currency
-                        )}
-                      </span>
-                      <span className="text-[10px] text-[#64748b]">
-                        {svc.modality === 'fixed_project' ? 'Proyecto único' : `Fee mensual (${svc.monthsDuration || 0}m)`}
-                      </span>
-                    </div>
+                <li key={svc.serviceId} className="p-3.5 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_18.5rem] gap-2 sm:gap-4 items-center">
+                  <div className="min-w-0">
+                    <strong className="text-xs text-[#0f172a] block" title={svc.hubspotDealName || svc.serviceName}>{svc.serviceName}</strong>
+                    <span className="text-[11px] text-[#64748b]">
+                      {formatCurrency(value, currency)} · {svc.modality === 'fixed_project' ? 'Proyecto único' : `Fee mensual (${svc.monthsDuration || 0} m)`}
+                      {svc.hubspotDealId ? <span className="font-mono"> · {svc.hubspotDealId}</span> : null}
+                    </span>
+                    {(isWon || isBilling) && (
+                      <p className="text-[11px] text-[#047857] font-semibold flex items-center gap-1 mt-0.5"><CheckCircle2 className="w-3.5 h-3.5 shrink-0" />Ganado: se convierte en un proyecto.</p>
+                    )}
+                    {isLost && (
+                      <p className="text-[11px] text-[#dc2626] font-semibold flex items-center gap-1 mt-0.5"><XCircle className="w-3.5 h-3.5 shrink-0" />Perdido: no se crea proyecto.</p>
+                    )}
                   </div>
-
-                  {/* Selector de etapa en HubSpot */}
-                  <div className="space-y-1.5 pt-2 border-t border-[#f1f5f9]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-[#475569]">
-                        Etapa reportada por HubSpot:
-                      </span>
-                      <span
-                        className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${
-                          isWon
-                            ? 'bg-[#059669]/10 text-[#047857] border-[#a7f3d0]'
-                            : isBilling
-                            ? 'bg-[#3b82f6]/10 text-[#1d4ed8] border-[#bfdbfe]'
-                            : isLost
-                            ? 'bg-[#dc2626]/10 text-[#dc2626] border-[#fecaca]'
-                            : 'bg-[#501f92]/10 text-[#501f92] border-[#d8b4fe]'
-                        }`}
-                      >
-                        {currentStage}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                      {HUBSPOT_STAGES.map((s) => {
-                        const isSelected = currentStage === s.stage;
-                        return (
-                          <button
-                            type="button"
-                            key={s.stage}
-                            onClick={() => handleStageChange(svc.serviceId, s.stage)}
-                            className={`p-2 rounded-xl text-[11px] font-bold border transition-all text-center cursor-pointer flex flex-col items-center justify-center gap-1 ${
-                              isSelected
-                                ? 'bg-[#ff5c35]/10 border-[#ff5c35] text-[#c2410c] shadow-2xs'
-                                : 'bg-white border-[#cbd5e1] text-[#64748b] hover:bg-[#fafaf9]'
-                            }`}
-                          >
-                            <span>{s.stage}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Explicación de impacto operativo según regla de negocio */}
-                    <div className="text-[10.5px] leading-relaxed pt-1">
-                      {isWon && (
-                        <p className="text-[#059669] font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Servicio formalmente aprobado. Creará 1 proyecto independiente al convertir.</span>
-                        </p>
-                      )}
-                      {isBilling && (
-                        <p className="text-[#1d4ed8] font-semibold flex items-center gap-1">
-                          <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Servicio aprobado y enviado para facturar. No bloquea el proyecto operativo.</span>
-                        </p>
-                      )}
-                      {isLost && (
-                        <p className="text-[#dc2626] font-semibold flex items-center gap-1">
-                          <XCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Servicio no aprobado por el cliente. No se creará proyecto para este servicio.</span>
-                        </p>
-                      )}
-                      {isPresenting && (
-                        <p className="text-[#64748b] italic">
-                          En negociación comercial. Debe pasar a Ganado o Información enviada para facturación antes de convertir.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  <select
+                    aria-label={`Etapa en HubSpot de ${svc.serviceName}`}
+                    value={currentStage}
+                    onChange={(e) => handleStageChange(svc.serviceId, e.target.value as HubSpotDealStage)}
+                    className={`w-full p-2.5 rounded-xl border text-xs font-semibold bg-white cursor-pointer focus:ring-2 focus:ring-[#ff5c35] ${
+                      isWon || isBilling ? 'border-[#a7f3d0] text-[#047857]' : isLost ? 'border-[#fecaca] text-[#dc2626]' : 'border-[#cbd5e1] text-[#0f172a]'
+                    }`}
+                  >
+                    {HUBSPOT_STAGES.map((s) => (
+                      <option key={s.stage} value={s.stage}>{s.stage}</option>
+                    ))}
+                  </select>
+                </li>
               );
             })}
-          </div>
+          </ul>
+
+          {/* Historial de cambios de etapa (antes «Trazabilidad HubSpot») */}
+          <details className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] group">
+            <summary className="px-3.5 py-2.5 cursor-pointer font-semibold text-[#475569] select-none">
+              Historial de cambios ({auditTrail.length})
+            </summary>
+            <div className="px-3.5 pb-3 space-y-2">
+              {auditTrail.length === 0 ? (
+                <p className="text-[#64748b]">Todavía no hay cambios de etapa. Cada cambio queda aquí con fecha, quién lo hizo y de dónde vino (ECO o HubSpot).</p>
+              ) : (
+                auditTrail.map((entry) => (
+                  <div key={entry.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-t border-[#e2e8f0] pt-2 first:border-t-0 first:pt-0">
+                    <span className="text-[#0f172a]"><strong>{entry.serviceName}:</strong> {entry.previousStage} → <strong>{entry.newStage}</strong></span>
+                    <span className="text-[11px] text-[#64748b]">
+                      {entry.userName} · {entry.origin} · {new Date(entry.timestamp).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </details>
         </div>
 
         {/* Footer */}

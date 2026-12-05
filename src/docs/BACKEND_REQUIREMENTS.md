@@ -2034,7 +2034,7 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 * Cada servicio guarda **sus propias horas por rol** desde el alcance. No se agrupan entre servicios. Un mismo rol (p. ej. Digital Content Specialist) puede estar en dos servicios con horas distintas, una por cada calculadora.
 * El resumen del alcance (panel derecho) muestra un bloque por servicio: nombre, horas totales, semanas y horas por rol. El total de horas de la propuesta va arriba. Las horas por rol de toda la propuesta quedan plegadas, solo como consulta.
 * **El servicio se llama como lo nombre el equipo.** Al importar una plantilla toma su nombre. Al crear un alcance a la medida queda «Alcance a medida». En los dos casos el equipo lo cambia mientras edita el servicio, por ejemplo «Branding de marca Neroli». No se puede guardar sin nombre. Ese nombre es el que aparece en el resumen, en la cotización, en el negocio de HubSpot y en el proyecto. Si el equipo lo renombró, cambiar la cantidad de un servicio por unidad ya no se lo reescribe.
-* **Plazo de la propuesta = el servicio más largo**, porque los servicios corren en paralelo. No es la suma de las semanas.
+* **Sin plazo total en el resumen.** Los servicios corren en paralelo, así que cada servicio muestra sus semanas destacadas junto a sus horas. Arriba solo va el esfuerzo total en horas. Si hace falta un plazo de la propuesta (por ejemplo, para HubSpot), es el del servicio más largo, nunca la suma.
 * Al ganar, cada proyecto nace con las horas por rol de **su** servicio, tal cual. No se reparten «mitad y mitad» y los roles no llevan sufijos de área.
 * Fuente: `quote_deliverables.role_budgets` de los entregables que forman el servicio (`scope_services.deliverable_ids`).
 
@@ -2104,8 +2104,30 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 * La marcan el administrador del sistema y el comité operativo (líderes, Comercial y Dirección). **No bloquea el acceso.** Es para que el comité vea quién la tiene pendiente.
 * **Enero 2027 es mes de ensayo** de los indicadores de rentabilidad. En Dirección y Finanzas, el margen y la matriz de roles muestran el sello «Mes de ensayo»: sirven para ajustar, no para evaluar.
 
-### 35.8 Prototipo
-* Alcance: `newbusiness/BacklogScoper.tsx` (panel por servicio).
+### 35.8 Cotización alineada con producción
+* **HubSpot va arriba de la cotización**, como en producción, en una tarjeta «HubSpot · un negocio por servicio». Muestra:
+  * la empresa vinculada;
+  * cuántos negocios están creados;
+  * cada servicio con su etapa, o «Sin negocio en HubSpot».
+* **Vincular empresa:** si el negocio se creó a mano y no tiene empresa de HubSpot, la tarjeta muestra el buscador «Empresa en HubSpot» (mínimo 2 letras) y el botón para vincularla. Sin empresa no se crean negocios.
+* **Un solo botón, siempre visible.** Dice «Crear negocios en HubSpot (N)», o «Crear negocio(s) faltante(s)» si falta alguno. Cuando ya están todos, pasa a «Sincronizar con HubSpot».
+  * Mientras no se pueda usar, está deshabilitado y dice el motivo:
+    * «Vincula la empresa de HubSpot.»
+    * «Guarda la cotización para crear los negocios.»
+    * «Los negocios los crea Comercial.»
+  * Ya no aparece abajo, junto a «Guardar cotización».
+* **Solo lectura para quien no cotiza.** La cotización la llenan y la guardan Comercial, el responsable comercial del negocio, **Dirección (`executive`), aunque no sea la responsable comercial**, y el administrador del sistema. Los demás (por ejemplo, el líder que hizo el alcance) la ven sin campos editables y con el aviso «Solo lectura. La cotización la llena y la guarda Comercial (nombre)».
+  * Antes los campos se podían editar, pero no había botón para guardar.
+* **Nombres como en producción:** «Sheet oficial de Finanzas».
+* **Formulario más corto:**
+  * En pantallas anchas, cada servicio muestra los valores a la izquierda y la moneda de facturación a la derecha. En tablet y celular van uno debajo del otro.
+  * La moneda en COP queda contraída. Con MXN o USD se despliegan la tasa y el valor.
+  * «Margen operativo (%)» va en la misma fila que «Sheet oficial de Finanzas».
+* **Margen operativo (%):** sigue obligatorio (antes se llamaba «Margen calculado»; ver §35.10), aunque producción no lo tiene. Es la regla de §34.33: por debajo del 25 %, Dirección aprueba antes de enviar la cotización. Va a Indunova como mejora (decisión del 4 Dic).
+* **Conexión con HubSpot:** el prototipo arranca con HubSpot conectado, igual que producción. El modo manual (§12.4) solo aplica si se desconecta.
+
+### 35.9 Prototipo
+* Alcance: `newbusiness/BacklogScoper.tsx` (panel por servicio). Cotización y tarjeta de HubSpot: `newbusiness/NewBusinessView.tsx`, `newbusiness/hubspotConnection.ts`.
 * Estados y HubSpot:
   * `types.ts`: `OpportunityStatus.quoted`, `HubSpotDealStage`
   * `newbusiness/hubspotSimulatedData.ts`: etapas, `HUBSPOT_INITIAL_STAGE`
@@ -2117,3 +2139,70 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
   * `billing/ProjectBillingCard.tsx`
 * Matriz: `billing/roleCoverage.ts` (con prueba `billing/roleCoverage.test.ts`) y `DireccionFinanzasView.tsx`.
 * Rondas: `projects/ClientKickoffView.tsx`. Inducción: `UsersView.tsx`.
+* Aviso de margen: `handleMarginApprovalEvent` en `sections/TaskFlowPrototype.tsx` (alerta `RENTABILIDAD` con `opportunityId`) y el prop `onMarginApprovalEvent` de `NewBusinessView`.
+
+### 35.10 Decisiones con Ana (reunión ECO / Alegra, 4 Dic 2026)
+* **Margen operativo, no «calculado».** El campo de la cotización se llama «Margen operativo (%)». Es el que da la calculadora oficial al cotizar. El margen real del proyecto se evalúa después, en Dirección y Finanzas, como **margen esperado**. Son dos datos distintos y no se mezclan.
+* **Aviso a Dirección por debajo del 25 %.**
+  * Si se guarda una cotización con margen operativo por debajo del 25 %, queda pendiente de aprobación (§34.33) y a los usuarios `executive` les llega una notificación: «Margen de X % en {negocio}: necesita tu aprobación».
+  * Al hacer clic, se abre la cotización del negocio.
+  * Cuando Dirección aprueba, a quien pidió la aprobación le llega «Margen de X % aprobado en {negocio}».
+  * Cada versión nueva por debajo del 25 % vuelve a pedir la aprobación y vuelve a avisar.
+  * Datos de la notificación: tipo `RENTABILIDAD`, destinatarios, `opportunity_id`.
+* **Moneda por servicio (se mantiene §35.4).**
+  * Un mismo proyecto puede tener servicios en monedas distintas (por ejemplo, uno en COP y otro en MXN).
+  * Cada moneda se factura por separado en Alegra.
+  * La tasa de referencia queda fija al guardar la cotización. La diferencia cambiaria se calcula por factura.
+* **Lista de clientes en Nuevo negocio (error de producción).** Debe mostrar todos los clientes activos, con búsqueda por nombre y NIT. El prototipo ya lo hace. En producción la lista está limitada y faltan clientes activos. Va a Indunova como ticket de error.
+* **Migración a ECO.**
+  * Antes de migrar, Uhura limpia los clientes inactivos. Solo se migran los clientes activos.
+  * Se migran los proyectos activos (fees mensuales y proyectos únicos) con su historial de horas por rol.
+  * Los nombres de las tareas quedan **idénticos a Core**, para poder cruzar el historial.
+  * El detalle del flujo se define con Ana y Laura antes de pasarlo a Indunova.
+
+### 35.11 Aprobación de Dirección y HubSpot (5 Dic 2026)
+* **Check «Requiere aprobación de Dirección».**
+  * Está en la cotización, debajo de «Sheet oficial de Finanzas» y «Margen operativo». Lo usan quienes cotizan.
+  * Al marcarlo, el **motivo es obligatorio** (por ejemplo, un descuento o condiciones especiales).
+  * Al guardar, la cotización queda pendiente de aprobación si el margen operativo está por debajo del 25 % **o** si el check está marcado. Se guardan las dos causas (`reasons: margen | comercial`) y el motivo (`note`).
+  * Mientras esté pendiente, no se puede marcar como ganado. Cada versión nueva que cumpla alguna de las dos causas vuelve a pedir la aprobación.
+* **Quién recibe el aviso.**
+  * Al pedir la aprobación, el aviso les llega a los usuarios `executive` y `system_admin` (Dirección). Así le llega a Ana aunque en producción tenga nivel de administradora.
+  * El aviso dice la causa: el margen, el motivo de Comercial o los dos. Al hacer clic se abre la cotización. El botón se llama «Aprobar cotización».
+  * Al aprobarla, el aviso «Cotización aprobada en {negocio}» les llega al **responsable comercial** del negocio y a quien pidió la aprobación, sin repetir.
+* **Celebración al ganar por HubSpot.**
+  * Si Comercial cambia la etapa a «Cierre ganado» desde «Sincronizar con HubSpot», aparece la misma ventana de ECO celebrando que cuando se marca ganado a mano.
+  * Si el cambio llega solo desde HubSpot (webhook), el negocio queda con `won_via_hubspot_at`. La primera vez que el responsable comercial o alguien de Comercial abre el negocio, le aparece la celebración.
+  * Cada usuario la ve una sola vez (`won_celebration_seen_by`). Los líderes no la ven por el webhook.
+* **«Sincronizar con HubSpot» más simple.**
+  * Una fila por servicio con nombre, valor e ID del negocio, y un desplegable con las etapas del pipeline.
+  * Ya no hay una caja por etapa.
+* **Se quita el botón «Trazabilidad HubSpot».** El historial de cambios de etapa (quién, cuándo, de qué etapa a cuál y si vino de ECO o de HubSpot) queda como sección plegable, «Historial de cambios», dentro de «Sincronizar con HubSpot».
+* **Desacoplamiento.** El texto de qué datos toca HubSpot pasa a un tooltip (ⓘ) en la tarjeta de HubSpot. La regla no cambia: HubSpot solo toca datos comerciales, nunca los operativos.
+* **Fila de valor y moneda.**
+  * Desde tablet, el valor y «Se factura en» van en el mismo renglón. La moneda es un selector estrecho, sin texto extra cuando es COP.
+  * Con MXN o USD, la tasa y el valor en esa moneda aparecen debajo.
+  * En celular, todo va uno debajo del otro.
+* **Encabezado del negocio.** Desde tablet, el timer y la carga manual van a la derecha, en la misma fila.
+* Prototipo:
+  * `NewBusinessView.tsx`: check, `MarginApprovalEvent`, celebración y efecto del webhook; el evento `eco:qa-hubspot-won` es solo para QA.
+  * `HubSpotSyncModal.tsx`
+  * `BillingCurrencyFields.tsx`
+  * `TaskFlowPrototype.tsx`: `handleMarginApprovalEvent`.
+
+### 35.12 Nuevo negocio: HubSpot manda, con respaldo manual (5 Dic 2026)
+* Con HubSpot conectado hay **un solo botón, «Nuevo negocio»**, que abre la búsqueda de la empresa en HubSpot. Ya no hay dos pestañas («Traer desde HubSpot» y «Crear manualmente») ni un botón aparte.
+* **Respaldo en el mismo flujo:** si la empresa no aparece o HubSpot no responde, el enlace **«Crear sin HubSpot»** abre el formulario manual, con el nombre que se buscó ya escrito. Un aviso explica que el negocio queda «Sin vincular».
+* **Se concilia después**, como en producción: en la Cotización, la tarjeta de HubSpot pide vincular la empresa («Vincular a HubSpot») antes de crear los negocios. Sin empresa vinculada no se crean negocios.
+* Con HubSpot desconectado, «Nuevo negocio» abre directo el formulario manual (§12.4).
+* **Esta etapa es de prospección.** La empresa puede ser un cliente actual o una empresa nueva. El encabezado del formulario lo dice: «Prospección · la empresa y el contacto vienen de HubSpot».
+* **Formulario manual sin «Cliente nuevo / Cliente existente».** Hay un solo campo, **«Empresa»**:
+  * mientras se escribe, sugiere los clientes de ECO que coinciden («Ya es cliente en ECO»), para no duplicar;
+  * si se elige uno, o si el nombre coincide exacto, el negocio se enlaza a ese cliente (`clientId`, tipo *upsell*);
+  * si no, queda como prospecto (`clientId = null`, `prospectAccountName`, tipo *new_client*).
+* **Contacto manual:** nombre y correo son obligatorios, y el cargo es opcional (`contactName`, `contactEmail`, `contactRole`). Al vincular en HubSpot, empresa y contacto se concilian con los de HubSpot.
+* **Al prospectar no se crea cliente en ECO.** El cliente se crea al ganar el negocio, en la conversión a proyecto.
+* **Lista de negocios:** la columna «Responsable de alcance», en la tabla y en las tarjetas, muestra **todos** los responsables (`leadUserIds`), no solo el principal.
+* La explicación de qué es un nuevo negocio va en un ⓘ junto al título del formulario, no como subtítulo.
+* Prototipo: `newbusiness/NewOpportunityModal.tsx` y `newbusiness/NewBusinessView.tsx`.
+
