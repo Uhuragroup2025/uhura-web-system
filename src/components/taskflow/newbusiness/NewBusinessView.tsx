@@ -42,7 +42,7 @@ import { ConvertOpportunityModal } from './ConvertOpportunityModal';
 import { HubSpotCreateDealsModal } from './HubSpotCreateDealsModal';
 import { HubSpotSyncModal } from './HubSpotSyncModal';
 import { useHubSpotConnected } from './hubspotConnection';
-import { HUBSPOT_STAGES, HUBSPOT_INITIAL_STAGE, searchHubspotCompanies, getHubspotCompanyById } from './hubspotSimulatedData';
+import { HUBSPOT_STAGES, HUBSPOT_INITIAL_STAGE, searchHubspotCompanies, getHubspotCompanyById, isWonHubSpotStage } from './hubspotSimulatedData';
 import { BillingCurrencyFields } from './BillingCurrencyFields';
 import { billingCurrencyErrors, billingValueFromRate, fixQuoteRates } from '../billing/billingCurrency';
 import { UHURA_LEGAL_SIGNER } from './slaEngine';
@@ -128,6 +128,8 @@ interface NewBusinessViewProps {
   onUpdateOpportunity: (updatedOpp: NewBusinessOpportunity) => void;
   /** Margen operativo por debajo del 25 %: avisa a Dirección al pedir la aprobación y a quien la pidió al aprobarla (4 Dic 2026). */
   onMarginApprovalEvent?: (event: MarginApprovalEvent) => void;
+  /** Une un negocio que llegó solo desde HubSpot a un negocio de ECO (§35.13). */
+  onMergeHubspotOrphan?: (orphanId: string, targetId: string) => void;
   onCreateOpportunity: (newOpp: NewBusinessOpportunity) => void;
   onNavigateToView?: (view: any, targetId?: string | null) => void;
   onConvertOpportunityToProject?: (payload: {
@@ -187,6 +189,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   templates,
   onUpdateOpportunity,
   onMarginApprovalEvent,
+  onMergeHubspotOrphan,
   onCreateOpportunity,
   onNavigateToView,
   onConvertOpportunityToProject,
@@ -223,6 +226,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const [unselectedAction, setUnselectedAction] = useState<'lost' | 'keep'>('lost');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'quoting' | 'won'>('all');
+  const [orphanMergeTarget, setOrphanMergeTarget] = useState('');
+  const [qaWebhookOpen, setQaWebhookOpen] = useState(false);
+  const [qaDeal, setQaDeal] = useState({ dealName: 'PRUEBA ECO SAS · Branding', companyName: 'PRUEBA ECO SAS', stage: 'Cierre ganado' as HubSpotDealStage });
   const [bannerNotification, setBannerNotification] = useState<{
     message: string;
     showProjectLink?: boolean;
@@ -1057,8 +1063,31 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   };
 
   // Manejo de creación de negocios en HubSpot (1 servicio = 1 negocio)
-  const handleConfirmCreateDeals = (updatedServices: ServiceCommercialItem[]) => {
+  // Etiqueta del negocio que llegó solo desde HubSpot y todavía no tiene alcance en ECO (§35.13)
+  const orphanBadge = (opp: NewBusinessOpportunity) => {
+    const od = opp.hubspotOrphanDeal;
+    if (!od || od.linkedServiceId) return null;
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-lg bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]" title={`Negocio de HubSpot ${od.dealId}: etapa «${od.stage}». Aún no tiene alcance ni cotización en ECO.`}>
+        {isWonHubSpotStage(od.stage) ? 'Ganado en HubSpot' : od.stage === 'Cierre perdido' ? 'Perdido en HubSpot' : `${od.stage} en HubSpot`} · sin alcance en ECO
+      </span>
+    );
+  };
+
+  const handleConfirmCreateDeals = (createdServices: ServiceCommercialItem[]) => {
     if (!activeOpp || !activeQuote) return;
+    // §35.13: si el negocio llegó solo desde HubSpot, el primer servicio queda unido a ese negocio y no se crea otro.
+    const orphan = activeOpp.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId ? activeOpp.hubspotOrphanDeal : null;
+    const firstNewIdx = orphan ? createdServices.findIndex((s) => !commercialStructureDraft.find((d) => d.serviceId === s.serviceId)?.hubspotDealId && s.hubspotDealStage !== 'Cierre perdido') : -1;
+    const updatedServices = firstNewIdx >= 0 && orphan
+      ? createdServices.map((s, i) => (i === firstNewIdx ? { ...s, hubspotDealId: orphan.dealId, hubspotDealStage: orphan.stage, approved: isWonHubSpotStage(orphan.stage) || s.approved } : s))
+      : createdServices;
+    const linkedOrphan = firstNewIdx >= 0 && orphan ? { ...orphan, linkedServiceId: updatedServices[firstNewIdx].serviceId } : activeOpp.hubspotOrphanDeal;
+    if (orphan && firstNewIdx >= 0 && (isWonHubSpotStage(orphan.stage) || orphan.stage === 'Cierre perdido')) {
+      // Ya estaba ganado (o perdido) en HubSpot: se aplica como cualquier cambio de etapa que llega de HubSpot
+      handleApplyHubspotSync(updatedServices, 'HubSpot', linkedOrphan);
+      return;
+    }
     setCommercialStructureDraft(updatedServices);
     const sig = commercialStructureSignature(updatedServices, quoteSheetUrlDraft);
     const updatedQuote: QuoteProposal = {
@@ -1071,6 +1100,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     const canBeQuoted = ['discovery', 'quoting', 'internal_review'].includes(activeOpp.status);
     onUpdateOpportunity({
       ...withOperationalQuote(activeOpp, updatedQuote),
+      hubspotOrphanDeal: linkedOrphan,
       status: canBeQuoted ? 'quoted' : activeOpp.status,
       updatedAt: new Date().toISOString()
     });
@@ -1112,7 +1142,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
    * `origin`: 'ECO' cuando Comercial cambia la etapa desde «Sincronizar con HubSpot» (la celebración sale ya);
    * 'HubSpot' cuando llega del webhook (la celebración queda pendiente hasta que Comercial abra el negocio).
    */
-  const handleApplyHubspotSync = (updatedServices: ServiceCommercialItem[], origin: 'ECO' | 'HubSpot' = 'ECO') => {
+  const handleApplyHubspotSync = (updatedServices: ServiceCommercialItem[], origin: 'ECO' | 'HubSpot' = 'ECO', orphanOverride?: NewBusinessOpportunity['hubspotOrphanDeal']) => {
     if (!activeOpp || !activeQuote) return;
     const nowIso = new Date().toISOString();
 
@@ -1167,8 +1197,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       updatedAt: nowIso
     };
 
+    // El negocio que llegó solo desde HubSpot guarda la etapa de su servicio unido (§35.13)
+    const baseOrphan = orphanOverride ?? activeOpp.hubspotOrphanDeal;
+    const linkedSvc = baseOrphan?.linkedServiceId ? updatedServices.find((s) => s.serviceId === baseOrphan.linkedServiceId) : undefined;
+    const orphanNext = baseOrphan && linkedSvc?.hubspotDealStage && linkedSvc.hubspotDealStage !== baseOrphan.stage
+      ? { ...baseOrphan, stage: linkedSvc.hubspotDealStage, history: [...baseOrphan.history, { stage: linkedSvc.hubspotDealStage, at: nowIso }] }
+      : baseOrphan;
     let updatedOpp: NewBusinessOpportunity = {
       ...withOperationalQuote(activeOpp, updatedQuote),
+      hubspotOrphanDeal: orphanNext,
       updatedAt: nowIso
     };
 
@@ -1193,6 +1230,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         status: 'lost',
         lossReason: 'Cierre perdido en HubSpot para todos los servicios'
       };
+    } else if ((activeOpp.status === 'won' || activeOpp.status === 'lost') && !activeOpp.convertedProjectId) {
+      // Lo devolvieron a otra etapa en HubSpot: ECO lo refleja mientras no se haya convertido en proyecto (§35.13)
+      updatedOpp = { ...updatedOpp, status: 'quoted' };
     }
 
     onUpdateOpportunity(updatedOpp);
@@ -1442,6 +1482,39 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
             {/* Popover / Tooltip: ¿Cómo funciona New Business? ⓘ */}
             <div className="relative" ref={flowInfoRef}>
+              {/* Solo prototipo: simula el webhook de un negocio movido directo en HubSpot (§35.13) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setQaWebhookOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-[#9a3412] border border-dashed border-[#fdba74] hover:bg-[#fff7ed] cursor-pointer"
+                  title="Solo prototipo"
+                >
+                  QA · Webhook HubSpot
+                </button>
+                {qaWebhookOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-[#e2e8f0] rounded-2xl shadow-xl p-3.5 z-30 space-y-2 text-xs">
+                    <p className="text-[11px] text-[#64748b]">Simula un negocio que Comercial movió directo en HubSpot. Con el mismo nombre, un segundo envío cambia su etapa.</p>
+                    <input aria-label="Negocio en HubSpot" value={qaDeal.dealName} onChange={(e) => setQaDeal({ ...qaDeal, dealName: e.target.value })} className="w-full p-2 rounded-xl border border-[#cbd5e1]" />
+                    <input aria-label="Empresa en HubSpot" value={qaDeal.companyName} onChange={(e) => setQaDeal({ ...qaDeal, companyName: e.target.value })} className="w-full p-2 rounded-xl border border-[#cbd5e1]" />
+                    <select aria-label="Etapa en HubSpot" value={qaDeal.stage} onChange={(e) => setQaDeal({ ...qaDeal, stage: e.target.value as HubSpotDealStage })} className="w-full p-2 rounded-xl border border-[#cbd5e1]">
+                      {HUBSPOT_STAGES.map(({ stage }) => <option key={stage} value={stage}>{stage}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dealId = `hs-${qaDeal.dealName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+                        window.dispatchEvent(new CustomEvent('eco:qa-hubspot-deal', { detail: { dealId, dealName: qaDeal.dealName, companyName: qaDeal.companyName, stage: qaDeal.stage, ownerName: currentUser?.accessLevel === 'commercial' ? currentUser.name : undefined } }));
+                        setQaWebhookOpen(false);
+                      }}
+                      className="w-full py-2 rounded-xl font-bold bg-[#ea580c] hover:bg-[#c2410c] text-white cursor-pointer"
+                    >
+                      Enviar webhook
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={(e) => {
@@ -1719,6 +1792,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                   📁 Drive
                                 </span>
                               )}
+                              {orphanBadge(opp)}
                             </div>
                             <p className="text-[11px] text-[#501f92] font-semibold truncate max-w-sm">
                               {opp.title}
@@ -1847,6 +1921,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         <h3 className="text-sm font-extrabold text-[#0f172a] leading-snug line-clamp-2">
                           {opp.title}
                         </h3>
+                        {orphanBadge(opp)}
                       </div>
 
                       {isWon ? (
@@ -2185,6 +2260,51 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           ) : null}
         </div>
       </div>
+
+      {activeOpp.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId && (() => {
+        const od = activeOpp.hubspotOrphanDeal!;
+        const targets = opportunities.filter((o) => o.id !== activeOpp.id && !o.hubspotOrphanDeal && o.status !== 'won' && o.status !== 'lost');
+        return (
+          <div className="p-4 rounded-2xl border border-[#fed7aa] bg-[#fff7ed] text-xs text-[#9a3412] space-y-2.5">
+            <p>
+              <strong>{isWonHubSpotStage(od.stage) ? 'Ganado en HubSpot sin alcance en ECO.' : 'Llegó desde HubSpot sin alcance en ECO.'}</strong>{' '}
+              El negocio «{od.dealName}» se movió directo en HubSpot (etapa actual: <strong>{od.stage}</strong>). Cada cambio de etapa en HubSpot se refleja aquí.
+            </p>
+            <p>
+              Asigna los responsables y baja el alcance; al crear los negocios desde la Cotización, el primer servicio queda unido a este negocio de HubSpot y no se crea otro.
+              {isWonHubSpotStage(od.stage) ? ' Como ya está ganado, en ese momento queda ganado en ECO y se puede convertir en proyecto.' : ''}
+            </p>
+            {onMergeHubspotOrphan && targets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="font-semibold">¿Ya existe en ECO?</span>
+                <select
+                  aria-label="Unir con un negocio de ECO"
+                  value={orphanMergeTarget}
+                  onChange={(e) => setOrphanMergeTarget(e.target.value)}
+                  className="p-2 rounded-xl border border-[#fed7aa] bg-white text-[#0f172a] text-xs"
+                >
+                  <option value="">Únelo con un negocio de ECO…</option>
+                  {targets.map((o) => (
+                    <option key={o.id} value={o.id}>{o.prospectAccountName || 'Prospecto'} · {o.title}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!orphanMergeTarget}
+                  onClick={() => {
+                    onMergeHubspotOrphan(activeOpp.id, orphanMergeTarget);
+                    setSelectedOppId(orphanMergeTarget);
+                    setOrphanMergeTarget('');
+                  }}
+                  className="px-3 py-2 rounded-xl font-bold bg-[#ea580c] hover:bg-[#c2410c] text-white disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Unir
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Navigation Tabs: Resumen | Alcance y propuesta | Documentos | Historial */}
       <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl flex-wrap gap-1">

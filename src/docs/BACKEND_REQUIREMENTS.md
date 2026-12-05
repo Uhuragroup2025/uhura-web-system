@@ -2206,3 +2206,12 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 * La explicación de qué es un nuevo negocio va en un ⓘ junto al título del formulario, no como subtítulo.
 * Prototipo: `newbusiness/NewOpportunityModal.tsx` y `newbusiness/NewBusinessView.tsx`.
 
+### 35.13 Negocios que cambian en HubSpot sin pasar por ECO (5 Dic 2026)
+* **Webhook de HubSpot (deal creado o cambio de etapa):** ECO lo recibe siempre, venga o no de ECO.
+* **Negocio huérfano:** si el deal no existe en ECO, se crea un negocio en «Por dimensionar» con `hubspotOrphanDeal` (dealId, nombre, empresa, dueño, monto, etapa e historial) y una etiqueta visible, p. ej. «Ganado en HubSpot · sin alcance en ECO».
+* **Alertas:** al dueño comercial (o a Comercial si no hay) y a Dirección/system_admin: «Ganado en HubSpot sin alcance en ECO», «Negocio nuevo desde HubSpot» o «X pasó a «etapa» en HubSpot».
+* **Comercial decide:** completarlo (alcance → cotización → «Crear negocios», que reutiliza ese mismo deal en vez de crear otro) o **unirlo** con un negocio existente de ECO (el huérfano desaparece y el deal queda en el destino).
+* **La etapa de HubSpot se refleja siempre en ECO**, también hacia atrás: si un ganado se devuelve (p. ej. a «Ajustes cotización o propuesta»), el negocio pasa de «Ganado» a «Cotizado». Si todos los servicios quedan perdidos, pasa a «Perdido». Nunca se revierte un negocio ya convertido en proyecto: en ese caso solo se alerta.
+* Un mismo deal nunca crea dos negocios: los webhooks siguientes actualizan el existente.
+* Prototipo: `TaskFlowPrototype.tsx` (`handleHubspotDealWebhook`, `handleMergeHubspotOrphan`), `newbusiness/NewBusinessView.tsx` (banner y unir). El botón «QA · Webhook HubSpot» es solo del prototipo: en producción el cambio llega por el webhook real de HubSpot.
+
