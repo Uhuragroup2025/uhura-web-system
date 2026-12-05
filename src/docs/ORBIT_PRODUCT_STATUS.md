@@ -1329,8 +1329,9 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 9. **Decisiones con Ana (§35.10):** el campo se llama «Margen operativo». Si queda por debajo del 25 %, a Dirección le llega un aviso, y quien pidió la aprobación recibe otro cuando Dirección aprueba. Un proyecto puede tener servicios en monedas distintas, con una factura por moneda. Para migrar: solo clientes activos, proyectos activos con sus horas históricas por rol y nombres de tarea iguales a Core.
 10. **Aprobación y HubSpot (§35.11):** hay un check «Requiere aprobación de Dirección», con motivo, y el aviso de aprobado le llega al responsable comercial. La ventana de celebración también sale al ganar por HubSpot. La sincronización usa un desplegable por servicio y el historial queda dentro. Se quitó el botón «Trazabilidad HubSpot».
 11. **Nuevo negocio (§35.12):** HubSpot manda. Hay un solo botón «Nuevo negocio» que busca la empresa en HubSpot. Si no aparece o HubSpot no responde, «Crear sin HubSpot» crea el negocio con un solo campo «Empresa», que sugiere clientes de ECO para no duplicar, y el contacto manual. Se vincula después en la Cotización. Al prospectar no se crea cliente.
+12. **Negocios cambiados en HubSpot (§35.13):** si alguien gana, crea o devuelve un deal directo en HubSpot, ECO lo refleja. Si no existe en ECO aparece como huérfano («Ganado en HubSpot · sin alcance en ECO») con alerta; Comercial lo completa o lo une con un negocio existente. Si se devuelve de etapa, ECO también (Ganado → Cotizado), salvo que ya sea proyecto.
 
-**4. Lo que solo es del prototipo (no va a producción):** Simulador QA, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
+**4. Lo que solo es del prototipo (no va a producción):** Simulador QA, botón «QA · Webhook HubSpot» de New Business, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
 
 
 Durante la auditoría end-to-end de UAT se detectaron y reconciliaron las siguientes inconsistencias funcionales:

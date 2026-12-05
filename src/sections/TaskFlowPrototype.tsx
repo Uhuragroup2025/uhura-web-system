@@ -17,6 +17,7 @@ import {
   QuoteProposal,
   TaskActivityLogEntry,
   NewBusinessOpportunity,
+  HubSpotDealStage,
   TeamAbsenceEvent
 } from '../components/taskflow/types';
 import { serviceDraftFromTemplate, type ScopeServiceDraft } from '../components/taskflow/newbusiness/BacklogScoper';
@@ -2797,6 +2798,128 @@ export const TaskFlowPrototype: React.FC = () => {
    * Margen operativo por debajo del 25 % (reunión con Ana, 4 Dic 2026): al guardar la cotización le llega
    * un aviso a Dirección para aprobarla; al aprobarla, le llega a quien la pidió.
    */
+  /**
+   * Webhook de HubSpot para un negocio que ECO no conocía (§35.13, 5 Dic 2026). Si no existe, nace en
+   * New Business con su etapa («Ganado en HubSpot · sin alcance en ECO») y avisa a Comercial y Dirección.
+   * Si ya existe, refleja la etapa nueva (también si lo devuelven). Si ya quedó unido a un servicio, mueve
+   * ese servicio y recalcula el estado del negocio, mientras no se haya convertido en proyecto.
+   */
+  const handleHubspotDealWebhook = (d: { dealId: string; dealName: string; companyName: string; stage: HubSpotDealStage; amount?: number; ownerName?: string }) => {
+    const now = new Date().toISOString();
+    const isWonStage = (st?: string) => st === 'Cierre ganado' || st === 'Información enviada para facturación';
+    const existing = opportunities.find((o) => o.hubspotOrphanDeal?.dealId === d.dealId);
+    const executives = users.filter((u) => u.accessLevel === 'executive' || u.accessLevel === 'system_admin').map((u) => u.id);
+    const commercialIds = (ownerName?: string) => {
+      const byOwner = users.filter((u) => ownerName && u.name.toLowerCase() === ownerName.toLowerCase()).map((u) => u.id);
+      return byOwner.length ? byOwner : users.filter((u) => u.accessLevel === 'commercial').map((u) => u.id);
+    };
+    let oppId = existing?.id || `opp-hs-${Date.now()}`;
+    if (existing) {
+      const od = existing.hubspotOrphanDeal!;
+      if (od.stage === d.stage) return;
+      setOpportunities((prev) => prev.map((o) => {
+        if (o.id !== existing.id) return o;
+        const nextOrphan = { ...od, stage: d.stage, history: [...od.history, { stage: d.stage, at: now }] };
+        if (!od.linkedServiceId) return { ...o, hubspotOrphanDeal: nextOrphan, updatedAt: now };
+        const quotes = o.quotes.map((q) => ({
+          ...q,
+          commercialStructure: q.commercialStructure?.map((s) => (s.hubspotDealId === d.dealId ? { ...s, hubspotDealStage: d.stage } : s))
+        }));
+        const services = quotes.flatMap((q) => q.commercialStructure || []).filter((s) => s.hubspotDealId);
+        const anyWon = services.some((s) => isWonStage(s.hubspotDealStage));
+        const allLost = services.length > 0 && services.every((s) => s.hubspotDealStage === 'Cierre perdido');
+        let status = o.status;
+        if (!o.convertedProjectId) {
+          if (anyWon) status = 'won';
+          else if (allLost) status = 'lost';
+          else if (o.status === 'won' || o.status === 'lost') status = 'quoted';
+        }
+        return {
+          ...o,
+          quotes,
+          status,
+          hubspotOrphanDeal: nextOrphan,
+          ...(status === 'won' && o.status !== 'won' ? { wonViaHubspotAt: now, wonCelebrationSeenBy: [] } : {}),
+          updatedAt: now
+        };
+      }));
+    } else {
+      const clientMatch = clients.find((c) => c.name.toLowerCase().trim() === d.companyName.toLowerCase().trim()) || null;
+      const quoteId = `quote-${oppId}`;
+      const newOpp: NewBusinessOpportunity = {
+        id: oppId,
+        title: d.dealName,
+        type: clientMatch ? 'upsell' : 'new_client',
+        clientId: clientMatch ? clientMatch.id : null,
+        prospectAccountName: d.companyName,
+        leadUserId: '',
+        leadUserIds: [],
+        leadUserName: 'Sin asignar',
+        commercialOwner: d.ownerName || users.find((u) => u.accessLevel === 'commercial')?.name || '',
+        // La empresa viene asociada al negocio en HubSpot: queda vinculada desde el inicio
+        hubspotCompanyId: `hs-co-${d.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        hubspotContactId: null,
+        hubspotBriefNoteId: null,
+        hubspotDealStage: null,
+        status: 'discovery',
+        briefSummary: `Llegó desde HubSpot (${d.stage}) sin alcance ni cotización en ECO.`,
+        quotes: [{ id: quoteId, opportunityId: oppId, versionLabel: 'V1 - Alcance Base', order: 1, status: 'draft', deliverables: [], totalHoursRollup: 0, createdAt: now, updatedAt: now }],
+        startConditions: {
+          contractSignedRequired: true, contractSignedCompleted: false, downPaymentRequired: 'required', downPaymentPercentage: 50,
+          downPaymentReceived: false, fiscalDocsRequiredBeforeBilling: true, fiscalDocsCompleted: false, onboardingCompleted: false
+        },
+        hubspotOrphanDeal: { dealId: d.dealId, dealName: d.dealName, companyName: d.companyName, ownerName: d.ownerName, amount: d.amount, stage: d.stage, receivedAt: now, history: [{ stage: d.stage, at: now }] },
+        createdAt: now,
+        updatedAt: now
+      };
+      setOpportunities((prev) => [newOpp, ...prev]);
+    }
+    const ownerName = existing ? getCommercialOwnerName(existing, users) : d.ownerName;
+    const recipients = Array.from(new Set([...(ownerName || '').split(',').flatMap((n) => commercialIds(n.trim())), ...executives]));
+    const linked = Boolean(existing?.hubspotOrphanDeal?.linkedServiceId);
+    setActiveAlerts((prev) => [
+      {
+        id: `alt-hs-orphan-${d.dealId}-${Date.now()}`,
+        type: 'RENTABILIDAD',
+        title: !existing
+          ? (isWonStage(d.stage) ? `Ganado en HubSpot sin alcance en ECO: ${d.dealName}` : `Negocio nuevo desde HubSpot: ${d.dealName}`)
+          : `${d.dealName} pasó a «${d.stage}» en HubSpot`,
+        client: d.companyName,
+        description: !existing
+          ? `Se ${isWonStage(d.stage) ? 'marcó ganado' : 'creó'} directo en HubSpot y no pasó por ECO. Está en New Business: baja el alcance y cotiza, o únelo al negocio de ECO que corresponde.`
+          : linked
+            ? `ECO actualizó la etapa del servicio unido a este negocio.`
+            : `Sigue sin alcance en ECO. La etapa se actualizó en New Business.`,
+        impactLevel: isWonStage(d.stage) ? 'alto' : 'medio',
+        severity: isWonStage(d.stage) ? 'high' : 'info',
+        read: false,
+        timeAgo: 'Ahora',
+        date: 'Hoy',
+        recipientUserIds: recipients,
+        opportunityId: oppId
+      },
+      ...prev
+    ]);
+  };
+
+  // Solo QA del prototipo: simula el webhook de HubSpot de un negocio que ECO no conocía
+  useEffect(() => {
+    const onQa = (event: Event) => handleHubspotDealWebhook((event as CustomEvent).detail);
+    window.addEventListener('eco:qa-hubspot-deal', onQa);
+    return () => window.removeEventListener('eco:qa-hubspot-deal', onQa);
+  });
+
+  /** Une un negocio que llegó solo desde HubSpot a un negocio de ECO del mismo cliente (§35.13). */
+  const handleMergeHubspotOrphan = (orphanId: string, targetId: string) => {
+    setOpportunities((prev) => {
+      const orphan = prev.find((o) => o.id === orphanId);
+      if (!orphan?.hubspotOrphanDeal) return prev;
+      return prev
+        .filter((o) => o.id !== orphanId)
+        .map((o) => (o.id === targetId ? { ...o, hubspotOrphanDeal: orphan.hubspotOrphanDeal, updatedAt: new Date().toISOString() } : o));
+    });
+  };
+
   const handleMarginApprovalEvent = (event: MarginApprovalEvent) => {
     const opp = event.opportunity;
     const clientName = clients.find((c) => c.id === opp.clientId)?.name || opp.prospectAccountName || 'ECO';
@@ -3598,6 +3721,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     onPauseResumeTimer={handlePauseResumeTimer}
                     onOpenManualLog={handleOpenManualLogWithTask}
                     onMarginApprovalEvent={handleMarginApprovalEvent}
+                    onMergeHubspotOrphan={handleMergeHubspotOrphan}
                     onUpdateOpportunity={(updatedOpp) => {
                       // La tarea de preventa («Scoping · …») sigue al alcance (25 Nov 2026): se cierra cuando
                       // cualquier responsable marca el alcance listo (o el negocio se cierra) y se reabre si

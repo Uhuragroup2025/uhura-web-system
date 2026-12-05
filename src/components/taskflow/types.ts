@@ -1891,6 +1891,24 @@ export type FormalizationGateStatus =
 /**
  * Negocio de New Business (Comercial & Operativa)
  */
+/**
+ * Negocio creado o movido directo en HubSpot que ECO no conocía (§35.13). ECO no lo ignora: lo muestra en
+ * New Business con su etapa de HubSpot hasta que Comercial lo complete (alcance y cotización) o lo una a
+ * un negocio de ECO. Cada cambio de etapa en HubSpot se refleja aquí.
+ */
+export interface HubSpotOrphanDeal {
+  dealId: string;
+  dealName: string;
+  companyName: string;
+  ownerName?: string;
+  amount?: number;
+  stage: HubSpotDealStage;
+  receivedAt: string;
+  history: { stage: HubSpotDealStage; at: string }[];
+  /** Servicio de la cotización al que quedó unido (al crear los negocios no se crea otro en HubSpot). */
+  linkedServiceId?: string;
+}
+
 export interface NewBusinessOpportunity {
   id: string;
   /**
@@ -1967,6 +1985,8 @@ export interface NewBusinessOpportunity {
   wonViaHubspotAt?: string;
   /** Usuarios que ya vieron la celebración de este negocio ganado. */
   wonCelebrationSeenBy?: string[];
+  /** Negocio que llegó desde HubSpot sin pasar por ECO (5 Dic 2026, §35.13). */
+  hubspotOrphanDeal?: HubSpotOrphanDeal;
   lossNotes?: string;
 
   // DECISIÓN 2: Múltiples cotizaciones simultáneas
