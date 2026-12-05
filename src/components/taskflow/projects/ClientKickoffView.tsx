@@ -53,6 +53,8 @@ export interface ClientKickoffViewProps {
 }
 
 export function defaultClientAgreements(isFee: boolean, includedRounds: number, approvalDays: number, rolloverLabel?: string): string[] {
+  // Ronda 3 en adelante (o la siguiente a las incluidas, si son menos) se cotiza antes de ejecutarla (§34.33 · §35)
+  const firstQuotedRound = Math.min(Math.max(1, (includedRounds || 0) + 1), 3);
   return isFee
     ? [
         'El plan del mes se aprueba en los primeros 3 días hábiles; sin aprobación, el mes arranca más tarde y lo no producido no se repone.',
@@ -60,11 +62,13 @@ export function defaultClientAgreements(isFee: boolean, includedRounds: number, 
         'Lo que esté fuera del plan del mes se cotiza aparte o reemplaza otra cosa del plan, de común acuerdo.',
         `Horas no usadas: ${rolloverLabel || 'según el contrato'}.`,
         'Un solo interlocutor del cliente consolida los comentarios de cada entrega.',
+        'Nosotros entregamos los ajustes de cada entrega consolidados, en una sola entrega (no por partes).',
         'Si el encargado del cliente no está, aprueba su suplente.',
         'Cada mes cierra con un reporte de resultados y la propuesta de ajustes.'
       ]
     : [
-        'Cada aprobación incluye una ronda: el cliente revisa y nosotros ajustamos. Las rondas adicionales se cotizan aparte antes de ejecutarlas.',
+        'Cada aprobación incluye una ronda: el cliente revisa y nos manda sus comentarios en un solo envío, y nosotros entregamos todos los ajustes de esa ronda consolidados, en una sola entrega (no por partes).',
+        `Desde la ronda ${firstQuotedRound} de ajustes, cada ronda se cotiza aparte y se aprueba antes de ejecutarla.`,
         `El cliente tiene ${approvalDays} días hábiles para aprobar cada avance; sin respuesta, la entrega se da por aprobada.`,
         'Los comentarios llegan consolidados, de un solo interlocutor del cliente.',
         'Si el encargado del cliente no está, aprueba su suplente; si ninguno responde a tiempo, aplica la aprobación del punto anterior.',
@@ -420,7 +424,7 @@ export const ClientKickoffView: React.FC<ClientKickoffViewProps> = (props) => {
               })}
             </ol>
             <p className="mt-3 text-[12px] text-[#64748b] leading-relaxed">
-              Una <span className="font-semibold">aprobación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros ajustamos. Si la revisión se extiende, lo que sigue se corre los mismos días. A las aprobaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
+              Una <span className="font-semibold">aprobación</span> es cada vez que te mostramos un avance para que lo revises y apruebes. Cada una incluye una ronda: en la <span className="font-semibold text-[#92400e]">revisión del cliente</span> revisas y nos mandas tus comentarios en un solo envío, y luego nosotros te entregamos todos los ajustes de esa ronda juntos, en una sola entrega. Las rondas adicionales a las incluidas se cotizan aparte antes de ejecutarlas. Si la revisión se extiende, lo que sigue se corre los mismos días. A las aprobaciones asisten {props.leaderName.replace(/\s*\(.*?\)/, '')}{props.commercialName ? ` y ${props.commercialName}` : ''}.
             </p>
           </section>
         ) : (

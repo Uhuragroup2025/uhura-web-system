@@ -23,7 +23,7 @@ import { serviceDraftFromTemplate, type ScopeServiceDraft } from '../components/
 import { SOWModal } from '../components/taskflow/newbusiness/SOWModal';
 import { isEligibleScopingLeader, suggestActivityOwners } from '../components/taskflow/newbusiness/teamCandidates';
 import { withUpcomingUtilization } from '../components/taskflow/schedule/teamLoadAdvisor';
-import { getOperationalQuote, withOperationalQuote } from '../components/taskflow/newbusiness/quoteRules';
+import { getCommercialOwnerName, getOperationalQuote, withOperationalQuote } from '../components/taskflow/newbusiness/quoteRules';
 import { INITIAL_PRODUCT_BACKLOG_TEMPLATES } from '../components/taskflow/templates/templateData';
 import { TemplateLibraryView } from '../components/taskflow/templates/TemplateLibraryView';
 import {
@@ -74,7 +74,7 @@ import {
 } from '../components/taskflow/time/timeTrackingEngine';
 import { MobileBottomNav } from '../components/taskflow/MobileBottomNav';
 import { MobileTimerMiniPlayer } from '../components/taskflow/MobileTimerMiniPlayer';
-import { NewBusinessView } from '../components/taskflow/newbusiness/NewBusinessView';
+import { NewBusinessView, type MarginApprovalEvent } from '../components/taskflow/newbusiness/NewBusinessView';
 import { DireccionFinanzasView } from '../components/taskflow/DireccionFinanzasView';
 import { INITIAL_NEW_BUSINESS_OPPORTUNITIES } from '../components/taskflow/newbusiness/mockOpportunities';
 import { canAccessModule, viewToModule, can } from '../components/taskflow/auth/permissions';
@@ -1837,6 +1837,10 @@ export const TaskFlowPrototype: React.FC = () => {
       soldValue?: number;
       soldMonthlyValue?: number;
       monthsDuration?: number;
+      billingCurrency?: import('../components/taskflow/types').BillingCurrency;
+      billingValue?: number;
+      quoteExchangeRate?: number;
+      quoteExchangeRateFixedAt?: string;
       deliverableIds: string[];
       leadUserId?: string;
       leadUserName?: string;
@@ -2021,6 +2025,11 @@ export const TaskFlowPrototype: React.FC = () => {
           soldValue: soldValue > 0 ? soldValue : undefined,
           soldValueCOP,
           soldCurrency: quoteCurrency,
+          // Moneda de facturación del servicio (§35): informativa, el precio oficial es soldValueCOP
+          billingCurrency: projItem.billingCurrency || 'COP',
+          billingValue: projItem.billingValue,
+          quoteExchangeRate: projItem.quoteExchangeRate,
+          quoteExchangeRateFixedAt: projItem.quoteExchangeRateFixedAt,
           startDate: undefined, // Se define al «Iniciar proyecto»
           endDate: undefined,
           brief: opp.briefSummary || opp.discoveryNotes,
@@ -2785,6 +2794,49 @@ export const TaskFlowPrototype: React.FC = () => {
   };
 
   /**
+   * Margen operativo por debajo del 25 % (reunión con Ana, 4 Dic 2026): al guardar la cotización le llega
+   * un aviso a Dirección para aprobarla; al aprobarla, le llega a quien la pidió.
+   */
+  const handleMarginApprovalEvent = (event: MarginApprovalEvent) => {
+    const opp = event.opportunity;
+    const clientName = clients.find((c) => c.id === opp.clientId)?.name || opp.prospectAccountName || 'ECO';
+    const dealName = opp.title || clientName;
+    const byName = (name?: string) => users.filter((u) => name && u.name.toLowerCase() === name.toLowerCase()).map((u) => u.id);
+    // Dirección = nivel executive; también system_admin (si en producción Ana está como administradora, igual le llega)
+    const recipients = event.kind === 'requested'
+      ? users.filter((u) => u.accessLevel === 'executive' || u.accessLevel === 'system_admin').map((u) => u.id)
+      : Array.from(new Set([
+          ...getCommercialOwnerName(opp, users).split(',').flatMap((n) => byName(n.trim())),
+          ...byName(event.requestedBy)
+        ]));
+    if (recipients.length === 0) return;
+    const byMargin = event.reasons.includes('margen');
+    const byRequest = event.reasons.includes('comercial');
+    const why = [byMargin ? `margen operativo de ${event.marginPercent} % (mínimo sin aprobación: 25 %)` : '', byRequest ? `motivo: ${event.note || 'pedida por Comercial'}` : ''].filter(Boolean).join('; ');
+    setActiveAlerts((prev) => [
+      {
+        id: `alt-approval-${event.kind}-${opp.id}-${Date.now()}`,
+        type: 'RENTABILIDAD',
+        title: event.kind === 'requested'
+          ? (byMargin && !byRequest ? `Margen de ${event.marginPercent} % en ${dealName}: necesita tu aprobación` : `${dealName}: ${event.requestedBy || 'Comercial'} pide tu aprobación`)
+          : `Cotización aprobada en ${dealName}`,
+        client: clientName,
+        description: event.kind === 'requested'
+          ? `${event.requestedBy || 'Comercial'} guardó la cotización y necesita tu aprobación: ${why}. Hasta que la apruebes no se puede marcar como ganada.`
+          : `${event.approvedBy || 'Dirección'} aprobó la cotización (${why}). Ya puedes enviarla y marcar el negocio como ganado.`,
+        impactLevel: event.kind === 'requested' ? 'alto' : 'medio',
+        severity: event.kind === 'requested' ? 'high' : 'info',
+        read: false,
+        timeAgo: 'Ahora',
+        date: 'Hoy',
+        recipientUserIds: recipients,
+        opportunityId: opp.id
+      },
+      ...prev
+    ]);
+  };
+
+  /**
    * «Se habilita cuando termine…» (27 Nov 2026): cuando terminan todas las tareas que otra espera, a quien
    * la hace le llega «Ya puedes empezar». Reemplaza el «go» que se daba por Google Chat.
    */
@@ -3212,7 +3264,6 @@ export const TaskFlowPrototype: React.FC = () => {
                 currentViewSection={getHeaderSection()}
                 sidebarCollapsed={sidebarCollapsed}
                 onToggleSidebarCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
-                onSelectAlert={() => handleSelectView('dashboard')}
                 onNavigateToDashboard={() => handleSelectView('dashboard')}
                 activeTimer={activeTimer}
                 onPauseResumeTimer={handlePauseResumeTimer}
@@ -3228,6 +3279,13 @@ export const TaskFlowPrototype: React.FC = () => {
                 isDarkTheme={false}
                 alerts={activeAlerts}
                 onUpdateAlerts={setActiveAlerts}
+                onSelectAlert={(alertId) => {
+                  // Aviso de margen: abre la cotización del negocio
+                  const alert = activeAlerts.find((a) => a.id === alertId);
+                  if (!alert?.opportunityId) { handleSelectView('dashboard'); return; }
+                  handleSelectView('new-business');
+                  setNewBusinessFocus({ id: alert.opportunityId, tab: 'cotizacion', nonce: Date.now() });
+                }}
                 onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
                 onSelectTask={(task) => {
                   setSelectedTaskForDetail(task);
@@ -3539,6 +3597,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     onStopTimer={handleStopTimer}
                     onPauseResumeTimer={handlePauseResumeTimer}
                     onOpenManualLog={handleOpenManualLogWithTask}
+                    onMarginApprovalEvent={handleMarginApprovalEvent}
                     onUpdateOpportunity={(updatedOpp) => {
                       // La tarea de preventa («Scoping · …») sigue al alcance (25 Nov 2026): se cierra cuando
                       // cualquier responsable marca el alcance listo (o el negocio se cierra) y se reabre si
