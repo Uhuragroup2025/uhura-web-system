@@ -748,7 +748,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   useEffect(() => {
     if (currentProject) {
-      setScheduleKickoffDate(currentProject.startDate || new Date().toISOString().slice(0, 10));
+      // Fee sin iniciar: se sugiere el 1 del mes siguiente (lo común según Comercial; se puede cambiar).
+      const isFeeToStart = normalizeProjectType(currentProject.projectType) === 'fee_monthly' && !currentProject.isKickedOff;
+      const now = new Date();
+      const firstOfNext = `${now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear()}-${String(((now.getMonth() + 1) % 12) + 1).padStart(2, '0')}-01`;
+      setScheduleKickoffDate(isFeeToStart ? (currentProject.contractStartDate || firstOfNext) : (currentProject.startDate || new Date().toISOString().slice(0, 10)));
       setScheduleReworkRounds(currentProject.scheduleConfig?.includedReworkRounds ?? (isInternalProject(currentProject) ? 0 : 2));
       setScheduleReworkRoundDays(currentProject.scheduleConfig?.reworkRoundDays ?? 5);
       setScheduleKickoffWaitDays(currentProject.scheduleConfig?.clientKickoffWaitDays ?? 3);
@@ -2790,7 +2794,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {/* Campos del arranque en una grilla simétrica: misma altura y etiqueta arriba */}
                 <div className={`grid grid-cols-1 gap-3 ${isCurrentProjectFee ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                   <label className="space-y-1 block">
-                    <span className="font-bold text-[#334155] block">Fecha del kickoff</span>
+                    <span className="font-bold text-[#334155] block" title={isCurrentProjectFee ? 'Desde aquí se cuentan los ciclos de horas. Lo común es el 1 del mes, pero se puede cambiar.' : undefined}>{isCurrentProjectFee ? 'Inicio del fee' : 'Fecha del kickoff'}</span>
                     <input
                       type="date"
                       value={scheduleKickoffDate}

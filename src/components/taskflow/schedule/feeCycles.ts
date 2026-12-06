@@ -77,10 +77,13 @@ export function taskCycleKey(t: Pick<TaskItem, 'cycleKey' | 'scheduledDate' | 'd
   if (t.cycleKey) return t.cycleKey;
   const iso = (t.scheduledDate || t.dueDate || t.date || '').slice(0, 10);
   if (!contractStartIso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return monthKeyOf(iso);
-  const startDay = Number(contractStartIso.slice(8, 10));
-  const day = Number(iso.slice(8, 10));
-  // Antes del día del contrato, la fecha pertenece al ciclo que empezó el mes anterior
-  return day >= startDay || startDay === 1 ? monthKeyOf(iso) : addMonthsToKey(monthKeyOf(iso), -1);
+  // Antes del inicio del ciclo de ese mes, la fecha pertenece al ciclo que empezó el mes anterior.
+  // Se compara con el inicio ajustado (cycleStartDate): si el contrato empieza el 31, en febrero el ciclo
+  // arranca el 28, no el 31.
+  const [cy, cm] = contractStartIso.slice(0, 7).split('-').map(Number);
+  const [ty, tm] = iso.slice(0, 7).split('-').map(Number);
+  const offset = (ty * 12 + (tm - 1)) - (cy * 12 + (cm - 1));
+  return iso >= cycleStartDate(contractStartIso, offset) ? monthKeyOf(iso) : addMonthsToKey(monthKeyOf(iso), -1);
 }
 
 
