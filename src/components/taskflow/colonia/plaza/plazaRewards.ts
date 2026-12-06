@@ -86,6 +86,12 @@ export const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+/** Día local (YYYY-MM-DD) de un ISO guardado en UTC: los límites por día y semana se cuentan en hora local. */
+export const localDayOf = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 export const weekStartIso = (d = new Date()) => {
   const x = new Date(d);
   const dow = (x.getDay() + 6) % 7; // lunes = 0
@@ -186,7 +192,7 @@ export const syncTaskLedger = (s: RewardsState, owned: TaskItem[]): RewardsState
 
 // ── Cofres (§32.6) ───────────────────────────────────────────────────────
 /** El cofre del día se gana con la primera contribución del día (un movimiento que dé ECOINS hoy). */
-export const contributedToday = (s: RewardsState) => s.ledger.some((e) => e.amount > 0 && e.at.slice(0, 10) === todayIso() && e.kind !== 'chest');
+export const contributedToday = (s: RewardsState) => s.ledger.some((e) => e.amount > 0 && localDayOf(e.at) === todayIso() && e.kind !== 'chest');
 export const dailyChestReady = (s: RewardsState) => s.lastChest !== todayIso() && contributedToday(s);
 export const chestAvailable = (s: RewardsState) => dailyChestReady(s) || s.bonusChests > 0;
 
@@ -217,8 +223,8 @@ export const openChest = (s: RewardsState): { next: RewardsState; item: Collecti
 };
 
 // ── Reconocimientos (§32.9) ──────────────────────────────────────────────
-export const kudosLeftThisWeek = (s: RewardsState) => KUDOS_PER_WEEK - s.kudosGiven.filter((k) => k.at.slice(0, 10) >= weekStartIso()).length;
-export const kudoGivenThisWeekTo = (s: RewardsState, to: string) => s.kudosGiven.some((k) => k.to === to && k.at.slice(0, 10) >= weekStartIso());
+export const kudosLeftThisWeek = (s: RewardsState) => KUDOS_PER_WEEK - s.kudosGiven.filter((k) => localDayOf(k.at) >= weekStartIso()).length;
+export const kudoGivenThisWeekTo = (s: RewardsState, to: string) => s.kudosGiven.some((k) => k.to === to && localDayOf(k.at) >= weekStartIso());
 
 // ── Títulos (§32.4: por logros, no por saldo) ────────────────────────────
 export const titleFor = (s: RewardsState): string | null => {

@@ -13,7 +13,7 @@
  * `mentorships`, `rewards`, `reward_recipients`.
  */
 
-import { credit, loadRewards, saveRewards, weekStartIso, KUDOS, KudoId, KUDOS_PER_WEEK, kudosLeftThisWeek, kudoGivenThisWeekTo } from './plazaRewards';
+import { credit, loadRewards, saveRewards, weekStartIso, localDayOf, KUDOS, KudoId, KUDOS_PER_WEEK, kudosLeftThisWeek, kudoGivenThisWeekTo } from './plazaRewards';
 
 export interface Unblock { id: string; taskId: string; taskTitle: string; blockedUser: { id: string; name: string }; helper: { id: string; name: string }; at: string }
 export interface Mentorship { id: string; mentor: { id: string; name: string }; learner: { id: string; name: string }; topic: string; heldOn: string; confirmedAt?: string; createdAt: string }
@@ -74,7 +74,7 @@ export const registerUnblock = (taskId: string, taskTitle: string, blockedUser: 
 };
 
 export const MENTORSHIPS_PER_WEEK = 2;
-export const mentorshipsThisWeek = (mentorId: string) => read().mentorships.filter((m) => m.mentor.id === mentorId && m.confirmedAt && m.confirmedAt.slice(0, 10) >= weekStartIso()).length;
+export const mentorshipsThisWeek = (mentorId: string) => read().mentorships.filter((m) => m.mentor.id === mentorId && m.confirmedAt && localDayOf(m.confirmedAt) >= weekStartIso()).length;
 
 export const registerMentorship = (mentor: { id: string; name: string }, learner: { id: string; name: string }, topic: string) => {
   const s = read();

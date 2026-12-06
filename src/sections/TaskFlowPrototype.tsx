@@ -57,7 +57,7 @@ import { ErrorBoundary } from '../components/ui/ErrorBoundary';
 import { CapacityView } from '../components/taskflow/CapacityView';
 import { MiDiaView } from '../components/taskflow/MiDiaView';
 import { DECISIONS_EVENT, loadDecisions, seedDecisionsIfEmpty } from '../components/taskflow/decisions/decisionStore';
-import { taskEarnings, syncTaskLedger, loadRewards, saveRewards } from '../components/taskflow/colonia/plaza/plazaRewards';
+import { taskEarnings, syncTaskLedger, loadRewards, saveRewards, todayIso, localDayOf } from '../components/taskflow/colonia/plaza/plazaRewards';
 import { creditUser } from '../components/taskflow/colonia/plaza/contributionsStore';
 import { LaColoniaView } from '../components/taskflow/colonia/LaColoniaView';
 import { TeamHumanProfileModal } from '../components/taskflow/copilot/TeamHumanProfileModal';
@@ -1570,12 +1570,16 @@ export const TaskFlowPrototype: React.FC = () => {
     const sync = () => {
       const closed = loadDecisions().filter((d) => d.blocksTask && d.taskId && d.status !== 'en_revision');
       if (!closed.length) return;
-      setTasks((prev) => prev.map((t) => {
+      setTasks((prev) => { const out = prev.map((t) => {
         const d = closed.find((x) => x.taskId === t.id);
         if (!d || !t.blockerInfo?.isBlocked || !String(t.blockerInfo.reasonText || '').includes(d.title)) return t;
-        if (d.status === 'objeciones') return { ...t, blockerInfo: { ...t.blockerInfo, reasonText: `Decisión con objeciones: ${d.title}` } };
+        if (d.status === 'objeciones') {
+          // Ya marcada: devolver la misma tarea para no reescribirla cada 60 s
+          const reasonText = `Decisión con objeciones: ${d.title}`;
+          return t.blockerInfo.reasonText === reasonText ? t : { ...t, blockerInfo: { ...t.blockerInfo, reasonText } };
+        }
         return { ...t, blockerInfo: { isBlocked: false, unblockedAt: new Date().toISOString() } };
-      }));
+      }); return out.every((t, i) => t === prev[i]) ? prev : out; });
     };
     sync();
     window.addEventListener(DECISIONS_EVENT, sync);
@@ -1600,7 +1604,8 @@ export const TaskFlowPrototype: React.FC = () => {
     {
       const t = tasks.find((x) => x.id === taskId);
       const last = [...(t?.deliverables || [])].reverse().find((d) => d.status === 'submitted');
-      const reviewerUser = users.find((u) => u.name === by) || users.find((u) => u.name.split(' ')[0] === by.split(' ')[0]);
+      // Por persona, no por primer nombre (caso Laura Isabel / Laura Viviana): quien decide es el usuario actual.
+      const reviewerUser = users.find((u) => u.id === currentUser?.id) || users.find((u) => u.name === by);
       const at = last?.submittedIso ? new Date(last.submittedIso) : null;
       if (t && last && reviewerUser && at && !isNaN(at.getTime())) {
         // Horas hábiles (lunes a viernes) desde la entrega; 1 día hábil = 24 horas hábiles
@@ -1609,8 +1614,8 @@ export const TaskFlowPrototype: React.FC = () => {
         const now = new Date();
         while (d < now && bizHours <= 24) { d.setHours(d.getHours() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) bizHours++; }
         const biz = bizHours <= 24 ? 1 : 2;
-        const todayKey = new Date().toISOString().slice(0, 10);
-        const already = loadRewards(reviewerUser.id).ledger.filter((e) => e.kind === 'review_fast' && e.at.slice(0, 10) === todayKey).length;
+        const todayKey = todayIso();
+        const already = loadRewards(reviewerUser.id).ledger.filter((e) => e.kind === 'review_fast' && localDayOf(e.at) === todayKey).length;
         if (biz <= 1 && already < 4) {
           creditUser(reviewerUser.id, { key: `review_fast:${taskId}:${last.id}`, amount: 5, kind: 'review_fast', label: `Revisión ágil · ${t.title}` });
         }
