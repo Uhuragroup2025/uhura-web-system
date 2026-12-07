@@ -302,13 +302,20 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
 // ── Persistencia del prototipo: cambios del flujo de las tareas ──────────
 const TASK_PATCH_KEY = 'eco_task_patches_v2'; // v2 (27 Nov 2026): datos de ejemplo nuevos
 const TASK_PATCH_FIELDS = ['status', 'completed', 'completedAt', 'deliverables', 'approvedBy', 'approvedAt', 'reviewers', 'reviewersManual', 'requiresReview', 'priority', 'isBlocked', 'blockedReason', 'blockedAt', 'blockerInfo', 'messages', 'acceptanceCriteria'] as const;
-const pickPatch = (t: TaskItem) => Object.fromEntries(TASK_PATCH_FIELDS.map((f) => [f, (t as unknown as Record<string, unknown>)[f]]));
+// Un campo borrado se guarda como null (JSON.stringify quita los undefined y, al recargar, volvía el valor del seed).
+const pickPatch = (t: TaskItem) => Object.fromEntries(TASK_PATCH_FIELDS.map((f) => [f, (t as unknown as Record<string, unknown>)[f] ?? null]));
 function applyTaskPatches(seed: TaskItem[]): TaskItem[] {
   try {
     const raw = localStorage.getItem(TASK_PATCH_KEY);
     if (!raw) return seed;
     const patches = JSON.parse(raw) as Record<string, Partial<TaskItem>>;
-    return seed.map((t) => (patches[t.id] ? { ...t, ...patches[t.id] } : t));
+    return seed.map((t) => {
+      const patch = patches[t.id];
+      if (!patch) return t;
+      const next = { ...t } as Record<string, unknown>;
+      Object.entries(patch).forEach(([k, v]) => { next[k] = v === null ? undefined : v; });
+      return next as unknown as TaskItem;
+    });
   } catch {
     return seed;
   }
@@ -1650,20 +1657,17 @@ export const TaskFlowPrototype: React.FC = () => {
   };
 
   // Toggle task completed state
+  // El checkbox de las listas pasa por handleUpdateTaskStatus, que maneja completedAt y aprobación.
+  // Una tarea con revisión no se cierra con el checkbox: va a revisión y la aprueba quien revisa.
   const handleToggleTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((t) => {
-        if (t.id === taskId) {
-          const nextCompleted = !t.completed;
-          return {
-            ...t,
-            completed: nextCompleted,
-            status: nextCompleted ? 'Done' : 'In Progress',
-          };
-        }
-        return t;
-      })
-    );
+    const t = tasks.find((x) => x.id === taskId);
+    if (!t) return;
+    if (t.completed || t.status === 'Done') { handleUpdateTaskStatus(taskId, 'In Progress'); return; }
+    if (t.requiresReview !== false) {
+      if (t.status !== 'Review') handleUpdateTaskStatus(taskId, 'Review');
+      return;
+    }
+    handleUpdateTaskStatus(taskId, 'Done');
   };
 
   // Add project handler

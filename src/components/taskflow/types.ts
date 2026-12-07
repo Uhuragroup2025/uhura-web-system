@@ -88,12 +88,6 @@ export type LegacyProjectType = ProjectType | 'fixed_milestones' | 'internal';
  * NUNCA asume 'fixed_project' silenciosamente para evitar activar
  * reglas de baseline/cronograma erróneas.
  */
-/** Proyecto interno / no facturable: el tipo antiguo `internal_non_billable` o la característica `nonBillable`. */
-export function isInternalProject(p?: { projectType?: string | null; nonBillable?: boolean } | null): boolean {
-  if (!p) return false;
-  return Boolean(p.nonBillable) || normalizeProjectType(p.projectType) === 'internal_non_billable';
-}
-
 export function normalizeProjectType(type?: string | null): ProjectType | undefined {
   if (!type) return undefined;
   const clean = type.trim().toLowerCase();
@@ -107,6 +101,12 @@ export function normalizeProjectType(type?: string | null): ProjectType | undefi
     return 'fee_monthly';
   }
   return undefined;
+}
+
+/** Proyecto interno / no facturable: el tipo antiguo `internal_non_billable` o la característica `nonBillable`. */
+export function isInternalProject(p?: { projectType?: string | null; nonBillable?: boolean } | null): boolean {
+  if (!p) return false;
+  return Boolean(p.nonBillable) || normalizeProjectType(p.projectType) === 'internal_non_billable';
 }
 
 export type FeeRolloverPolicy = 'none' | 'carry_over' | 'contractual_cap';
