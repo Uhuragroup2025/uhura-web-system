@@ -1,6 +1,7 @@
 import React from 'react';
 import type { BillingCurrency, ServiceCommercialItem } from '../types';
 import { billingValueFromRate, rateFromBillingValue } from '../billing/billingCurrency';
+import { DecimalInput } from '../ui/MoneyInput';
 
 /**
  * Moneda de facturación de un servicio (§35, propuesta de Ana · 4 Dic 2026).
@@ -54,15 +55,13 @@ export function BillingCurrencyFields({
         <div className="md:col-span-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <label className="space-y-1 block">
             <span className="font-semibold text-[#475569] block">Tasa de la cotización (COP por 1 {currency}) <span className="text-red-500">*</span></span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
+            {/* Tasa y valor en otra moneda: decimal con coma o punto, sin puntos de miles (§35.14) */}
+            <DecimalInput
               disabled={disabled}
+              placeholder="4150,25"
               aria-label={`Tasa de la cotización de ${item.serviceName}`}
-              value={rate ?? ''}
-              onChange={(event) => {
-                const nextRate = event.target.value === '' ? undefined : Number(event.target.value);
+              value={rate ?? undefined}
+              onValueChange={(nextRate) => {
                 onChange({ quoteExchangeRate: nextRate, billingValue: billingValueFromRate(copValue, nextRate) });
               }}
               className={`w-full p-2 rounded-lg border bg-white font-bold ${showErrors && missingRate ? 'border-[#dc2626] ring-1 ring-[#fecaca]' : 'border-[#cbd5e1]'}`}
@@ -70,15 +69,11 @@ export function BillingCurrencyFields({
           </label>
           <label className="space-y-1 block">
             <span className="font-semibold text-[#475569] block">Valor {unitLabel} en {currency}</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
+            <DecimalInput
               disabled={disabled}
               aria-label={`Valor en ${currency} de ${item.serviceName}`}
-              value={item.billingValue ?? ''}
-              onChange={(event) => {
-                const nextValue = event.target.value === '' ? undefined : Number(event.target.value);
+              value={item.billingValue ?? undefined}
+              onValueChange={(nextValue) => {
                 onChange({ billingValue: nextValue, quoteExchangeRate: rateFromBillingValue(copValue, nextValue) ?? item.quoteExchangeRate });
               }}
               className="w-full p-2 rounded-lg border border-[#cbd5e1] bg-white font-bold"

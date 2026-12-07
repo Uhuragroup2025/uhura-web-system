@@ -109,6 +109,7 @@ import { taskDeleteBlock } from '../components/taskflow/deletePermissions';
 import { userRoleLabel } from '../components/taskflow/userRoleLabel';
 import { getTaskStatusLabel } from '../components/taskflow/tasks/taskEngine';
 import { isColombianHoliday } from '../components/taskflow/health/projectHealthEngine';
+import { formatMillions } from '../utils/formatters';
 const PRIORITY_LABEL_ES: Record<string, string> = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' };
 
 // Datos de prueba limpios (19 Nov 2026): un proyecto único en curso y un fee mensual que vence el
@@ -1746,7 +1747,7 @@ export const TaskFlowPrototype: React.FC = () => {
             projectData.soldCurrency === 'USD' && projectData.soldValue && projectData.soldValue > 0
               ? `$${projectData.soldValue.toLocaleString('en-US')} USD`
               : projectData.soldValueCOP && projectData.soldValueCOP > 0
-              ? `$${(projectData.soldValueCOP / 1000000).toFixed(1)}M COP`
+              ? formatMillions(projectData.soldValueCOP, { cop: true })
               : projectData.soldValue && projectData.soldValue > 0
               ? `$${projectData.soldValue.toLocaleString('es-CO')} ${projectData.soldCurrency || 'COP'}`
               : undefined;

@@ -25,6 +25,33 @@ export function formatCurrency(
 // Alias de retrocompatibilidad
 export const formatFinancialCurrency = formatCurrency;
 
+/**
+ * Cifras de dinero en resúmenes (regla «Cifras de dinero», §35.14, 7 Dic 2026):
+ * - Desde un millón se leen en millones, como se habla de ellas: 2.600.000.000 → «2.600 millones»,
+ *   216.666.667 → «216,7 millones», −142.811.229 → «−142,8 millones». Máximo un decimal.
+ * - Por debajo de un millón, en pesos completos («$810.000»), para que un valor fuera de escala se note.
+ * - `cop: true` agrega « COP» (p. ej. la meta anual).
+ * El detalle (una factura, un salario, el valor de una cotización) se sigue mostrando en pesos completos.
+ */
+export function formatMillions(value: number = 0, opts: { cop?: boolean } = {}): string {
+  const safe = typeof value === 'number' && !isNaN(value) ? value : 0;
+  const abs = Math.round(Math.abs(safe));
+  const suffix = opts.cop ? ' COP' : '';
+  const sign = safe < 0 && abs > 0 ? '−' : '';
+  if (abs < 1_000_000) return `${sign}$${abs.toLocaleString('es-CO')}${suffix}`;
+  const millions = (abs / 1_000_000).toLocaleString('es-CO', { maximumFractionDigits: 1 });
+  return `${sign}${millions} ${millions === '1' ? 'millón' : 'millones'}${suffix}`;
+}
+
+/**
+ * ¿El valor se sale de lo esperado? (menos de la mitad o más del doble). Se usa para pedir
+ * confirmación antes de guardar una cifra de dinero (§35.14). Sin valor esperado, no avisa.
+ */
+export function isOutOfExpectedRange(value: number, expected: number | undefined | null): boolean {
+  if (!expected || expected <= 0 || !(value > 0)) return false;
+  return value < expected / 2 || value > expected * 2;
+}
+
 export function formatHours(hours: number = 0): string {
   const safe = typeof hours === 'number' && !isNaN(hours) ? hours : 0;
   return `${safe}h`;

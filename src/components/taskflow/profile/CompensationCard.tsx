@@ -8,6 +8,7 @@
  */
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
+import { MoneyInput } from '../ui/MoneyInput';
 import type { UserItem, UserCompensationHistoryEntry } from '../types';
 import { CONTRACT_TYPE_LABEL, DEFAULT_BENEFIT_FACTOR, COST_PRODUCTIVE_HOURS_PER_MONTH, hourlyCostFromMonthly, type ContractType } from '../costRules';
 
@@ -74,7 +75,8 @@ export const CompensationCard: React.FC<Props> = ({ user, viewer, onUpdateUser }
       {onUpdateUser && (
         <div className="flex flex-wrap items-end gap-2 text-xs">
           <label className="flex flex-col gap-1">Salario base (COP)
-            <input type="number" min={0} step={100000} value={salary} onChange={(e) => setSalary(e.target.value)} className="h-8 px-2 rounded-lg border border-[#cbd5e1] w-36" />
+            {/* Pesos con los puntos que se ponen solos (§35.14) */}
+            <MoneyInput value={salary ? Number(salary) : undefined} onValueChange={(v) => setSalary(v === undefined ? '' : String(v))} placeholder="3.500.000" className="h-8 px-2 rounded-lg border border-[#cbd5e1] w-36" />
           </label>
           <label className="flex flex-col gap-1">Tipo
             <select value={type} onChange={(e) => setType(e.target.value as ContractType)} className="h-8 px-2 rounded-lg border border-[#cbd5e1]">

@@ -195,8 +195,8 @@ export const pendingReconciliation = (clients: ClientProfile[], s: AlegraState =
 
 export const formatCop = (n: number) =>
   `$${Math.round(n).toLocaleString('es-CO')}`;
-export const formatMillions = (n: number) =>
-  `$${(n / 1000000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} M`;
+// Un solo formato de cifras en millones en todo ECO (§35.14): vive en utils/formatters.
+export { formatMillions } from '../../../utils/formatters';
 
 // ── Margen agregado (Dirección y Finanzas, §34.33). Comercial ve el margen por proyecto y en total, nunca el costo
 // por persona. Margen = facturado sin IVA − costo de las horas registradas. Costo de cada hora = costo empresa de

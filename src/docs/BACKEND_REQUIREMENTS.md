@@ -2215,3 +2215,14 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 * Un mismo deal nunca crea dos negocios: los webhooks siguientes actualizan el existente.
 * Prototipo: `TaskFlowPrototype.tsx` (`handleHubspotDealWebhook`, `handleMergeHubspotOrphan`), `newbusiness/NewBusinessView.tsx` (banner y unir). El botón «QA · Webhook HubSpot» es solo del prototipo: en producción el cambio llega por el webhook real de HubSpot.
 
+
+### 35.14 Cifras de dinero: cómo se escriben y cómo se leen (7 Dic 2026)
+**Por qué:** la meta del mes se escribía en millones, sin puntos, y se leía en pesos. Así, «216.666» se guardó como 216 mil millones y en enero quedó $810.000 (9.118 % de cumplimiento). Para que no vuelva a pasar:
+* **Se escribe en pesos completos, con los puntos que se ponen solos al teclear** («2.600.000.000»). Ningún campo de dinero se escribe en millones ni en miles.
+* **Debajo del campo se lee en millones:** «= 2.600 millones COP · 216,7 millones al mes».
+* **Si el valor se aleja mucho de lo esperado, se pide confirmar** antes de guardar: menos de la mitad o más del doble. Lo esperado es la meta anual vigente (al cambiar la meta anual) o la meta anual ÷ 12 (al ajustar la meta de un mes).
+* **Resúmenes en «X millones»** («Meta anual: 2.600 millones COP», «Facturado: 73,9 millones»); por debajo de un millón, en pesos («$810.000»). **El detalle va en pesos completos:** factura, salario, cotización, activo.
+* **Aplica a todos los campos de dinero:** meta anual, ajuste de la meta de un mes («Ajustar la meta de {mes}» en producción), valor del proyecto, fee, tasa y valor en otra moneda, salario, hardware y licencias.
+* **El facturado del mes no se ajusta a mano:** viene de Alegra, como ya funciona en producción (sin lápiz). Si Alegra se atrasa, se sincroniza de nuevo.
+* **«Ajustar la meta de {mes}»:** la meta de un mes se escribe en pesos y se compara con la meta base (meta anual ÷ 12). Al ajustarla, la tarjeta dice «Ajustada a mano» y aparece «Auto» para volver a la meta base. El % del mes y la meta esperada del año usan la meta ajustada de cada mes.
+* Prototipo: `ui/MoneyInput.tsx` (puntos al teclear), `utils/formatters.ts` (`formatMillions`, `isOutOfExpectedRange`, pruebas en `formatters.test.ts`), `DireccionFinanzasView.tsx` (meta anual y «Ajustar la meta de {mes}» al final del panel del mes, con lectura y confirmación; el facturado es solo lectura), `NewProjectModal.tsx`, `newbusiness/BillingCurrencyFields.tsx`, `profile/CompensationCard.tsx`, `assets/HardwareView.tsx`, `assets/LicensesView.tsx`.

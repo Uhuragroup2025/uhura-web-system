@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, Monitor } from 'lucide-react';
 import type { HardwareAsset, ProjectSummaryItem, UserItem } from '../types';
 import { ChipMultiSelect } from './ChipMultiSelect';
+import { MoneyInput } from '../ui/MoneyInput';
 import { COST_PRODUCTIVE_HOURS_PER_MONTH } from '../costRules';
 
 /** Horas productivas por mes (misma base que el costo por hora de las personas): 150 h = 85 % de 176 h. */
@@ -105,7 +106,7 @@ export const HardwareView: React.FC<HardwareViewProps> = ({ assets, users, proje
         {/* 3. Costo y depreciación */}
         <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#f1f5f9]">
           <label className="block"><span className={label}>Valor de compra (COP) <span className="text-[#ef4444]">*</span></span>
-            <input type="number" min="0" className={input} value={editing.purchaseValue || ''} onChange={(e) => set('purchaseValue', Number(e.target.value) || 0)} /></label>
+            <MoneyInput className={input} value={editing.purchaseValue || undefined} onValueChange={(v) => set('purchaseValue', v || 0)} placeholder="4.500.000" /></label>
           <label className="block"><span className={label}>Fecha de compra</span>
             <input type="date" className={input} value={editing.purchaseDate || ''} onChange={(e) => set('purchaseDate', e.target.value || null)} /></label>
           <label className="block"><span className={label}>Vida útil (meses)</span>

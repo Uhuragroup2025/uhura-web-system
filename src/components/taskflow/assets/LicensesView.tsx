@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Plus, Search, Pencil, KeyRound } from 'lucide-react';
 import type { ProjectSummaryItem, SoftwareLicense, UserItem } from '../types';
 import { ChipMultiSelect } from './ChipMultiSelect';
+import { MoneyInput, DecimalInput } from '../ui/MoneyInput';
 import { userRoleLabel } from '../userRoleLabel';
 
 const FREQ_LABEL: Record<SoftwareLicense['frequency'], string> = { monthly: 'Mensual', quarterly: 'Trimestral', annual: 'Anual' };
@@ -105,7 +106,10 @@ export const LicensesView: React.FC<LicensesViewProps> = ({ licenses, users, pro
               <option value="EUR">Euro (EUR)</option>
             </select></label>
           <label className="block sm:col-span-2"><span className={label}>Valor unitario {req}</span>
-            <input type="number" min="0" step="0.01" className={input} value={editing.unitValue || ''} onChange={(e) => set('unitValue', Number(e.target.value) || 0)} /></label>
+            {/* COP con puntos de miles; USD, MXN y EUR con decimal de coma o punto (§35.14) */}
+            {editing.currency === 'COP'
+              ? <MoneyInput className={input} value={editing.unitValue || undefined} onValueChange={(v) => set('unitValue', v || 0)} placeholder="120.000" />
+              : <DecimalInput className={input} value={editing.unitValue || undefined} onValueChange={(v) => set('unitValue', v || 0)} placeholder="29,99" />}</label>
           <div className="sm:col-span-3 p-3 rounded-xl bg-[#faf5ff] border border-[#e9d5ff] text-xs text-[#475569]">
             Total {FREQ_LABEL[editing.frequency].toLowerCase()}: <strong className="text-[#501f92]">{fmt(licenseTotal(editing), editing.currency)}</strong> · Costo mensual: <strong className="text-[#501f92]">{fmt(monthly, editing.currency)}</strong>
             {editing.currency !== 'COP' && <> · el valor en COP se calcula con la TRM vigente de Finanzas</>}
