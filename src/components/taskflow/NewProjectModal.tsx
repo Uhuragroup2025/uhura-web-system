@@ -36,7 +36,8 @@ import { getScopeWeeks, resolveServiceArea } from './newbusiness/teamCandidates'
 import { CATALOG_2026 } from './templates/catalog2026';
 import { buildDefaultSteps, computePhaseSchedule, rebalanceToTarget } from './schedule/clientTimeline';
 import { businessDaysInRange } from './schedule/scheduleEngine';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, formatMillions } from '../../utils/formatters';
+import { MoneyInput } from './ui/MoneyInput';
 import { InfoTip } from './ui/InfoTip';
 import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
@@ -507,7 +508,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     {isFee ? 'Valor mensual del fee (COP, sin IVA)' : 'Valor del proyecto (COP, sin IVA)'}
                     <InfoTip label="Valor del proyecto">Con él se calcula el margen y lo que falta por facturar. Si el proyecto ya venía en curso antes de ECO, escribe solo lo que <b>falta por ejecutar y facturar</b>, con las horas que faltan: así no sale con margen del 100 %.</InfoTip>
                   </label>
-                  <input id="np-valor" type="number" min={0} step={100000} value={projectValueCop} onChange={(e) => setProjectValueCop(e.target.value)} placeholder="Ej.: 45000000" className={field} />
+                  {/* Pesos con los puntos que se ponen solos y su lectura en millones (§35.14) */}
+                  <MoneyInput id="np-valor" value={projectValueCop ? Number(projectValueCop) : undefined} onValueChange={(v) => setProjectValueCop(v === undefined ? '' : String(v))} placeholder="Ej.: 45.000.000" className={field} />
+                  {Number(projectValueCop) > 0 && <p className="text-[11px] text-[#64748b]">= {formatMillions(Number(projectValueCop))}</p>}
                 </div>
               )}
               {isFee ? (

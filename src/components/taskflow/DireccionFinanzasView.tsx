@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   TrendingUp,
   Users,
@@ -23,7 +23,6 @@ import {
   BarChart2,
   CheckCircle,
   AlertCircle,
-  Edit2,
   RotateCcw
 } from 'lucide-react';
 import {
@@ -34,7 +33,8 @@ import {
   UserItem,
   OrbitView
 } from './types';
-import { formatCurrency, formatHours } from '../../utils/formatters';
+import { formatHours, isOutOfExpectedRange } from '../../utils/formatters';
+import { MoneyInput } from './ui/MoneyInput';
 import { can } from './auth/permissions';
 import { COMPANY_INVOICED_BY_MONTH, useAlegra, pendingReconciliation, allInvoices, receivableCop, sumCop, formatMillions, projectMargins, hourlyCostAt } from './billing/alegraBilling';
 import { leaderRoleCoverage, coverageAlerts, lastMonths, ROLE_COVERAGE_THRESHOLD_HOURS } from './billing/roleCoverage';
@@ -82,17 +82,29 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
   // 2. META ANUAL DE DIRECCIÓN (recalcula automáticamente la meta mensual: annualTargetCOP / 12)
   const [annualTargetCOP, setAnnualTargetCOP] = useState<number>(4200000000); // $4.200M COP al año
   const [isEditingAnnualTarget, setIsEditingAnnualTarget] = useState<boolean>(false);
-  const [targetInputMillions, setTargetInputMillions] = useState<string>('4200');
+  // Se escribe en pesos, con los puntos que se ponen solos (§35.14). Antes era en millones sin decirlo:
+  // «216.666» guardaba 216 mil millones.
+  const [targetInputCOP, setTargetInputCOP] = useState<number | undefined>(4200000000);
+  const [confirmAnnualOutOfRange, setConfirmAnnualOutOfRange] = useState(false);
 
   // Meta mensual calculada automáticamente
   const monthlyTargetCOP = useMemo(() => {
     return Math.round(annualTargetCOP / 12);
   }, [annualTargetCOP]);
 
-  // 3. AJUSTE MANUAL OPCIONAL DEL TOTAL COMERCIAL DEL MES (Para salvar el delay con Alegra sin falsear datos)
-  const [manualMonthAdjustments, setManualMonthAdjustments] = useState<Record<string, number>>({});
-  const [isEditingMonthCommercial, setIsEditingMonthCommercial] = useState<boolean>(false);
-  const [monthCommercialInputMillions, setMonthCommercialInputMillions] = useState<string>('');
+
+  // Meta de un mes ajustada a mano («Ajustar la meta de {mes}», como en producción). Se escribe en pesos (§35.14).
+  const [manualMonthTargets, setManualMonthTargets] = useState<Record<string, number>>({});
+  const [isEditingMonthTarget, setIsEditingMonthTarget] = useState(false);
+  const [monthTargetInputCOP, setMonthTargetInputCOP] = useState<number | undefined>(undefined);
+  const [confirmMonthTargetOutOfRange, setConfirmMonthTargetOutOfRange] = useState(false);
+  const targetFor = (key: string) => manualMonthTargets[key] ?? monthlyTargetCOP;
+
+  // Al cambiar de mes se cierra el editor: lo escrito para un mes no puede guardarse en otro
+  useEffect(() => {
+    setIsEditingMonthTarget(false);
+    setConfirmMonthTargetOutOfRange(false);
+  }, [selectedMonth]);
 
   // Modo de visualización de horas en Clientes: del mes seleccionado vs acumulado total
   const [hoursScopeMode, setHoursScopeMode] = useState<'month' | 'lifetime'>('month');
@@ -169,15 +181,17 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
   const isTrialMonth = PROFITABILITY_TRIAL_MONTHS.includes(selectedMonth);
 
   // TOTAL COMERCIAL EFECTIVO (Si Dirección aplicó ajuste manual, tiene precedencia para salvar el delay con contabilidad)
-  const isManuallyAdjusted = manualMonthAdjustments[selectedMonth] !== undefined;
-  const effectiveCommercialThisMonthCOP = isManuallyAdjusted
-    ? manualMonthAdjustments[selectedMonth]
-    : computedCommercialForSelectedMonthCOP;
+  // El facturado siempre viene de Alegra: no se ajusta a mano (como en producción)
+  const effectiveCommercialThisMonthCOP = computedCommercialForSelectedMonthCOP;
 
-  // Porcentaje de avance del mes seleccionado vs meta mensual
+  // Meta del mes seleccionado: la ajustada a mano o 1/12 de la meta anual
+  const isMonthTargetAdjusted = manualMonthTargets[selectedMonth] !== undefined;
+  const selectedMonthTargetCOP = targetFor(selectedMonth);
+
+  // Porcentaje de avance del mes seleccionado vs meta del mes
   const targetProgressPercent = Math.min(
     100,
-    Math.round((effectiveCommercialThisMonthCOP / monthlyTargetCOP) * 100)
+    Math.round((effectiveCommercialThisMonthCOP / selectedMonthTargetCOP) * 100)
   );
 
   // MODELO DE 12 MESES HISTÓRICOS
@@ -194,9 +208,9 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
     return rawMonths.map((m) => {
       const isCur = m.key === currentKey;
       const isFut = m.key > currentKey;
-      // Usar ajuste manual si existe
-      const finalValue = manualMonthAdjustments[m.key] !== undefined ? manualMonthAdjustments[m.key] : m.value;
-      const pct = Math.round((finalValue / monthlyTargetCOP) * 100);
+      // Facturado de Alegra; la meta de cada mes puede estar ajustada a mano
+      const finalValue = m.value;
+      const pct = Math.round((finalValue / targetFor(m.key)) * 100);
       let status: 'verde' | 'amarillo' | 'rojo' | 'futuro' = 'verde';
       if (isFut) status = 'futuro';
       else if (pct >= 100) status = 'verde';
@@ -204,13 +218,16 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
       else status = 'rojo';
       return { ...m, value: finalValue, pct, status, current: isCur, future: isFut };
     });
-  }, [monthlyTargetCOP, currentKey, manualMonthAdjustments]);
+  }, [monthlyTargetCOP, currentKey, manualMonthTargets]);
 
   // CÁLCULO ANUAL ACUMULADO (YTD: Meses transcurridos hasta el mes actual)
   const ytdMetrics = useMemo(() => {
     const elapsedMonthsList = monthsData.filter((m) => !m.future);
     const elapsedCount = elapsedMonthsList.length || 11;
-    const ytdTargetExpected = monthlyTargetCOP * elapsedCount;
+    // Suma la meta de cada mes transcurrido (respeta los meses ajustados a mano)
+    const ytdTargetExpected = elapsedMonthsList.length
+      ? elapsedMonthsList.reduce((sum, m) => sum + targetFor(m.key), 0)
+      : monthlyTargetCOP * elapsedCount;
     const ytdSoldTotal = elapsedMonthsList.reduce((sum, m) => sum + m.value, 0);
     const ytdProgressPercent = Math.round((ytdSoldTotal / ytdTargetExpected) * 100);
     const fullYearProgressPercent = Math.round((ytdSoldTotal / annualTargetCOP) * 100);
@@ -222,34 +239,37 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
       ytdProgressPercent,
       fullYearProgressPercent
     };
-  }, [monthsData, monthlyTargetCOP, annualTargetCOP]);
+  }, [monthsData, monthlyTargetCOP, annualTargetCOP, manualMonthTargets]);
 
+  // Guardar una cifra que se sale de lo esperado (menos de la mitad o más del doble) pide confirmar (§35.14).
+  const annualOutOfRange = isOutOfExpectedRange(targetInputCOP ?? 0, annualTargetCOP);
   const handleSaveAnnualTarget = () => {
-    const val = parseFloat(targetInputMillions);
-    if (!isNaN(val) && val > 0) {
-      setAnnualTargetCOP(val * 1000000);
-      setIsEditingAnnualTarget(false);
-    }
+    const val = targetInputCOP ?? 0;
+    if (!(val > 0)) return;
+    if (annualOutOfRange && !confirmAnnualOutOfRange) { setConfirmAnnualOutOfRange(true); return; }
+    setAnnualTargetCOP(Math.round(val));
+    setIsEditingAnnualTarget(false);
+    setConfirmAnnualOutOfRange(false);
   };
 
-  const handleSaveMonthCommercial = () => {
-    const val = parseFloat(monthCommercialInputMillions);
-    if (!isNaN(val) && val >= 0) {
-      setManualMonthAdjustments((prev) => ({
-        ...prev,
-        [selectedMonth]: val * 1000000
-      }));
-      setIsEditingMonthCommercial(false);
-    }
+  // Ajustar la meta de un mes: se compara con la meta base (anual ÷ 12) y pide confirmar si se aleja mucho (§35.14)
+  const monthTargetOutOfRange = isOutOfExpectedRange(monthTargetInputCOP ?? 0, monthlyTargetCOP);
+  const handleSaveMonthTarget = () => {
+    const val = monthTargetInputCOP ?? 0;
+    if (!(val > 0)) return;
+    if (monthTargetOutOfRange && !confirmMonthTargetOutOfRange) { setConfirmMonthTargetOutOfRange(true); return; }
+    setManualMonthTargets((prev) => ({ ...prev, [selectedMonth]: Math.round(val) }));
+    setIsEditingMonthTarget(false);
+    setConfirmMonthTargetOutOfRange(false);
   };
-
-  const handleResetMonthCommercial = () => {
-    setManualMonthAdjustments((prev) => {
+  const handleResetMonthTarget = () => {
+    setManualMonthTargets((prev) => {
       const copy = { ...prev };
       delete copy[selectedMonth];
       return copy;
     });
   };
+
 
   // TOP CLIENTES ACTIVOS (Con soporte para horas del mes seleccionado o histórico acumulado)
   const topActiveClients = useMemo(() => {
@@ -356,6 +376,9 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
     const found = monthsData.find((m) => m.key === selectedMonth);
     return found ? `${found.label} 2026` : selectedMonth;
   }, [selectedMonth, monthsData]);
+  const selectedMonthShort = (monthsData.find((m) => m.key === selectedMonth)?.label || selectedMonth).toLowerCase();
+  // Ajustar metas (anual o de un mes): solo quien puede editar Dirección y Finanzas
+  const canEditFinanzas = !currentUser || can(currentUser, 'edit', 'direccion-finanzas');
 
   // Handlers para navegación con feedback visual
   const handleClientClick = (client: { id?: string; name: string }) => {
@@ -404,11 +427,11 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                   Metas & Cumplimiento Comercial
                 </h2>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#faf8ff] text-[#501f92] border border-[#e9d5ff]">
-                  Meta Anual: {formatCurrency(annualTargetCOP)}
+                  Meta Anual: {formatMillions(annualTargetCOP, { cop: true })}
                 </span>
               </div>
               <span className="text-xs text-[#64748b]">
-                Meta mensual recalculada automáticamente ({formatCurrency(monthlyTargetCOP)}/mes)
+                Meta mensual recalculada automáticamente ({formatMillions(monthlyTargetCOP)}/mes)
               </span>
             </div>
           </div>
@@ -416,38 +439,50 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
           {/* AJUSTE DE META ANUAL */}
           <div className="flex items-center gap-2">
             {isEditingAnnualTarget ? (
-              <div className="flex items-center gap-1.5 bg-[#f8fafc] p-1.5 rounded-xl border border-[#cbd5e1]">
-                <span className="text-xs text-[#64748b] pl-1 font-bold">$</span>
-                <input
-                  type="number"
-                  value={targetInputMillions}
-                  onChange={(e) => setTargetInputMillions(e.target.value)}
-                  className="w-20 text-xs font-bold text-[#0f172a] bg-white border border-[#e2e8f0] rounded-lg px-2 py-1 outline-hidden focus:border-[#501f92]"
-                  placeholder="4200"
-                  autoFocus
-                />
-                <span className="text-xs text-[#64748b] pr-1 font-bold">M Año</span>
-                <button
-                  type="button"
-                  onClick={handleSaveAnnualTarget}
-                  className="px-2.5 py-1 bg-[#501f92] hover:bg-[#3d1672] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
-                >
-                  Guardar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingAnnualTarget(false)}
-                  className="px-2 py-1 text-[#64748b] hover:text-[#0f172a] text-xs cursor-pointer"
-                >
-                  ✕
-                </button>
+              <div className="flex flex-col gap-1 bg-[#f8fafc] p-1.5 rounded-xl border border-[#cbd5e1]">
+                <label className="text-[10px] font-semibold text-[#64748b] pl-1" htmlFor="df-meta-anual">Meta anual (pesos COP)</label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-[#64748b] pl-1 font-bold">$</span>
+                  <MoneyInput
+                    id="df-meta-anual"
+                    value={targetInputCOP}
+                    onValueChange={(v) => { setTargetInputCOP(v); setConfirmAnnualOutOfRange(false); }}
+                    className="w-36 text-xs font-bold text-[#0f172a] bg-white border border-[#e2e8f0] rounded-lg px-2 py-1 outline-hidden focus:border-[#501f92]"
+                    placeholder="2.600.000.000"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveAnnualTarget}
+                    disabled={!((targetInputCOP ?? 0) > 0)}
+                    className="px-2.5 py-1 bg-[#501f92] hover:bg-[#3d1672] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {confirmAnnualOutOfRange ? 'Sí, guardar' : 'Guardar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setIsEditingAnnualTarget(false); setConfirmAnnualOutOfRange(false); }}
+                    className="px-2 py-1 text-[#64748b] hover:text-[#0f172a] text-xs cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {(targetInputCOP ?? 0) > 0 && (
+                  <span className="text-[10px] text-[#64748b] pl-1">= {formatMillions(targetInputCOP ?? 0, { cop: true })} · {formatMillions(Math.round((targetInputCOP ?? 0) / 12))} al mes</span>
+                )}
+                {confirmAnnualOutOfRange && (
+                  <span role="alert" className="text-[10px] font-semibold text-[#b45309] pl-1">
+                    Es muy distinta a la meta actual ({formatMillions(annualTargetCOP, { cop: true })}). ¿La guardamos así?
+                  </span>
+                )}
               </div>
             ) : (!currentUser || can(currentUser, 'edit', 'direccion-finanzas')) && (
               // Ajustar la meta anual: solo quien puede editar Dirección y Finanzas (30 Nov 2026)
               <button
                 type="button"
                 onClick={() => {
-                  setTargetInputMillions((annualTargetCOP / 1000000).toString());
+                  setTargetInputCOP(annualTargetCOP);
+                  setConfirmAnnualOutOfRange(false);
                   setIsEditingAnnualTarget(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#501f92] bg-[#501f92]/10 hover:bg-[#501f92]/15 rounded-xl transition-colors cursor-pointer"
@@ -467,7 +502,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
               <span className="text-[11px] font-normal text-[#64748b]">· Clic en cualquier mes para consultarlo</span>
             </span>
             <span className="text-[11px] text-[#501f92] font-semibold">
-              Meta mensual base: {formatCurrency(monthlyTargetCOP)}
+              Meta mensual base: {formatMillions(monthlyTargetCOP)}
             </span>
           </div>
 
@@ -541,92 +576,37 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                 <div className="flex items-center gap-2">
                   <span
                     className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                      effectiveCommercialThisMonthCOP >= monthlyTargetCOP
+                      effectiveCommercialThisMonthCOP >= selectedMonthTargetCOP
                         ? 'bg-[#d1fae5] text-[#065f46]'
                         : 'bg-[#fee2e2] text-[#991b1b]'
                     }`}
                   >
-                    {effectiveCommercialThisMonthCOP >= monthlyTargetCOP ? 'Meta Superada' : 'Por Debajo de Meta'}
+                    {effectiveCommercialThisMonthCOP >= selectedMonthTargetCOP ? 'Meta Superada' : 'Por Debajo de Meta'}
                   </span>
                 </div>
               </div>
 
               {/* 3 TARJETAS DE RESULTADO */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 my-3">
-                {/* 1. Total Comercial Mes */}
+                {/* 1. Facturado del mes: viene de Alegra y no se edita a mano (como en producción) */}
                 <div className="p-3 bg-white rounded-xl border border-[#e9d5ff]/60 relative">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold text-[#64748b] block">Facturado del mes (Alegra)</span>
-                    {/* Botón para ajustar o restaurar */}
-                    {isManuallyAdjusted ? (
-                      <button
-                        type="button"
-                        onClick={handleResetMonthCommercial}
-                        className="text-[9px] text-[#501f92] hover:underline flex items-center gap-0.5 cursor-pointer"
-                        title="Restaurar al cálculo automático de ECO"
-                      >
-                        <RotateCcw className="w-2.5 h-2.5" />
-                        <span>Auto</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMonthCommercialInputMillions((effectiveCommercialThisMonthCOP / 1000000).toString());
-                          setIsEditingMonthCommercial(true);
-                        }}
-                        className="text-[#94a3b8] hover:text-[#501f92] cursor-pointer"
-                        title="Ajustar manualmente este mes si hay acuerdos contables especiales"
-                      >
-                        <Edit2 className="w-3 h-3" />
-                      </button>
-                    )}
+                  <span className="text-[10px] font-semibold text-[#64748b] block">Facturado del mes (Alegra)</span>
+                  <div className="text-base sm:text-lg font-black text-[#501f92] tracking-tight mt-0.5">
+                    {formatMillions(effectiveCommercialThisMonthCOP)}
                   </div>
-
-                  {isEditingMonthCommercial ? (
-                    <div className="mt-1 flex items-center gap-1">
-                      <input
-                        type="number"
-                        value={monthCommercialInputMillions}
-                        onChange={(e) => setMonthCommercialInputMillions(e.target.value)}
-                        className="w-16 text-xs font-bold text-[#0f172a] bg-[#f8fafc] border border-[#cbd5e1] rounded px-1 py-0.5 outline-hidden"
-                        autoFocus
-                      />
-                      <span className="text-[10px] text-[#64748b]">M</span>
-                      <button
-                        type="button"
-                        onClick={handleSaveMonthCommercial}
-                        className="px-1.5 py-0.5 bg-[#501f92] text-white text-[10px] font-bold rounded cursor-pointer"
-                      >
-                        OK
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingMonthCommercial(false)}
-                        className="text-[#64748b] text-[10px] cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="text-base sm:text-lg font-black text-[#501f92] tracking-tight mt-0.5">
-                      {formatCurrency(effectiveCommercialThisMonthCOP)}
-                    </div>
-                  )}
-
-                  <span className="text-[9px] text-[#8a4dff] block mt-0.5 truncate">
-                    {isManuallyAdjusted ? 'Ajustado por Dirección' : 'Cálculo automático ECO'}
-                  </span>
+                  <span className="text-[9px] text-[#8a4dff] block mt-0.5 truncate">Sincronizado de Alegra</span>
                 </div>
 
                 {/* 2. Meta del Mes */}
                 <div className="p-3 bg-white rounded-xl border border-[#e9d5ff]/60">
-                  <span className="text-[10px] font-semibold text-[#64748b] block">Meta del Mes</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-[#64748b] block">Meta del Mes</span>
+                  </div>
                   <div className="text-base sm:text-lg font-black text-[#0f172a] tracking-tight mt-0.5">
-                    {formatCurrency(monthlyTargetCOP)}
+                    {formatMillions(selectedMonthTargetCOP)}
                   </div>
                   <span className="text-[9px] text-[#64748b] block mt-0.5 truncate">
-                    1/12 de Meta Anual
+                    {isMonthTargetAdjusted ? 'Ajustada a mano' : '1/12 de Meta Anual'}
                   </span>
                 </div>
 
@@ -635,14 +615,14 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                   <span className="text-[10px] font-semibold text-[#64748b] block">Diferencia</span>
                   <div
                     className={`text-base sm:text-lg font-black tracking-tight mt-0.5 ${
-                      effectiveCommercialThisMonthCOP >= monthlyTargetCOP ? 'text-[#059669]' : 'text-[#dc2626]'
+                      effectiveCommercialThisMonthCOP >= selectedMonthTargetCOP ? 'text-[#059669]' : 'text-[#dc2626]'
                     }`}
                   >
-                    {effectiveCommercialThisMonthCOP >= monthlyTargetCOP ? '+' : '-'}
-                    {formatCurrency(Math.abs(effectiveCommercialThisMonthCOP - monthlyTargetCOP))}
+                    {effectiveCommercialThisMonthCOP >= selectedMonthTargetCOP ? '+' : ''}
+                    {formatMillions(effectiveCommercialThisMonthCOP - selectedMonthTargetCOP)}
                   </div>
                   <span className="text-[9px] text-[#64748b] block mt-0.5 truncate">
-                    {effectiveCommercialThisMonthCOP >= monthlyTargetCOP ? 'Superávit comercial' : 'Faltante para meta'}
+                    {effectiveCommercialThisMonthCOP >= selectedMonthTargetCOP ? 'Superávit comercial' : 'Faltante para meta'}
                   </span>
                 </div>
               </div>
@@ -666,8 +646,72 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                 />
               </div>
               <span className="text-[10px] text-[#64748b] mt-1.5 block">
-                Comprende {formatCurrency(soldFromNewBusinessCOP)} en New Business ganado + {formatCurrency(monthlyActiveFeesCOP)} en base de fees mensuales.
+                Comprende {formatMillions(soldFromNewBusinessCOP)} en New Business ganado + {formatMillions(monthlyActiveFeesCOP)} en base de fees mensuales.
               </span>
+              {/* «Ajustar la meta de {mes}» al final del panel, como en producción. En pesos con puntos (§35.14) */}
+              {canEditFinanzas && (isEditingMonthTarget ? (
+                <div className="mt-3 p-2 rounded-xl bg-white border border-[#e9d5ff]/60 flex flex-wrap items-center gap-1.5">
+                  <label htmlFor="df-meta-mes" className="basis-full text-[10px] font-semibold text-[#64748b]">Meta de {selectedMonthShort} (pesos COP)</label>
+                  <span className="text-xs text-[#64748b] font-bold">$</span>
+                  <MoneyInput
+                    id="df-meta-mes"
+                    aria-label={`Meta de ${selectedMonthShort} en pesos COP`}
+                    value={monthTargetInputCOP}
+                    onValueChange={(v) => { setMonthTargetInputCOP(v); setConfirmMonthTargetOutOfRange(false); }}
+                    className="w-36 text-xs font-bold text-[#0f172a] bg-[#f8fafc] border border-[#cbd5e1] rounded-lg px-2 py-1 outline-hidden focus:border-[#501f92]"
+                    placeholder="216.666.667"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveMonthTarget}
+                    disabled={!((monthTargetInputCOP ?? 0) > 0)}
+                    className="px-2.5 py-1 bg-[#501f92] hover:bg-[#3d1672] text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {confirmMonthTargetOutOfRange ? 'Sí, guardar' : 'Guardar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setIsEditingMonthTarget(false); setConfirmMonthTargetOutOfRange(false); }}
+                    className="px-2 py-1 text-[#64748b] hover:text-[#0f172a] text-xs cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                  {monthTargetInputCOP !== undefined && (
+                    <span className="basis-full text-[10px] text-[#64748b]">= {formatMillions(monthTargetInputCOP, { cop: true })}</span>
+                  )}
+                  {confirmMonthTargetOutOfRange && (
+                    <span role="alert" className="basis-full text-[10px] font-semibold text-[#b45309]">
+                      Es muy distinta a la meta base del mes ({formatMillions(monthlyTargetCOP, { cop: true })}). ¿La guardamos así?
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonthTargetInputCOP(selectedMonthTargetCOP);
+                      setConfirmMonthTargetOutOfRange(false);
+                      setIsEditingMonthTarget(true);
+                    }}
+                    className="font-semibold text-[#501f92] hover:underline cursor-pointer"
+                  >
+                    Ajustar la meta de {selectedMonthShort}
+                  </button>
+                  {isMonthTargetAdjusted && (
+                    <button
+                      type="button"
+                      onClick={handleResetMonthTarget}
+                      className="text-[#501f92] hover:underline flex items-center gap-1 cursor-pointer"
+                      title="Volver a 1/12 de la meta anual"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Volver a la meta base</span>
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -688,14 +732,14 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
                 <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#f8fafc] border border-[#f1f5f9]">
                   <span className="text-xs text-[#64748b]">Total acumulado facturado:</span>
                   <strong className="text-xs sm:text-sm font-black text-[#0f172a] font-mono">
-                    {formatCurrency(ytdMetrics.ytdSoldTotal)}
+                    {formatMillions(ytdMetrics.ytdSoldTotal)}
                   </strong>
                 </div>
 
                 <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#f8fafc] border border-[#f1f5f9]">
                   <span className="text-xs text-[#64748b]">Meta esperada a la fecha:</span>
                   <strong className="text-xs sm:text-sm font-bold text-[#64748b] font-mono">
-                    {formatCurrency(ytdMetrics.ytdTargetExpected)}
+                    {formatMillions(ytdMetrics.ytdTargetExpected)}
                   </strong>
                 </div>
               </div>
