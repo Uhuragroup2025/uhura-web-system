@@ -137,3 +137,62 @@ export function splitHobbies(text: string | undefined): string[] {
 }
 
 export const joinHobbies = (items: string[]) => items.join(', ');
+
+/* ───────────── Efecto wow del lanzamiento (12 Dic 2026, §36.6) ───────────── */
+
+/** ¿Hizo la bienvenida en esta ronda? (después del último lanzamiento, o alguna vez si no se ha lanzado). */
+export function arrivedSinceLaunch(user: UserItem, launchAt: string | null): boolean {
+  if (!user.welcomeCompletedAt) return false;
+  if (!launchAt) return true;
+  return new Date(user.welcomeCompletedAt).getTime() >= new Date(launchAt).getTime();
+}
+
+/**
+ * «Eres la persona #N en llegar a la Colonia»: cuántas personas (activas o invitadas) ya hicieron la bienvenida en esta
+ * ronda, más quien la está terminando. En producción, el backend da el número al guardar `welcome_completed_at`
+ * (así dos personas que terminan a la vez no quedan con el mismo).
+ */
+export function arrivalNumber(users: UserItem[], launchAt: string | null, meId: string): { n: number; total: number } {
+  const active = users.filter((u) => u.status !== 'Inactive');
+  const arrived = active.filter((u) => u.id !== meId && arrivedSinceLaunch(u, launchAt)).length;
+  return { n: arrived + 1, total: Math.max(active.length, arrived + 1) };
+}
+
+/** ECO reacciona al primer gusto elegido, en la pantalla del propósito. Uhura puede ajustar los textos. */
+const HOBBY_REACTIONS: Record<string, string> = {
+  'k-dramas': '¿Fan de los K-dramas? 📺 Yo también, sin spoilers.',
+  'fútbol': '¿Fútbol? ⚽ Ya tenemos tema para el lunes.',
+  anime: '¿Anime? 🍥 Tenemos que hablar de eso.',
+  conciertos: '¿Conciertos? 🎤 Avísame del próximo.',
+  gym: '¿Gym? 💪 Yo también entreno: cargando horas.',
+  gaming: '¿Gaming? 🎮 Respeto total.',
+  viajar: '¿Viajar? ✈️ Llévame en la maleta.',
+  leer: '¿Leer? 📚 Me caes muy bien.',
+  tennis: '¿Tennis? 🎾 Buen saque.',
+  playa: '¿Playa? 🏖️ Yo también sueño con vacaciones.',
+  podcasts: '¿Podcasts? 🎧 Pásame tu favorito.',
+  'café': '¿Café? ☕ Somos dos.'
+};
+
+export function ecoReaction(hobby: string | undefined): string | null {
+  const h = hobby?.trim();
+  if (!h) return null;
+  const key = norm(h);
+  return HOBBY_REACTIONS[key] || `¿${h}? Me encanta saberlo.`;
+}
+
+/** Pantalla en vivo para la sesión del lanzamiento (?app=eco&colonia-vivo=1): solo esa vista, para proyectar. */
+export const COLONIA_LIVE_PARAM = 'colonia-vivo';
+export function isColoniaLiveWindow(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get(COLONIA_LIVE_PARAM) === '1';
+  } catch {
+    return false;
+  }
+}
+export function coloniaLiveUrl(): string {
+  const url = new URL(window.location.href);
+  url.search = `?app=eco&${COLONIA_LIVE_PARAM}=1`;
+  url.hash = '';
+  return url.toString();
+}

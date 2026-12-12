@@ -531,7 +531,8 @@ export const initialUsers: UserItem[] = [
     avatarBg: 'bg-[#0284c7]',
     avatarUrl: '/assets/team/luisa-fernanda-urazan.webp',
     role: 'Member',
-    status: 'Active',
+    // Ya no trabaja en Uhura (12 Dic 2026): inactiva, no cuenta en la bienvenida ni en «La Colonia en vivo».
+    status: 'Inactive',
     tasksCount: 5,
     joinedDate: '04 Abr 2022',
     capacityHours: 40,
@@ -921,7 +922,14 @@ export const initialUsers: UserItem[] = [
     birthDateFormatted: '22 de Sep',
     anniversaryDate: '2026-02-12',
     anniversaryYears: 1,
-    hobbies: 'Pausar la mente, ir a la montaña o lugares con naturaleza, salir a montar bici, aprender a patinar, ir a eventos culturales, hacer música, ir a conciertos de músicos locales, comer en lugares lindos. Muy importante para mi es ayudar en fundaciones y voluntariados con causas sociales, también viajar, y estar con mi familia y amigos.'
+    hobbies: 'Pausar la mente, ir a la montaña o lugares con naturaleza, salir a montar bici, aprender a patinar, ir a eventos culturales, hacer música, ir a conciertos de músicos locales, comer en lugares lindos. Muy importante para mi es ayudar en fundaciones y voluntariados con causas sociales, también viajar, y estar con mi familia y amigos.',
+    // Ejemplo (12 Dic 2026): de vacaciones el día del lanzamiento; las fechas son de ejemplo.
+    vacationStatus: {
+      onVacation: true,
+      startDate: '2026-12-11',
+      returnDate: '2027-01-12',
+      note: 'Vacaciones aprobadas. Regresa el 12 de Ene.'
+    }
   },
   {
     id: 'u-18',

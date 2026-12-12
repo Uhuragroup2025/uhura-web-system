@@ -113,6 +113,7 @@ import { formatMillions } from '../utils/formatters';
 import { GuidedTour } from '../components/taskflow/onboarding/GuidedTour';
 import { WelcomeFlow } from '../components/taskflow/onboarding/WelcomeFlow';
 import {
+  arrivalNumber,
   needsWelcome,
   saveWelcomeProfile,
   useWelcomeLaunchAt,
@@ -4240,7 +4241,14 @@ export const TaskFlowPrototype: React.FC = () => {
         />
       )}
 
-      {welcomeOpen && <WelcomeFlow key={currentUser.id} user={welcomeUser} onComplete={completeWelcome} />}
+      {welcomeOpen && (
+        <WelcomeFlow
+          key={currentUser.id}
+          user={welcomeUser}
+          onComplete={completeWelcome}
+          arrival={arrivalNumber(users.map(withWelcomeProfile), welcomeLaunchAt, currentUser.id)}
+        />
+      )}
 
       <DevQaRoleSimulator
         currentUser={currentUser}

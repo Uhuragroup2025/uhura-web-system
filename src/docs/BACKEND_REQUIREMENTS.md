@@ -2274,7 +2274,7 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 
 | # | Pantalla | Qué pide | Dónde se guarda | Obligatorio |
 |---|---|---|---|---|
-| 1 | «¡Bienvenido/a a ECO, {nombre}!» | Nada. ECO se presenta en primera persona: «Soy ECO y mi nombre viene de Espacio de Creación y Operaciones…» y cierra, en negrita y separada del párrafo, con «Pero primero quiero conocerte. ¿Me cuentas un poco de ti?». Botón «Empezar». | — | — |
+| 1 | «¡Hola, {nombre}!» y debajo «Te doy la bienvenida a ECO» (saludo sin género: ECO no sabe si la persona es mujer u hombre y no lo adivina por el nombre; cambio del 12 Dic 2026, antes decía «¡Bienvenido/a a ECO, {nombre}!») | Nada. ECO se presenta en primera persona: «Soy ECO y mi nombre viene de Espacio de Creación y Operaciones…» y cierra, en negrita y separada del párrafo, con «Pero primero quiero conocerte. ¿Me cuentas un poco de ti?». Botón «Empezar». | — | — |
 | 2 | «¿Cuáles son tus gustos y pasatiempos?» | Pocos gustos sugeridos, en palabras cortas con emoji, tono Gen Z y los deportes repartidos (📺 K-dramas, ⚽ Fútbol, 🍥 Anime, 🎤 Conciertos, 💪 Gym, 🎮 Gaming, ✈️ Viajar, 📚 Leer, 🎾 Tennis, 🏖️ Playa, 🎧 Podcasts, ☕ Café; el emoji es solo visual y se guarda el nombre), en burbujas pequeñas, y un campo para que cada quien escriba los suyos. Las opciones son solo los sugeridos y lo que la persona escriba: los gustos que ya tenía en su perfil no se muestran como opciones (no deben verse frases de otras personas). Todas las burbujas empiezan sin marcar. Al tocar una se pone blanca y sube a «tu constelación»; al tocarla allá se quita. Solo se guardan los que quedan en la constelación y reemplazan los gustos que tenía el perfil. Se guardan en un solo texto separado por comas; una coma dentro de paréntesis no separa («viajar (pulseras, collares)» es un solo gusto). | `users.hobbies` | Sí |
 | 3 | «¿Cuál es tu propósito o sueño?» | Texto. | `users.personal_dream` | Sí |
 | 4 | «¿Tienes mascotas? ¿Cómo se llaman?» | Texto, o el botón «No tengo mascotas» (guarda vacío y pasa a la siguiente). | `users.pet_names` | Una de las dos |
@@ -2358,3 +2358,52 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 
 * Los textos están en `onboarding/tourSteps.ts` (`MODULE_GUIDES`). Uhura puede ajustarlos.
 * El último paso de la guía de bienvenida avisa que cada módulo tiene su guía.
+
+### 36.8 Efecto «wow» de la bienvenida (12 Dic 2026, propuesta)
+Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equipo, no solo un formulario. Son 5 mejoras sobre la bienvenida de §36.6. **Es una propuesta en evaluación (rama `uhura/bienvenida-wow-2026-12-12`)**: se pide a Indunova por separado, después de la bienvenida básica, y cada una se puede hacer o dejar sola.
+
+| # | Qué es | Dónde | Cómo funciona |
+|---|---|---|---|
+| 1 | «Eres la persona #N en llegar a la Colonia» | Última pantalla (carnet) | El texto de arriba dice «Eres la persona #N en llegar a la Colonia» y el carnet lleva una etiqueta lima «#N en llegar» junto a «✦ Este soy yo en Uhura». N = personas que ya terminaron la bienvenida en esta ronda + 1. (No se muestra «de M»: el total de la sesión lo decide quien proyecta, ver #5.) |
+| 2 | Confeti | Última pantalla | Al aparecer el carnet cae una lluvia de confeti en colores de marca (lima, violeta, cian, lavanda, morado y blanco), una sola vez, en unos 3 segundos. No tapa los botones. |
+| 3 | «Guardar mi carnet» | Última pantalla | Botón debajo del carnet. Crea una imagen PNG del carnet (nombre `carnet-colonia-{nombre}.png`). En el celular abre «Compartir» (WhatsApp, Instagram, galería); en computador la descarga. Si falla, dice «No se pudo guardar. Tómale una captura de pantalla.» Reemplaza el texto «📸 Tómale una captura…». |
+| 4 | ECO reacciona a tus gustos | Pantalla de gustos (la misma donde los elige) | Una burbuja blanca debajo de ECO, sobre la pregunta. Antes de elegir dice «Toca uno y te digo qué pienso 👀». **Cada vez que la persona toca o escribe un gusto**, ECO responde con la frase de ese gusto (ver tabla). Si quita el último que eligió, responde al que queda de último; si quita todos, vuelve al texto inicial. Si el gusto lo escribió ella, dice «¿{gusto}? Me encanta saberlo.» (Ajuste de Uhura, 12 Dic 2026: antes salía en la pantalla siguiente.) |
+| 5 | «La Colonia en vivo» | Pestaña aparte, para proyectar | Pantalla 16:9 para la sesión del lanzamiento: contador grande «N de M ya llegaron a la Colonia», barra de avance, la constelación del equipo (cada persona es una estrella que se enciende con su foto y nombre al terminar la bienvenida, unidas en el orden de llegada) y los mini carnets de las 3 personas que acaban de llegar (foto, nombre, cargo y área, 3 gustos con emoji y el propósito). Cuando llegan todos los que cuentan ese día: lluvia grande de confeti (unos 5 s, una sola vez) y en el centro «¡Toda la Colonia llegó! 🎉 · {M} de {M} · Le damos la bienvenida a todo el equipo»; luego el encabezado queda con «¡Toda la Colonia llegó!». No hay confeti por cada persona que llega (solo el brillo de su estrella). |
+
+**Frases de ECO (#4)** — Uhura puede ajustarlas:
+
+| Gusto | Frase |
+|---|---|
+| K-dramas | ¿Fan de los K-dramas? 📺 Yo también, sin spoilers. |
+| Fútbol | ¿Fútbol? ⚽ Ya tenemos tema para el lunes. |
+| Anime | ¿Anime? 🍥 Tenemos que hablar de eso. |
+| Conciertos | ¿Conciertos? 🎤 Avísame del próximo. |
+| Gym | ¿Gym? 💪 Yo también entreno: cargando horas. |
+| Gaming | ¿Gaming? 🎮 Respeto total. |
+| Viajar | ¿Viajar? ✈️ Llévame en la maleta. |
+| Leer | ¿Leer? 📚 Me caes muy bien. |
+| Tennis | ¿Tennis? 🎾 Buen saque. |
+| Playa | ¿Playa? 🏖️ Yo también sueño con vacaciones. |
+| Podcasts | ¿Podcasts? 🎧 Pásame tu favorito. |
+| Café | ¿Café? ☕ Somos dos. |
+
+**«La Colonia en vivo» (#5)**
+* **Quién la abre:** solo **system_admin**, con el botón «Abrir «La Colonia en vivo»» de la franja «Bienvenida lanzada el…» (Equipo & Accesos › Directorio). Se abre en una pestaña nueva para ponerla en pantalla completa en el proyector o en la llamada.
+* **De dónde lee:** personas no inactivas con `welcome_completed_at` igual o posterior a `org.welcome_launch_at`, en orden de llegada, con sus gustos y propósito. Se refresca sola cada pocos segundos (en producción basta con consultar cada 3–5 s; no hace falta tiempo real).
+* **Solo muestra lo que la persona ya compartió en su carnet** (nada de horas, cargas ni datos de clientes).
+* **Quién cuenta (12 Dic 2026):** el contador es «N de M», donde M = las personas que se esperan ese día:
+  * **Inactivas** (ya no trabajan en Uhura): no aparecen. Ejemplo: Luisa Fernanda Urazán, inactiva en Equipo & Accesos.
+  * **De vacaciones ese día** (estado «De vacaciones» del perfil, con fechas): salen como estrella tenue con 🏖️ y no cuentan.
+  * **«¿Quién cuenta hoy?»:** botón de la pantalla que abre la lista del equipo con casillas. Quien proyecta quita a quien no estará en la sesión (por ejemplo, un socio). Solo cambia esta pantalla, no el resto de ECO. Quien está de vacaciones sale sin marcar y no se puede cambiar.
+  * Si alguien que no contaba igual hace su bienvenida, se enciende y pasa a contar.
+
+**Datos nuevos para backend**
+* **Número de llegada (#1):** al guardar `welcome_completed_at` de esta ronda, el backend asigna `welcome_arrival_number` (siguiente número de la ronda) y lo devuelve. Así dos personas que terminan a la vez no quedan con el mismo número. Se reinicia en cada lanzamiento.
+* **Pantalla en vivo (#5):** un endpoint de lectura solo para system_admin con la lista del equipo activo (id, nombre, foto, cargo, área, si está de vacaciones hoy) y las llegadas de la ronda (gustos, propósito, número y hora). La lista de «¿Quién cuenta hoy?» puede guardarse en el navegador de quien proyecta (en el prototipo, `eco_colonia_live_excluded`); no necesita backend.
+* **#2, #3 y #4 son solo de pantalla:** no guardan nada nuevo. La imagen del carnet (#3) se crea en el navegador; no se sube al servidor.
+
+**Accesibilidad y movimiento:** con «reducir movimiento» del sistema, el confeti no sale y las demás animaciones quedan quietas. La reacción de ECO es texto normal (lo leen los lectores de pantalla). «Guardar mi carnet» avisa el resultado con texto, no solo con color.
+
+**Probado en el prototipo:** la pantalla de gustos con la burbuja de ECO cabe sin scroll (375×667 se reduce al 85 %). La pantalla del carnet, con el botón y la etiqueta nuevos, sigue cabiendo sin scroll (375×667 se reduce al 75 %, 375×812 y 1280×800). La imagen guardada sale completa: foto, datos, gustos, propósito, mascotas y «#N en llegar».
+
+**Referencia en el prototipo:** `onboarding/WelcomeFlow.tsx` (número, confeti, «Guardar mi carnet» con `html-to-image` y reacción de ECO en la pantalla de gustos), `onboarding/welcome.ts` (`arrivalNumber`, `ecoReaction`, ruta de la pantalla en vivo), `onboarding/ColoniaLiveWindow.tsx` (pantalla en vivo), `main.tsx` (ruta `?app=eco&colonia-vivo=1`), `UsersView.tsx` (botón), `index.css` (animaciones). En el prototipo, la pantalla en vivo lee las respuestas guardadas en el navegador y tiene un botón «Simular llegadas (solo prototipo)» para verla con todo el equipo; ese botón y sus datos de ejemplo no van a producción.

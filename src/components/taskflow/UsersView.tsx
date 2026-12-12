@@ -3,7 +3,7 @@ import { UserItem, UserRole, UserStatus, OrbitAccessLevel, TeamAbsenceEvent } fr
 import { GoogleCalendarIntegrationCard, CalendarSyncState, UnmatchedCalendarEvent } from './integrations/GoogleCalendarIntegrationCard';
 import { UserProfileView } from './UserProfileView';
 import { UserAvatar } from './UserAvatar';
-import { launchWelcome, needsWelcome, useWelcomeLaunchAt } from './onboarding/welcome';
+import { coloniaLiveUrl, launchWelcome, needsWelcome, useWelcomeLaunchAt } from './onboarding/welcome';
 import {
   User,
   UserCheck,
@@ -23,7 +23,8 @@ import {
   XCircle,
   Lock,
   Plug,
-  Rocket
+  Rocket,
+  Sparkles
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
 import { userRoleLabel } from './userRoleLabel';
@@ -297,6 +298,15 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 Bienvenida lanzada el <strong>{formatLaunch(welcomeLaunchAt)}</strong> ·{' '}
                 {welcomePendingCount === 0 ? 'todo el equipo ya la hizo' : `${welcomePendingCount} ${welcomePendingCount === 1 ? 'persona la tiene pendiente' : 'personas la tienen pendiente'}`}
               </span>
+              {/* Pantalla para proyectar en la sesión: el equipo llegando a la Colonia en vivo (§36.6) */}
+              <button
+                type="button"
+                onClick={() => window.open(coloniaLiveUrl(), '_blank', 'noopener')}
+                className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#501f92] text-white text-[11.5px] font-bold hover:bg-[#381566] transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Abrir «La Colonia en vivo»
+              </button>
             </div>
           )}
           {/* Filter Row */}
