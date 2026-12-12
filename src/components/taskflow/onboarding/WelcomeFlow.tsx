@@ -215,9 +215,9 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
     else document.getElementById('eco-welcome-title')?.focus({ preventScroll: true });
   }, [step]);
 
-  // Teclado del celular abierto: la bienvenida ocupa solo la parte visible (encima del teclado) y ECO se esconde,
-  // así la pregunta, el campo y «Siguiente» quedan a la vista.
-  const keyboard = useKeyboardViewport();
+  // Escribiendo en el celular: ECO se esconde y la pregunta y el campo suben, así el teclado no los tapa.
+  // Depende de que el campo tenga el foco (no solo del alto de la pantalla): al tocar ✓ todo vuelve a su lugar.
+  const keyboard = usePhoneTyping(rootRef);
 
   // El propósito crece con lo que escribes.
   useLayoutEffect(() => {
@@ -343,7 +343,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
       aria-modal="true"
       aria-labelledby="eco-welcome-title"
       className={`eco-welcome fixed inset-0 z-[190] overflow-hidden flex flex-col ${leaving ? 'eco-welcome-out pointer-events-none' : ''}`}
-      style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: 'auto' } : undefined}
+      style={keyboard?.height ? { height: keyboard.height, bottom: 'auto' } : undefined}
     >
       <WelcomeSky step={step} />
       <p className="sr-only" aria-live="polite">
@@ -371,7 +371,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
         </div>
 
         {/* Cada pantalla cabe completa en el alto disponible, sin scroll (se encoge un poco en celulares bajos). */}
-        <FitToScreen>
+        <FitToScreen top={!!keyboard}>
           {step !== 'listo' && !keyboard && (
             <div className="relative mx-auto mb-4">
               {step === 'hola' && (
@@ -742,38 +742,44 @@ const PROPOSITO_WAVES: WaveLine[] = [
 const MIN_FIT = 0.72;
 
 /**
- * Alto visible cuando el teclado del celular está abierto (iPhone no achica la página: el teclado la tapa).
- * Devuelve null si no hay teclado abierto.
+ * ¿La persona está escribiendo en el celular? Sí, mientras un campo de la bienvenida tiene el foco en una pantalla
+ * táctil. Si además el teclado achica la parte visible (iPhone), devuelve ese alto para que «Siguiente» quede encima.
+ * Al cerrar el teclado (✓) el campo pierde el foco y todo vuelve a su lugar de inmediato.
+ * Antes se adivinaba solo por el alto de la pantalla y en iPhone se quedaba «pegado» al cerrar el teclado.
  */
-function useKeyboardViewport(): { height: number; top: number } | null {
-  const [vp, setVp] = useState<{ height: number; top: number } | null>(null);
+function usePhoneTyping(rootRef: React.RefObject<HTMLDivElement | null>): { height: number | null } | null {
+  const [typing, setTyping] = useState(false);
+  const [visibleHeight, setVisibleHeight] = useState<number | null>(null);
   useEffect(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches) return;
+    const isField = (el: Element | null) =>
+      !!el && !!rootRef.current?.contains(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+    const onFocusIn = (e: FocusEvent) => setTyping(isField(e.target as Element));
+    // Al salir del campo, se espera un instante por si el foco pasa a otro campo.
+    const onFocusOut = () => window.setTimeout(() => setTyping(isField(document.activeElement)), 0);
     const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => {
-      const open = window.innerHeight - vv.height > 120;
-      setVp((prev) => {
-        if (!open) return null;
-        const next = { height: Math.round(vv.height), top: Math.round(vv.offsetTop) };
-        return prev && prev.height === next.height && prev.top === next.top ? prev : next;
-      });
+    const onResize = () => {
+      if (!vv) return;
+      const shrunk = window.innerHeight - vv.height > 120;
+      setVisibleHeight(shrunk ? Math.round(vv.height) : null);
     };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    vv?.addEventListener('resize', onResize);
     return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      vv?.removeEventListener('resize', onResize);
     };
-  }, []);
-  return vp;
+  }, [rootRef]);
+  return typing ? { height: visibleHeight } : null;
 }
 
 /**
  * Ajusta la pantalla al alto disponible: si el contenido no cabe, lo encoge con transform (no cambia el diseño)
  * y lo deja centrado. Se vuelve a medir cuando cambia el contenido (gustos que se agregan) o el tamaño de la ventana.
  */
-const FitToScreen: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const FitToScreen: React.FC<{ children: React.ReactNode; top?: boolean }> = ({ children, top = false }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ scale: number; height: number; scroll: boolean }>({ scale: 1, height: 0, scroll: false });
@@ -799,7 +805,7 @@ const FitToScreen: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   return (
     <div ref={boxRef} className={`relative flex-1 min-h-0 flex flex-col ${fit.scroll ? 'overflow-y-auto' : ''}`}>
-      <div className="my-auto shrink-0 w-full" style={fit.scroll || !fit.height ? undefined : { height: fit.height * fit.scale }}>
+      <div className={`${top ? '' : 'my-auto'} shrink-0 w-full`} style={fit.scroll || !fit.height ? undefined : { height: fit.height * fit.scale }}>
         <div
           ref={innerRef}
           className="py-4 flex flex-col"
