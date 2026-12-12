@@ -36,6 +36,12 @@ interface TaskflowHeaderProps {
   alerts?: typeof orbitOperationalAlerts;
   onUpdateAlerts?: React.Dispatch<React.SetStateAction<typeof orbitOperationalAlerts>>;
   onOpenMyProfile?: () => void;
+  /** Abre la guía de bienvenida (§36). */
+  onStartTour?: () => void;
+  /** Nombre del módulo abierto, si tiene guía propia (§36.7). */
+  moduleGuideLabel?: string;
+  /** Abre la guía del módulo abierto. */
+  onStartModuleGuide?: () => void;
   todayTimeLogs?: TimeLog[];
   onOpenManualLog?: () => void;
   onNavigateToCapacity?: () => void;
@@ -62,6 +68,9 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
   alerts,
   onUpdateAlerts,
   onOpenMyProfile,
+  onStartTour,
+  moduleGuideLabel,
+  onStartModuleGuide,
   todayTimeLogs = [],
   onOpenManualLog,
   onNavigateToCapacity
@@ -200,7 +209,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
       </div>
 
       {/* Center: Global Task Search Bar */}
-      <div ref={searchContainerRef} className="relative flex-1 min-w-[120px] max-w-none sm:max-w-xs md:max-w-sm lg:max-w-md mx-1">
+      <div ref={searchContainerRef} data-tour="buscar" className="relative flex-1 min-w-[120px] max-w-none sm:max-w-xs md:max-w-sm lg:max-w-md mx-1">
         <div className="relative">
           <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${isDarkTheme ? 'text-white/40' : 'text-[#94a3b8]'}`} />
           <input
@@ -293,6 +302,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
         {/* Cápsula de Tiempos de Hoy */}
         <div ref={dailyProgressRef} className="sm:relative shrink-0">
           <button
+            data-tour="hoy"
             onClick={() => setDailyProgressOpen(!dailyProgressOpen)}
             className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-[#f8fafc] hover:bg-[#f1f5f9] border border-[#e2e8f0] hover:border-[#cbd5e1] shadow-2xs transition-all cursor-pointer shrink-0"
             title="Ver tiempos registrados hoy"
@@ -486,6 +496,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
             }}
             className="p-2 rounded-xl text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] transition-colors relative cursor-pointer"
             aria-label="Ver alertas operativas"
+            data-tour="alertas"
           >
             <Bell className="w-5 h-5" />
             {unreadCount > 0 && (
@@ -588,6 +599,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
           <button
             type="button"
             onClick={() => setProfileMenuOpen((prev) => !prev)}
+            data-tour="perfil"
             className="flex items-center gap-2 rounded-xl p-1 hover:bg-[#f8fafc] transition-colors cursor-pointer group"
             title="Ver o editar mi perfil"
           >
@@ -643,6 +655,32 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                   </div>
                   <Edit3 className="w-3.5 h-3.5 text-[#94a3b8] group-hover:text-[#501f92]" />
                 </button>
+                {onStartModuleGuide && moduleGuideLabel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onStartModuleGuide();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-bold text-[#0f172a] hover:bg-[#f5f3ff] hover:text-[#501f92] transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#501f92]" />
+                    <span>Ver la guía de {moduleGuideLabel}</span>
+                  </button>
+                )}
+                {onStartTour && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onStartTour();
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-bold text-[#0f172a] hover:bg-[#f5f3ff] hover:text-[#501f92] transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#501f92]" />
+                    <span>{onStartModuleGuide && moduleGuideLabel ? 'Guía de bienvenida de ECO' : 'Ver la guía de ECO'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

@@ -1060,6 +1060,8 @@ export interface UserItem {
   mustChangePassword?: boolean;        // Debe cambiar la contraseña temporal al entrar
   /** Inducción paso a paso terminada (§35). No bloquea el acceso: el comité ve quién la tiene pendiente. */
   inductionCompletedAt?: string | null;
+  /** «Bienvenida a ECO» terminada (§36.6). Si está vacía o es anterior al lanzamiento de la organización, vuelve a salir. */
+  welcomeCompletedAt?: string | null;
   utilizedPercent?: number;
   jobTitle?: string;
   officialRole?: StandardUhuraRole; // Rol cotizable principal (compatibilidad)

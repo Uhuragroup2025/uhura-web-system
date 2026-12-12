@@ -256,7 +256,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
         {/* Fila 1: Selector de Modo (Mis Tareas vs Equipo) + Botón Nueva Tarea */}
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
-          <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
+          <div data-tour="tareas-modo" className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
             <button
               onClick={() => setViewMode('my')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
@@ -296,6 +296,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
 
           {onOpenNewTaskModal && (
             <button
+              data-tour="tareas-nueva"
               onClick={onOpenNewTaskModal}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
             >
@@ -306,7 +307,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
         </div>
 
         {/* Fila 2: Búsqueda Ancho Completo */}
-        <div className="relative w-full">
+        <div data-tour="tareas-buscar" className="relative w-full">
           <Search className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -322,7 +323,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
         </div>
 
         {/* Fila 3: Tabs de Estado + Selectores de Proyecto y Asignado */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+        <div data-tour="tareas-estados" className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
           {/* Status Tabs */}
           <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl shrink-0 overflow-x-auto max-w-full">
             <button
@@ -401,7 +402,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
       </div>
 
       {/* Mobile Task Cards (Mobile View - md:hidden) */}
-      <div className="block md:hidden space-y-2.5">
+      <div data-tour="tareas-lista" className="block md:hidden space-y-2.5">
         {filteredTasks.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 border border-[#e2e8f0]">{renderEmpty()}</div>
         ) : (
@@ -595,7 +596,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
       </div>
 
       {/* Task List Table (Desktop View - hidden md:block) */}
-      <div className="hidden md:block bg-white rounded-2xl border border-[#e2e8f0] shadow-xs overflow-hidden">
+      <div data-tour="tareas-lista" className="hidden md:block bg-white rounded-2xl border border-[#e2e8f0] shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>

@@ -275,7 +275,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
         <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
           {/* Popover / Tooltip: ¿Cómo funciona el catálogo? ⓘ */}
-          <div className="relative" ref={flowInfoRef}>
+          <div data-tour="servicios-ayuda" className="relative" ref={flowInfoRef}>
             <button
               type="button"
               onClick={(e) => {
@@ -349,7 +349,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
       </div>
 
       {/* Barra Unificada de Búsqueda + Filtros (Sin chips gigantes) */}
-      <div className="bg-white p-3 sm:p-3.5 rounded-2xl border border-[#e2e8f0] shadow-xs flex flex-col sm:flex-row items-center gap-2.5">
+      <div data-tour="servicios-filtros" className="bg-white p-3 sm:p-3.5 rounded-2xl border border-[#e2e8f0] shadow-xs flex flex-col sm:flex-row items-center gap-2.5">
         {/* Campo de búsqueda */}
         <div className="relative flex-1 w-full">
           <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-[#94a3b8]" />
@@ -406,7 +406,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
 
       {/* Lista Compacta de Plantillas con Progressive Disclosure */}
       {filteredTemplates.length === 0 ? (
-        <div className="bg-white p-12 text-center rounded-2xl border border-[#e2e8f0] space-y-3">
+        <div data-tour="servicios-lista" className="bg-white p-12 text-center rounded-2xl border border-[#e2e8f0] space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#f1f5f9] flex items-center justify-center mx-auto text-[#94a3b8]">
             <BookOpen className="w-6 h-6" />
           </div>
@@ -427,7 +427,7 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div data-tour="servicios-lista" className="space-y-2.5">
           {filteredTemplates.map((tmpl) => {
             const isExpanded = !!expandedCards[tmpl.id];
             const catMeta = TEMPLATE_CATEGORIES.find((c) => c.key === tmpl.category);

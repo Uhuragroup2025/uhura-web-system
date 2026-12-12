@@ -1594,6 +1594,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     setOppModalMode(hubspotConnected ? 'hubspot' : 'manual');
                     setIsNewOppModalOpen(true);
                   }}
+                  data-tour="nb-nuevo"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-xs font-bold text-white shadow-2xs transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
@@ -1605,7 +1606,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         </div>
 
         {/* Línea Resumen de Contexto (Una sola línea ejecutiva) */}
-        <div className="bg-white px-4 py-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div data-tour="nb-pipeline" className="bg-white px-4 py-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-[#475569] font-medium flex-wrap">
             <span className="font-bold text-[#0f172a]">{porDimensionarCount} por dimensionar</span>
             <span className="text-[#cbd5e1]">·</span>
@@ -1623,7 +1624,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         </div>
 
         {/* Search & Filter Bar con Toggle de Vista (Tabla vs Tarjetas) */}
-        <div className="bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div data-tour="nb-filtros" className="bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8]" />
             <input
@@ -1691,7 +1692,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
         {/* Opportunities Listing: Table View or Cards View */}
         {filteredOpps.length === 0 ? (
-          <div className="bg-white p-12 text-center rounded-2xl border border-dashed border-[#cbd5e1] space-y-3">
+          <div data-tour="nb-lista" className="bg-white p-12 text-center rounded-2xl border border-dashed border-[#cbd5e1] space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-[#501f92]/10 text-[#501f92] flex items-center justify-center mx-auto">
               <Target className="w-6 h-6" />
             </div>
@@ -1704,7 +1705,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           </div>
         ) : viewMode === 'table' ? (
           /* TABLA OPERATIVA COMPACTA (Recomendada para Comercial & Líderes) */
-          <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-2xs overflow-hidden">
+          <div data-tour="nb-lista" className="bg-white rounded-2xl border border-[#e2e8f0] shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
@@ -2537,6 +2538,34 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     </span>
                     <span className="text-xs font-bold text-[#501f92]">{activeQuote.currency || 'COP'}</span>
                   </div>
+                  {Boolean(activeQuote.totalQuotedValue || activeQuote.totalQuotedValueCOP) && (
+                    <span className="text-[10.5px] text-[#64748b] block">Sin IVA · precio oficial</span>
+                  )}
+                  {/* Moneda cotizada al cliente (11 Dic 2026, §35.4): por cada moneda distinta de COP, el valor y la tasa fija.
+                      Informativo: la rentabilidad y HubSpot usan el valor en COP sin IVA. */}
+                  {(() => {
+                    const byCurrency = new Map<string, { value: number; rates: Set<number> }>();
+                    (activeQuote.commercialStructure || []).forEach((sv) => {
+                      if (!sv.billingCurrency || sv.billingCurrency === 'COP' || sv.hubspotDealStage === 'Cierre perdido') return;
+                      const entry = byCurrency.get(sv.billingCurrency) || { value: 0, rates: new Set<number>() };
+                      entry.value += sv.billingValue || 0;
+                      if (sv.quoteExchangeRate) entry.rates.add(sv.quoteExchangeRate);
+                      byCurrency.set(sv.billingCurrency, entry);
+                    });
+                    if (byCurrency.size === 0) return null;
+                    return (
+                      <div className="space-y-0.5" aria-label="Moneda cotizada al cliente">
+                        {[...byCurrency.entries()].map(([currency, { value, rates }]) => (
+                          <span key={currency} className="text-[11px] text-[#475569] block">
+                            Cotizado al cliente: <strong className="text-[#0f172a]">{currency} {value.toLocaleString('es-CO', { maximumFractionDigits: 2 })}</strong>
+                            {rates.size === 1
+                              ? ` · tasa ${[...rates][0].toLocaleString('es-CO')} COP`
+                              : rates.size > 1 ? ' · varias tasas (ver Cotización)' : ''}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {Boolean(activeQuote.totalQuotedValue || activeQuote.totalQuotedValueCOP) && (
                     <div className="pt-2 border-t border-[#e9d5ff]/80 text-[11px] text-[#64748b] space-y-1">
@@ -3476,7 +3505,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         {isFixed ? (
                           <div className="space-y-1">
                             <label className="font-semibold text-[#475569] block text-xs">
-                              Valor total del servicio (COP, precio oficial): <span className="text-red-500">*</span>
+                              Valor total del servicio (COP, sin IVA): <span className="text-red-500">*</span>
                             </label>
                             <MoneyInput
                               placeholder="0"
@@ -3493,7 +3522,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                             <div className="space-y-1">
                               <label className="font-semibold text-[#475569] block text-xs">
-                                Valor mensual (COP, precio oficial): <span className="text-red-500">*</span>
+                                Valor mensual (COP, sin IVA): <span className="text-red-500">*</span>
                               </label>
                               <MoneyInput
                                 placeholder="0"
