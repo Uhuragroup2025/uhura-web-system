@@ -2317,11 +2317,13 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 * `users.welcome_completed_at` (fecha y hora, vacía por defecto).
 * `org.welcome_launch_at` (fecha y hora de la organización, vacía por defecto).
 * **Regla:** la bienvenida sale si `welcome_completed_at` está vacío o es anterior a `org.welcome_launch_at`.
+* **Cuándo se revisa la regla (aclarado el 12 Dic 2026):** cada vez que la persona carga cualquier pantalla de ECO (abre la app o la PWA, recarga o cambia de módulo), no solo al iniciar sesión. Así, quien ya tiene la sesión abierta **no tiene que cerrarla**: después del lanzamiento, en la siguiente pantalla que cargue, ECO la lleva a la bienvenida. No hace falta que aparezca encima de una pantalla que la persona ya tiene abierta.
+* **El enlace de contraseña es otra cosa:** «Enviar enlace por correo» o la contraseña temporal solo sirven para entrar (§16.1.1). No inician la bienvenida; la bienvenida sale después, sola, por la regla de arriba.
 * **Excepción de system_admin:** el lanzamiento no aplica para el administrador del sistema. Solo la ve si nunca la ha hecho.
 
 **«Lanzar bienvenida al equipo»** (Equipo & Accesos, pestaña Directorio)
 * Solo lo ve y lo usa **system_admin** (el backend también lo valida).
-* Pide confirmación: «¿Lanzar la bienvenida al equipo?». Al confirmar, `org.welcome_launch_at` = ahora. A todos menos system_admin les vuelven a salir la bienvenida y la guía en su próximo ingreso, aunque ya hubieran entrado (sirve para quienes hicieron pruebas antes del lanzamiento).
+* Pide confirmación: «¿Lanzar la bienvenida al equipo?». Al confirmar, `org.welcome_launch_at` = ahora. A todos menos system_admin les vuelven a salir la bienvenida y la guía, aunque ya hubieran entrado (sirve para quienes hicieron pruebas antes del lanzamiento).
 * Después de lanzarla, el Directorio muestra «Bienvenida lanzada el {fecha y hora} · N personas la tienen pendiente».
 * En la columna «Inducción» de cada persona se ve también «Bienvenida ✓ {fecha}» o «Bienvenida pendiente».
 
