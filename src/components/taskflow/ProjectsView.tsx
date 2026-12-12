@@ -3318,7 +3318,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       />
 
       {/* Search, Filters & Action Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs">
+      <div data-tour="proyectos-filtros" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs">
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#94a3b8] shrink-0" />
           <input
@@ -3371,6 +3371,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
           {onOpenNewProjectModal && (
           <button
+            data-tour="proyectos-nuevo"
             onClick={onOpenNewProjectModal}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs cursor-pointer transition-all shrink-0 w-full sm:w-auto"
           >
@@ -3392,7 +3393,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       )}
 
       {/* Projects Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div data-tour="proyectos-lista" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {filteredProjects.map((prj) => {
           const percent = prj.budgetedHours > 0
             ? Math.round((prj.consumedHours / prj.budgetedHours) * 100)

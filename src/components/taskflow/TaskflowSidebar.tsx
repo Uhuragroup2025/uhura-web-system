@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMascotSkin } from './mascot/ecoMascot';
 import { OrbitView, UserItem } from './types';
 import { canAccessModule } from './auth/permissions';
@@ -71,6 +71,13 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
   };
   const christmas = useMascotSkin().skin === 'christmas';
   const themeToggleLabel = sidebarTheme === 'dark' ? 'Cambiar menú a modo claro' : 'Cambiar menú a modo oscuro';
+
+  // La guía de bienvenida (§36) abre todas las secciones para poder mostrar cada módulo.
+  useEffect(() => {
+    const openAll = () => setOpenSections((prev) => Object.fromEntries(Object.keys(prev).map((k) => [k, true])));
+    window.addEventListener('eco:tour-open-sidebar', openAll);
+    return () => window.removeEventListener('eco:tour-open-sidebar', openAll);
+  }, []);
 
   const toggleSection = (section: string) => {
     setOpenSections((prev) => ({
@@ -192,7 +199,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* Mi Día */}
                 {canMiDia && (
                   <button
-                    onClick={() => onSelectView('mi-dia')}
+                    data-tour="nav-mi-dia" onClick={() => onSelectView('mi-dia')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'mi-dia' || currentView === 'dashboard'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -209,7 +216,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
 
                 {canProyectos && (
                   <button
-                    onClick={() => onSelectView('proyectos')}
+                    data-tour="nav-proyectos" onClick={() => onSelectView('proyectos')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'proyectos'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -226,7 +233,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
 
                 {canTareas && (
                   <button
-                    onClick={() => onSelectView('tareas')}
+                    data-tour="nav-tareas" onClick={() => onSelectView('tareas')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'tareas'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -244,7 +251,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
 
                 {canCapacidad && (
                   <button
-                    onClick={() => onSelectView('capacidad')}
+                    data-tour="nav-capacidad" onClick={() => onSelectView('capacidad')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'capacidad'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -287,7 +294,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* Dirección y Finanzas */}
                 {canFinanzas && (
                   <button
-                    onClick={() => onSelectView('finanzas')}
+                    data-tour="nav-finanzas" onClick={() => onSelectView('finanzas')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'finanzas'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -305,7 +312,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* New Business */}
                 {canNewBusiness && (
                   <button
-                    onClick={() => onSelectView('new-business')}
+                    data-tour="nav-new-business" onClick={() => onSelectView('new-business')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'new-business'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -323,7 +330,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* Clientes */}
                 {canClientes && (
                   <button
-                    onClick={() => onSelectView('clientes')}
+                    data-tour="nav-clientes" onClick={() => onSelectView('clientes')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'clientes'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -341,7 +348,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* Catálogo de Servicios */}
                 {canPlantillas && (
                   <button
-                    onClick={() => onSelectView('plantillas-producto')}
+                    data-tour="nav-plantillas-producto" onClick={() => onSelectView('plantillas-producto')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'plantillas-producto'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -386,7 +393,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                 {/* La Colonia */}
                 {canColonia && (
                   <button
-                    onClick={() => onSelectView('la-colonia')}
+                    data-tour="nav-la-colonia" onClick={() => onSelectView('la-colonia')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'la-colonia'
                         ? 'bg-[#1e113a] text-white font-semibold'
@@ -423,7 +430,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
             {(openSections.costos || collapsed) && (
               <div className="space-y-0.5 pl-0.5">
                 <button
-                  onClick={() => onSelectView('licencias')}
+                  data-tour="nav-licencias" onClick={() => onSelectView('licencias')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                     currentView === 'licencias' ? 'bg-[#1e113a] text-white font-semibold' : 'text-[#c9b7ff]/80 hover:bg-[#160c2b] hover:text-white'
                   }`}
@@ -435,7 +442,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                   </div>
                 </button>
                 <button
-                  onClick={() => onSelectView('hardware')}
+                  data-tour="nav-hardware" onClick={() => onSelectView('hardware')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                     currentView === 'hardware' ? 'bg-[#1e113a] text-white font-semibold' : 'text-[#c9b7ff]/80 hover:bg-[#160c2b] hover:text-white'
                   }`}
@@ -474,7 +481,7 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
               <div className="space-y-0.5 pl-0.5">
                 {canUsuarios && (
                   <button
-                    onClick={() => onSelectView('usuarios')}
+                    data-tour="nav-usuarios" onClick={() => onSelectView('usuarios')}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                       currentView === 'usuarios' || currentView === 'config-roles' || currentView === 'config-permisos'
                         ? 'bg-[#1e113a] text-white font-semibold'

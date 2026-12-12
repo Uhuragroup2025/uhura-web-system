@@ -93,10 +93,8 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
   );
   const [city, setCity] = useState<string>(user.city || 'Medellín');
   const [petNames, setPetNames] = useState<string>(user.petNames || '');
-  const [hobbies, setHobbies] = useState<string>(
-    user.hobbies ||
-      'Videojuegos, la playa, viajar, comer,deporte muy enfocado en triatlon. Regalos que me ayuden o lleven a mejorar mi rendimiento deportivo'
-  );
+  // Lo que la persona respondió en la «Bienvenida a ECO» (§36.6) o editó aquí; sin texto de ejemplo.
+  const [hobbies, setHobbies] = useState<string>(user.hobbies || '');
   const [personalDream, setPersonalDream] = useState<string>(user.personalDream || '');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user.avatarUrl || null);
 
@@ -560,13 +558,13 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
           {/* Row 7: SU SUEÑO ES... (col-span-full) */}
           <div className="md:col-span-2">
             <label className="block text-[11px] font-bold text-[#64748b] tracking-wider uppercase mb-1.5">
-              SU SUEÑO ES...
+              PROPÓSITO O SUEÑO
             </label>
             <input
               type="text"
               value={personalDream}
               onChange={(e) => setPersonalDream(e.target.value)}
-              placeholder=""
+              placeholder="Ej: tener mi propio estudio, aprender a tocar piano…"
               className="w-full px-3.5 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-xs text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#8a4dff] transition-all"
             />
           </div>

@@ -2078,6 +2078,9 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
   * `billing_value` = COP ÷ tasa, editable. Si se edita, la tasa se recalcula.
   * La moneda y la tasa del primer servicio se precargan en los demás mientras no tengan una propia.
 * Al convertir, el proyecto hereda esos cuatro campos y `sold_value_cop` siempre queda con el valor COP.
+* **Valor sin IVA (11 Dic 2026, confirmado por Comercial):** el valor de cada servicio es el de la calculadora de Finanzas **sin IVA**. El campo dice «Valor total del servicio (COP, sin IVA)» o «Valor mensual (COP, sin IVA)», igual que «Valor del proyecto sin IVA» en Nuevo proyecto. Ese valor es el que va a la rentabilidad y a HubSpot; el «Total con IVA 19 %» del Resumen es solo informativo (valor × 1,19).
+* **Moneda cotizada en el Resumen (11 Dic 2026):** en la tarjeta «Precio / Valor Cotizado Acordado», debajo del valor en COP, dice «Sin IVA · precio oficial» y, por cada moneda distinta de COP, «Cotizado al cliente: {moneda} {suma de `billing_value`} · tasa {`quote_exchange_rate`} COP». Si los servicios de esa moneda tienen tasas distintas: «varias tasas (ver Cotización)». No cuenta los servicios en «Cierre perdido».
+* **La tasa se guarda y se carga exacta (11 Dic 2026):** la que se escribe (p. ej. 175,67) es la que vuelve al editar, con coma decimal (§35.14), sin redondear ni rellenar decimales.
 * **Alegra:** también se aceptan facturas en MXN. En las facturas en otra moneda de un proyecto con tasa cotizada:
   * **Facturado operativo** = subtotal en esa moneda × tasa cotizada. Entra al margen.
   * **Diferencia cambiaria** = subtotal × (tasa de la factura − tasa cotizada). Se muestra aparte, en el proyecto y en Dirección y Finanzas, y **no entra en el margen**.
@@ -2102,6 +2105,7 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 ### 35.7 Inducción
 * Nuevo campo `users.induction_completed_at` (fecha o vacío). En Equipo & Accesos va la columna «Inducción» (Pendiente o Completa con fecha) y el filtro «Inducción pendiente (N)».
 * La marcan el administrador del sistema y el comité operativo (líderes, Comercial y Dirección). **No bloquea el acceso.** Es para que el comité vea quién la tiene pendiente.
+* **Actualizado el 11 Dic 2026 (§36):** también se marca sola cuando la persona termina la guía de bienvenida. El administrador y el comité la siguen pudiendo marcar o desmarcar a mano.
 * **Enero 2027 es mes de ensayo** de los indicadores de rentabilidad. En Dirección y Finanzas, el margen y la matriz de roles muestran el sello «Mes de ensayo»: sirven para ajustar, no para evaluar.
 
 ### 35.8 Cotización alineada con producción
@@ -2226,3 +2230,129 @@ Ajustes que pidieron Comercial (Catalina) y Dirección (Ana María) después de 
 * **El facturado del mes no se ajusta a mano:** viene de Alegra, como ya funciona en producción (sin lápiz). Si Alegra se atrasa, se sincroniza de nuevo.
 * **«Ajustar la meta de {mes}»:** la meta de un mes se escribe en pesos y se compara con la meta base (meta anual ÷ 12). Al ajustarla, la tarjeta dice «Ajustada a mano» y aparece «Auto» para volver a la meta base. El % del mes y la meta esperada del año usan la meta ajustada de cada mes.
 * Prototipo: `ui/MoneyInput.tsx` (puntos al teclear), `utils/formatters.ts` (`formatMillions`, `isOutOfExpectedRange`, pruebas en `formatters.test.ts`), `DireccionFinanzasView.tsx` (meta anual y «Ajustar la meta de {mes}» al final del panel del mes, con lectura y confirmación; el facturado es solo lectura), `NewProjectModal.tsx`, `newbusiness/BillingCurrencyFields.tsx`, `profile/CompensationCard.tsx`, `assets/HardwareView.tsx`, `assets/LicensesView.tsx`.
+
+## 36. Guía de bienvenida (11 Dic 2026)
+
+Pedido de Uhura: cuando alguien entra a ECO por primera vez, una guía le muestra la plataforma paso a paso, como en otras herramientas. Es la inducción de §35.7.
+
+### 36.1 Cuándo aparece
+* Se abre sola al entrar, en Mi Día, si la persona tiene la inducción pendiente (`users.induction_completed_at` vacío).
+* Si la «Bienvenida a ECO» está pendiente (§36.6), la guía no se abre sola: arranca al tocar «Conocer ECO», al final de la bienvenida, aunque la inducción ya estuviera completa.
+* **«Saltar por ahora»** la cierra y no vuelve a abrirse sola. La inducción sigue pendiente y el comité la ve en el filtro «Inducción pendiente (N)». Quien la salta tampoco recibe las guías de los módulos solas (§36.7): las tiene en su foto.
+* Siempre se puede volver a ver desde la foto (arriba a la derecha) › **«Ver la guía de ECO»**, aunque la inducción ya esté completa.
+* **No bloquea nada.** Mientras está abierta solo oscurece la pantalla; al cerrarla, todo sigue igual.
+
+### 36.2 Cómo se ve
+* Oscurece la pantalla y resalta la parte real de ECO que explica. La mascota ECO lo cuenta en una burbuja con «Guía de ECO · {n} de {total}», puntos de avance y los botones «Saltar por ahora», «Atrás» y «Siguiente» («Empezar» en el primero y «Terminar» en el último).
+* **Burbuja (rediseño 12 Dic 2026):** blanca y limpia, esquinas muy redondeadas y sombra suave. Arriba a la izquierda va **solo la cara de la mascota ECO**, en un círculo lila, siempre la misma imagen y **sin la apariencia de temporada** (nada de Navidad): `assets/images/eco/eco-face.png`, recortada de la mascota estándar de buzo morado. Al lado, la etiqueta en píldora lila («Guía de ECO · 1 de 7» o «Guía · Proyectos · 2 de 4») y el título grande. Debajo, el texto, los puntos de avance y la fila de botones: «Saltar por ahora» en texto morado; «Atrás» discreto; «Siguiente →» en píldora morada («Empezar →» en el primero y «Terminar ✓» en el último). La X de cerrar va en un círculo gris.
+* En el menú lateral la burbuja sale a la derecha, para no tapar el menú. En el celular los módulos se señalan en la barra de abajo («Mi Día», «Tareas» y «Más»).
+* **La burbuja nunca tapa la parte resaltada (QA de diseño, 12 Dic 2026):** va debajo o encima; si la parte es muy alta (por ejemplo, «¿Qué requiere mi atención?»), al lado, donde haya más espacio. En el celular, si no cabe en ningún lado, va abajo y el resaltado se recorta hasta donde empieza la burbuja.
+* **Acentos de la bienvenida (QA de diseño, 12 Dic 2026):** arriba, una línea fina en tonos Holographic Flow (violeta, cian y lima), como el horizonte de la bienvenida; la cara de ECO con un aro lima, y el punto de avance actual en degradado morado. Al tocar «Conocer ECO», la bienvenida se desvanece y la guía aparece suave sobre Mi Día.
+* Todos los botones se pueden tocar en al menos 44 px de alto (mínimo de Apple), aunque algunos se vean más pequeños, como la X de cerrar o «Saltar por ahora».
+* Teclado: flechas para avanzar y retroceder, Esc para cerrar. Tab da la vuelta dentro de la burbuja y no se va a la app de atrás.
+* Mientras la guía está abierta, la mascota flotante y sus avisos se ocultan, para que no haya dos a la vez.
+
+### 36.3 Pasos
+**Guía corta: 7 pasos (QA de diseño, 12 Dic 2026).** Todos ven, en este orden: bienvenida («¡Hola, {nombre}! Soy ECO») · Mi Día · «¿Qué requiere mi atención?» · «¿Qué tengo que hacer hoy?» · «¿Cómo voy?» (también explica las horas de HOY, arriba) · Tareas · cierre.
+* Si una parte no está en la pantalla de esa persona, el paso se salta solo. Por ejemplo, Dirección no tiene «¿Cómo voy?» y «¿Qué requiere mi atención?» solo sale si hay algo pendiente.
+* Salieron de esta guía Buscar, Notificaciones, las horas de HOY como paso aparte y los módulos según el nivel. Cada módulo tiene su propia guía (§36.7), que se abre al entrar por primera vez.
+* Los textos de cada paso están en `onboarding/tourSteps.ts`. Uhura puede ajustarlos.
+
+### 36.4 Al terminar
+* «Terminar» (o cerrar en el último paso) guarda `users.induction_completed_at` con la fecha y hora. En Equipo & Accesos la persona pasa a «Completa» con la fecha.
+* Saltarla no guarda nada en el backend. Que no vuelva a abrirse sola es una preferencia del navegador (`localStorage`, clave `orbit_tour_skipped_{userId}`). En otro dispositivo vuelve a salir hasta que la termine.
+
+### 36.5 Referencia en el prototipo
+`onboarding/tourSteps.ts` (pasos de la bienvenida por nivel y guías de cada módulo), `onboarding/GuidedTour.tsx` (resaltado y burbuja), `TaskFlowPrototype.tsx` (cuándo se abre cada guía y la marca de inducción), `TaskflowHeader.tsx` (entradas de la foto). Las partes que se resaltan llevan el atributo `data-tour` (menú lateral, header, Mi Día, barra inferior del celular y las vistas de cada módulo).
+
+### 36.6 Bienvenida a ECO (lanzamiento del 18 Dic 2026)
+Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven la misma experiencia: unas pantallas de bienvenida con preguntas y después la guía (§36).
+
+**Orden al ingresar:** cambio de contraseña, si aplica (`must_change_password`, §16.1.1) → **Bienvenida a ECO** → Mi Día → guía de bienvenida (§36.1).
+
+**Pantallas** (una pregunta por pantalla, con la mascota ECO de buzo morado, sin la apariencia de temporada; barra de avance de 5 pasos, «Atrás» y «Siguiente»):
+
+| # | Pantalla | Qué pide | Dónde se guarda | Obligatorio |
+|---|---|---|---|---|
+| 1 | «¡Bienvenido/a a ECO, {nombre}!» | Nada. ECO se presenta en primera persona: «Soy ECO y mi nombre viene de Espacio de Creación y Operaciones…» y cierra, en negrita y separada del párrafo, con «Pero primero quiero conocerte. ¿Me cuentas un poco de ti?». Botón «Empezar». | — | — |
+| 2 | «¿Cuáles son tus gustos y pasatiempos?» | Pocos gustos sugeridos, en palabras cortas con emoji, tono Gen Z y los deportes repartidos (📺 K-dramas, ⚽ Fútbol, 🍥 Anime, 🎤 Conciertos, 💪 Gym, 🎮 Gaming, ✈️ Viajar, 📚 Leer, 🎾 Tennis, 🏖️ Playa, 🎧 Podcasts, ☕ Café; el emoji es solo visual y se guarda el nombre), en burbujas pequeñas, y un campo para que cada quien escriba los suyos. Las opciones son solo los sugeridos y lo que la persona escriba: los gustos que ya tenía en su perfil no se muestran como opciones (no deben verse frases de otras personas). Todas las burbujas empiezan sin marcar. Al tocar una se pone blanca y sube a «tu constelación»; al tocarla allá se quita. Solo se guardan los que quedan en la constelación y reemplazan los gustos que tenía el perfil. Se guardan en un solo texto separado por comas; una coma dentro de paréntesis no separa («viajar (pulseras, collares)» es un solo gusto). | `users.hobbies` | Sí |
+| 3 | «¿Cuál es tu propósito o sueño?» | Texto. | `users.personal_dream` | Sí |
+| 4 | «¿Tienes mascotas? ¿Cómo se llaman?» | Texto, o el botón «No tengo mascotas» (guarda vacío y pasa a la siguiente). | `users.pet_names` | Una de las dos |
+| 5 | «¡Listo! Así te verá el equipo» | Vista previa de su Ficha humana como «Carnet de la Colonia» (nombre, rol, área, ciudad, cumpleaños, fecha de ingreso, hasta 6 gustos y «+N más», propósito y mascotas; al pie «✦ Este soy yo en Uhura» y el año de ingreso) y el botón «Conocer ECO». | — | — |
+
+* Si la persona ya tenía datos, los campos vienen llenos y solo los confirma.
+* Sin gustos o sin propósito, «Siguiente» queda deshabilitado y se explica por qué. La bienvenida no se puede saltar.
+* **«Conocer ECO»** guarda las tres respuestas y `users.welcome_completed_at` (fecha y hora), abre Mi Día y arranca la guía de bienvenida (§36), **aunque la inducción ya estuviera completa**. Al terminar la guía queda «Inducción completa» (`users.induction_completed_at`, §36.4), como hoy.
+* Mientras la bienvenida está abierta no salen la guía, las guías de los módulos (§36.7) ni la mascota flotante.
+
+**Diseño «Amanecer ECO» (12 Dic 2026).** La referencia visual es el prototipo; Indunova puede igualarla con su propia técnica.
+* **Un solo cielo que cambia** de una pantalla a otra, sin cortes (las capas aparecen y desaparecen en 1,4 s):
+  1. Bienvenida: las capas de «4. Deep Cosmic Glow» del design system con los tonos de la referencia que eligió Uhura (12 Dic 2026): lavanda `#bf9ef8` arriba a la izquierda, violeta `#722ed8` al centro, morado `#501f92` a la derecha, lima `#def669` abajo a la izquierda y cian `#29c0d5` abajo a la derecha. Con estrellas y una estrella fugaz.
+  - **Cada pantalla cabe completa, sin scroll (12 Dic 2026).** La bienvenida ocupa toda la pantalla y es un solo bloque: barra de avance arriba, contenido en el medio y «Atrás / Siguiente» abajo, siempre a la vista. Si el contenido no cabe en el alto disponible, se encoge un poco (hasta 72 %) sin cambiar el diseño; solo por debajo de eso (celular acostado o muy bajo) se permite scroll. En celular el carnet pone la foto al lado del nombre para que quepa. Probado en 375×667, 375×812 y 1280×800.
+  - **Textura tipo «Wrapped» (12 Dic 2026).** Solo queda en el propósito. Es decoración, va detrás del texto y no cambia los colores de fondo:
+    - Propósito: la línea de horizonte se vuelve tres ondas holográficas finas (violeta `#8a4dff`, cian `#4be5ff`, lima `#d4ff4a`) que se mueven como sonido, debajo de lo que se escribe.
+    - Se probaron y se descartaron (Uhura, 12 Dic 2026): cintas onduladas en la bienvenida, un aro holográfico alrededor de la constelación y una trama de puntos en gustos y «ECO» cromado en el título (se dejó en blanco como el resto).
+    - El contraste del texto se mantiene AA (≥4,5:1). Solo se anima movimiento y opacidad. Con «reducir movimiento» las ondas quedan quietas.
+  2. Gustos: «1. Gradient Violet Deep», con una aurora en tonos «5. Holographic Flow» (violeta, cian y lima).
+  3. Propósito: noche de estrellas en tonos Deep Cosmic, con dos estrellas fugaces.
+  4. Mascotas: fondo claro lila con un amanecer lima suave abajo (`#d4ff4a` muy transparente, base `#f3fbdc`). El durazno se quitó porque no está en el design system (12 Dic 2026).
+  5. Final: amanecer lavanda con un destello lima.
+  Los fondos y el grano («film grain») salen de Foundations del design system (`src/sections/Foundations.tsx`). En las pantallas 1 a 3 el texto va en blanco; en la 4 y la 5, en oscuro. Una aurora suave se mueve lento detrás.
+* **Sin huecos al cambiar de pantalla:** el cielo anterior queda quieto debajo mientras aparece el nuevo, sobre un color sólido. Nunca se ve la app de atrás.
+* **Gustos:** las burbujas flotan y, al tocarlas, vuelan a la constelación, donde quedan unidas por una línea punteada.
+* **Propósito:** se escribe en letra grande y centrada. Debajo va una línea de horizonte en tonos Holographic Flow; nada se dibuja encima de las letras. Enter pasa a la siguiente pantalla.
+* **Carnet (rediseño 12 Dic 2026, inspirado en las tarjetas tipo «resumen del año»):** marco holográfico (crema, lima, cian y lavanda) y superficie que va de un destello crema arriba a violeta abajo, con escarcha suave. Foto redonda grande con aro plateado, nombre grande en blanco y debajo rol · área · ciudad. Una línea separa los datos: cumpleaños y «En Uhura desde» en cifras grandes, gustos en burbujas de vidrio con su emoji, propósito y mascotas; al pie «✦ Este soy yo en Uhura» en lima. A la derecha, una franja clara con **la cara de la mascota ECO** en un círculo holográfico (ya no las letras «ECO»), «Carnet de la Colonia» y «Uhura Group · ECO» en vertical, y el año de ingreso. La mascota celebrando asoma por la esquina de arriba a la izquierda.
+* **Carnet, movimiento:** se inclina con el mouse, con el dedo o con el movimiento del celular (solo donde el navegador no pide permiso; en iPhone, con el dedo). Quieto, se mece solo y tiene un brillo de arcoíris. Los datos entran volando, uno tras otro.
+* **«Atrás» y «Siguiente»** quedan fijos abajo y siempre a la vista. Detrás llevan un desenfoque a todo el ancho que se desvanece hacia arriba, sin recuadros que enmarquen la pantalla.
+* **Movimiento:** solo se animan movimiento y opacidad, como pide el sistema de diseño. Si el teléfono tiene activado «reducir movimiento», todo queda quieto. Las burbujas de gustos flotan poco (unos 2 px), para que las filas se vean parejas y sea fácil atinarles.
+
+**QA de diseño (12 Dic 2026).** Ajustes para que la bienvenida cumpla lo que pide Apple y la norma de accesibilidad WCAG AA:
+* **Contraste:** todo texto sobre el cielo mide al menos 4,5:1. En la bienvenida, el texto va en blanco pleno y el cielo lleva una penumbra violeta suave justo detrás de la letra (antes, «Antes de empezar…» bajaba a 2,9:1; ahora mide al menos 6,6:1).
+* **Colores de marca:** «Empezar», «Siguiente», las burbujas elegidas, «No tengo mascotas» y «Atrás» usan su color de marca (morado o gris lila). En el prototipo, una regla vieja de la hoja de estilos los volvía casi negros; la bienvenida quedó por fuera de esa regla.
+* **Área para tocar:** las burbujas de gustos, el «+» y «No tengo mascotas» se pueden tocar en al menos 44 px de alto, aunque se vean más pequeños.
+* **Teclado y lector de pantalla:** Tab da la vuelta dentro de la bienvenida y no se va a la app de atrás. Al cambiar de pantalla, el foco va a la pregunta (o al campo donde se escribe) y se anuncia «Paso {n} de 5».
+* **Salida:** al tocar «Conocer ECO», la bienvenida se desvanece en medio segundo y aparece Mi Día con la guía (amanecer → app).
+
+**Datos nuevos**
+* `users.welcome_completed_at` (fecha y hora, vacía por defecto).
+* `org.welcome_launch_at` (fecha y hora de la organización, vacía por defecto).
+* **Regla:** la bienvenida sale si `welcome_completed_at` está vacío o es anterior a `org.welcome_launch_at`.
+* **Excepción de system_admin:** el lanzamiento no aplica para el administrador del sistema. Solo la ve si nunca la ha hecho.
+
+**«Lanzar bienvenida al equipo»** (Equipo & Accesos, pestaña Directorio)
+* Solo lo ve y lo usa **system_admin** (el backend también lo valida).
+* Pide confirmación: «¿Lanzar la bienvenida al equipo?». Al confirmar, `org.welcome_launch_at` = ahora. A todos menos system_admin les vuelven a salir la bienvenida y la guía en su próximo ingreso, aunque ya hubieran entrado (sirve para quienes hicieron pruebas antes del lanzamiento).
+* Después de lanzarla, el Directorio muestra «Bienvenida lanzada el {fecha y hora} · N personas la tienen pendiente».
+* En la columna «Inducción» de cada persona se ve también «Bienvenida ✓ {fecha}» o «Bienvenida pendiente».
+
+**Dónde se ve lo que respondió**
+* **Mi perfil** (y el perfil que se abre desde Equipo & Accesos): «Gustos y pasatiempos», «Propósito o sueño» y «Mascotas». Se pueden editar después.
+* **Ficha humana** (en producción, `/app/equipo/fichas/`): «Pasatiempos e intereses», «Mi propósito y/o sueño es…» y «Mascotas».
+* **La Colonia** (fichas del equipo): «Le gusta», «Su propósito» y «Mascotas».
+
+**Referencia en el prototipo:** `onboarding/WelcomeFlow.tsx` (pantallas), `onboarding/welcome.ts` (regla, lanzamiento y gustos sugeridos), `TaskFlowPrototype.tsx` (orden y arranque de la guía), `UsersView.tsx` (botón, confirmación y estado), `colonia/LaColoniaView.tsx` (propósito en las fichas), `UserProfileView.tsx`. Prototipo: `welcome_launch_at` y las respuestas se guardan en el navegador (`eco_welcome_launch_at`, `eco_welcome_profile_{userId}`); en producción van en el backend. En el Simulador QA, el botón se prueba con «Administrador del Sistema».
+
+### 36.7 Guías de cada módulo (12 Dic 2026)
+Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre su pantalla real.
+* **Cuándo aparece:** la primera vez que la persona entra a un módulo, después de un instante, se abre su guía, **solo si ya terminó la guía de bienvenida** (`users.induction_completed_at` lleno). Si la bienvenida está pendiente, va primero la bienvenida y la del módulo espera. **Si la persona saltó la guía de bienvenida, las de los módulos no se abren solas** (QA de diseño, 12 Dic 2026): no se le llena el recorrido de guías sueltas y las tiene en su foto. Cuando termine la guía de bienvenida, vuelven a abrirse solas.
+* **Saltar o terminar** la da por vista: no vuelve a abrirse sola en ese módulo. No marca la inducción (eso lo hace solo la bienvenida, §36.4). Se guarda como preferencia del navegador (`localStorage`, clave `orbit_guide_seen_{userId}_{módulo}`), igual que «saltar» la bienvenida.
+* **Repetirla:** desde la foto › «Ver la guía de {módulo}». En un módulo con guía, la de bienvenida queda como «Guía de bienvenida de ECO».
+* **Cómo se ve:** la misma burbuja de §36.2, con la etiqueta «Guía · {módulo} · {n} de {total}». El primer paso va centrado («Así funciona {módulo}») y los siguientes resaltan partes de la pantalla tal como se ve al entrar, sin abrir nada.
+* **Pasos que no aplican se saltan solos:** si la persona no tiene un botón (por ejemplo, «Nuevo equipo» para quien solo ve Hardware) o una parte no está en su pantalla (por ejemplo, «Horas sin asignar» solo en la vista Organización), ese paso no sale.
+
+| Módulo | Pasos (después de «Así funciona…») |
+|---|---|
+| Proyectos | Buscar y filtrar · Nuevo proyecto · Cada tarjeta es un proyecto |
+| Tareas | Mis tareas, Siguiendo y Equipo · Nueva tarea · Buscar · Estados y proyecto · Tu lista, en orden |
+| Capacidad | Qué estás mirando · Los números clave · La carga en detalle · Dónde se va tu tiempo · Horas sin asignar |
+| New Business | Nuevo negocio · Cómo va el embudo · Buscar y filtrar · Los negocios |
+| Clientes | La cartera en cifras · Nueva cuenta · Buscar y filtrar · Las cuentas |
+| Servicios | ¿Cómo funciona? · Buscar y filtrar · Las plantillas |
+| Dirección y Finanzas | La meta del año · Mes a mes · El mes y el año · Alegra · Margen por proyecto · Clientes más activos · Semáforo de consumo |
+| Equipo & Accesos | El equipo en cifras · Directorio, Matriz e Integraciones · Invitar colaborador · Buscar y filtrar · El directorio |
+| Licencias | Nueva licencia · Buscar · Las licencias |
+| Hardware | Nuevo equipo · Buscar · Los equipos |
+| La Colonia | Cumpleaños y aniversarios · Jugar en La Colonia · Racha del equipo · Las fichas |
+
+* Los textos están en `onboarding/tourSteps.ts` (`MODULE_GUIDES`). Uhura puede ajustarlos.
+* El último paso de la guía de bienvenida avisa que cada módulo tiene su guía.

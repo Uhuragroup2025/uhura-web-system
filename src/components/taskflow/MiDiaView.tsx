@@ -559,7 +559,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
           {/* NIVEL 1: ¿QUÉ REQUIERE MI ATENCIÓN? (CONDICIONAL ESTRICTO: 0 SI NO HAY ACCIONES) */}
           {hasAttentionItems && (
-            <div className="bg-white rounded-2xl p-5 border border-[#e2e8f0] shadow-xs space-y-3.5">
+            <div data-tour="midia-atencion" className="bg-white rounded-2xl p-5 border border-[#e2e8f0] shadow-xs space-y-3.5">
               <div className="flex items-center justify-between pb-2 border-b border-[#f1f5f9]">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-[#f59e0b]/20 text-[#b45309] flex items-center justify-center">
@@ -952,7 +952,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
           )}
 
           {/* NIVEL 2: ¿QUÉ TENGO QUE HACER HOY? (PROTAGONISTA) */}
-          <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] shadow-xs space-y-4">
+          <div data-tour="midia-hoy" className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f1f5f9]">
               <div>
                 <div className="flex items-center gap-2">
@@ -1225,7 +1225,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
           {/* NIVEL 3: ¿CÓMO VOY? (BALANCE COMPACTO, TIMER, CARGA RÁPIDA Y LOGS DE HOY) */}
           {!isExecutive && (
-            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] shadow-xs space-y-4">
+            <div data-tour="midia-como-voy" className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-[#0f172a] tracking-tight">
