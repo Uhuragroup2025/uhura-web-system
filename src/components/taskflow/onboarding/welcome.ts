@@ -29,16 +29,54 @@ export function getWelcomeLaunchAt(): string | null {
   }
 }
 
+/**
+ * Personas que no cuentan en «La Colonia en vivo» en esta ronda (por ejemplo, un socio que no estará en la sesión).
+ * Se marcan una vez al lanzar la bienvenida, en Equipo & Accesos. Inactivos y personas de vacaciones ya quedan fuera
+ * solos, sin marcarlos. Si alguien marcado igual hace su bienvenida, se enciende y cuenta.
+ * Producción: `org.welcome_launch_excluded_user_ids`, junto a `org.welcome_launch_at`.
+ */
+const LAUNCH_EXCLUDED_KEY = 'eco_welcome_launch_excluded';
+
+export function getLaunchExcluded(): string[] {
+  try {
+    const raw = localStorage.getItem(LAUNCH_EXCLUDED_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setLaunchExcluded(ids: string[]): void {
+  try {
+    localStorage.setItem(LAUNCH_EXCLUDED_KEY, JSON.stringify(ids));
+  } catch {
+    /* sin almacenamiento */
+  }
+  window.dispatchEvent(new CustomEvent(LAUNCH_EVENT));
+}
+
 /** «Lanzar bienvenida al equipo»: solo system_admin (la UI lo restringe; en producción, el backend). */
-export function launchWelcome(): string {
+export function launchWelcome(excluded: string[] = []): string {
   const at = new Date().toISOString();
   try {
     localStorage.setItem(LAUNCH_KEY, at);
+    localStorage.setItem(LAUNCH_EXCLUDED_KEY, JSON.stringify(excluded));
   } catch {
     /* sin almacenamiento */
   }
   window.dispatchEvent(new CustomEvent(LAUNCH_EVENT));
   return at;
+}
+
+/** Quién no cuenta en la ronda actual, siempre al día. */
+export function useLaunchExcluded(): string[] {
+  const [ids, setIds] = useState<string[]>(() => getLaunchExcluded());
+  useEffect(() => {
+    const on = () => setIds(getLaunchExcluded());
+    window.addEventListener(LAUNCH_EVENT, on);
+    return () => window.removeEventListener(LAUNCH_EVENT, on);
+  }, []);
+  return ids;
 }
 
 /** Fecha del último lanzamiento, siempre al día (también si se lanza desde otra pantalla). */

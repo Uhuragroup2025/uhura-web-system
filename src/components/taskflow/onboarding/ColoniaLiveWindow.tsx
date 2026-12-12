@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, Users, X } from 'lucide-react';
+import { Play, Pause } from 'lucide-react';
 import { initialUsers } from '../mockData';
 import { UserAvatar } from '../UserAvatar';
 import { userRoleLabel } from '../userRoleLabel';
 import type { UserItem } from '../types';
-import { arrivedSinceLaunch, getWelcomeLaunchAt, hobbyEmoji, splitHobbies, withWelcomeProfile } from './welcome';
+import { arrivedSinceLaunch, getLaunchExcluded, getWelcomeLaunchAt, hobbyEmoji, splitHobbies, withWelcomeProfile } from './welcome';
 import { isOnVacationOn } from '../copilot/teamLifeEngine';
 import { Confetti } from './WelcomeFlow';
 import ecoFace from '../../../assets/images/eco/eco-face.png';
+import { useMascotImage } from '../mascot/ecoMascot';
 
 /**
  * «La Colonia en vivo» (efecto wow del lanzamiento, 12 Dic 2026, §36.6).
@@ -37,15 +38,14 @@ const starPosition = (i: number, total: number) => {
   return { x: 50 + Math.cos(angle) * radius * 46, y: 50 + Math.sin(angle) * radius * 42 };
 };
 
-/** «¿Quién cuenta hoy?»: personas que quien proyecta saca del conteo de esa sesión (por ejemplo, un socio que no estará). */
-const EXCLUDED_KEY = 'eco_colonia_live_excluded';
-const readExcluded = (): string[] => {
-  try {
-    const raw = localStorage.getItem(EXCLUDED_KEY);
-    return raw ? (JSON.parse(raw) as string[]) : [];
-  } catch {
-    return [];
-  }
+/**
+ * Tamaños para proyector (QA de diseño, 12 Dic 2026): todo escala con la pantalla y a 1920×1080 ningún texto
+ * queda por debajo de ~18 px; los nombres de las tarjetas, entre 26 y 42 px.
+ */
+const fs = (min: number, vw: number, max: number) => ({ fontSize: `clamp(${min}px, ${vw}vw, ${max}px)` });
+const box = (min: number, vw: number, max: number) => {
+  const v = `clamp(${min}px, ${vw}vw, ${max}px)`;
+  return { width: v, height: v };
 };
 
 const readTeam = () => initialUsers.filter((u) => u.status !== 'Inactive').map(withWelcomeProfile);
@@ -56,24 +56,15 @@ export const ColoniaLiveWindow: React.FC = () => {
   const [launchAt, setLaunchAt] = useState<string | null>(getWelcomeLaunchAt);
   const [demo, setDemo] = useState<Record<string, string>>({});
   const [simulating, setSimulating] = useState(false);
-  const [excluded, setExcluded] = useState<string[]>(readExcluded);
-  const [whoOpen, setWhoOpen] = useState(false);
-  const toggleExcluded = (id: string) =>
-    setExcluded((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      try {
-        localStorage.setItem(EXCLUDED_KEY, JSON.stringify(next));
-      } catch {
-        /* sin almacenamiento */
-      }
-      return next;
-    });
+  // Quién no cuenta se marca una vez al lanzar la bienvenida (Equipo & Accesos), no en esta pantalla (§36.8).
+  const [excluded, setExcluded] = useState<string[]>(getLaunchExcluded);
 
   useEffect(() => {
     document.title = 'La Colonia en vivo · ECO';
     const refresh = () => {
       setTeam(readTeam());
       setLaunchAt(getWelcomeLaunchAt());
+      setExcluded(getLaunchExcluded());
     };
     const timer = window.setInterval(refresh, 2000);
     window.addEventListener('storage', refresh);
@@ -96,7 +87,7 @@ export const ColoniaLiveWindow: React.FC = () => {
     .filter((u) => arrivedSinceLaunch(u, launchAt))
     .sort((a, b) => new Date(a.welcomeCompletedAt || 0).getTime() - new Date(b.welcomeCompletedAt || 0).getTime());
   const arrivedIds = new Set(arrived.map((u) => u.id));
-  // Quién cuenta hoy: todos menos quien está de vacaciones y quien se sacó a mano. Si alguno de ellos igual
+  // Quién cuenta: todos menos quien está de vacaciones y quien se marcó al lanzar. Si alguno de ellos igual
   // hace su bienvenida, se enciende y cuenta.
   const onVacation = (u: UserItem) => isOnVacationOn(u.vacationStatus);
   const counts = (u: UserItem) => arrivedIds.has(u.id) || (!onVacation(u) && !excluded.includes(u.id));
@@ -135,10 +126,31 @@ export const ColoniaLiveWindow: React.FC = () => {
 
   const order = new Map(people.map((u, i) => [u.id, i]));
   const arrivedPoints = arrived.map((u) => starPosition(order.get(u.id) || 0, people.length));
+  const arrivalIndex = new Map(arrived.map((u, i) => [u.id, i + 1]));
+  const [spotlight, ...previous] = latest;
+  const empty = arrived.length === 0;
+  const ecoCheer = useMascotImage('celebrating');
+
+  // Los botones del pie se esconden si nadie mueve el mouse en 3 s: en el proyector solo queda la pantalla.
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    let timer = window.setTimeout(() => setIdle(true), 3000);
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 3000);
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'focusin'] as const;
+    events.forEach((e) => window.addEventListener(e, wake));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, wake));
+    };
+  }, []);
 
   return (
     <div
-      className="eco-welcome fixed inset-0 overflow-hidden text-white flex flex-col"
+      className={`eco-welcome fixed inset-0 overflow-hidden text-white flex flex-col ${idle ? 'cursor-none' : ''}`}
       style={{
         background: [
           'radial-gradient(60% 50% at 0% 100%, rgba(222,246,105,0.35), transparent 70%)',
@@ -150,43 +162,47 @@ export const ColoniaLiveWindow: React.FC = () => {
     >
       {/* Encabezado */}
       <header className="relative shrink-0 flex items-center justify-between gap-6 px-[4vw] pt-[3.5vh]">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-full p-[3px]" style={{ background: 'conic-gradient(from 0deg, #d4ff4a, #8ee6ff, #ff9bd2, #c9b7ff, #d4ff4a)' }}>
+        <div className="flex items-center gap-[1.4vw]">
+          <div
+            className="shrink-0 rounded-full p-[3px] shadow-[0_0_40px_rgba(212,255,74,0.35)]"
+            style={{ ...box(60, 5.6, 112), background: 'conic-gradient(from 0deg, #d4ff4a, #8ee6ff, #ff9bd2, #c9b7ff, #d4ff4a)' }}
+          >
             <img src={ecoFace} alt="ECO" className="w-full h-full rounded-full object-cover bg-[#f3eefc]" />
           </div>
           <div>
-            <p className="text-[13px] font-bold uppercase tracking-[0.18em] text-[#d4ff4a]">La Colonia en vivo</p>
-            <h1 className="text-[clamp(26px,3.2vw,46px)] font-black leading-none tracking-[-0.03em]">¡Bienvenida a ECO!</h1>
+            <p className="font-bold uppercase tracking-[0.18em] text-[#d4ff4a]" style={fs(14, 1.1, 22)}>La Colonia en vivo</p>
+            <h1 className="font-black leading-none tracking-[-0.03em] mt-1" style={fs(30, 3.4, 68)}>¡Bienvenida a ECO!</h1>
           </div>
         </div>
         <div className="text-right" aria-live="polite">
-          <p className="text-[clamp(44px,6vw,92px)] font-black leading-none tracking-[-0.04em] text-[#d4ff4a] tabular-nums">
+          <p className="font-black leading-none tracking-[-0.04em] text-[#d4ff4a] tabular-nums" style={fs(52, 6.6, 128)}>
             {arrived.length}
-            <span className="text-white/60 text-[0.45em] font-bold"> de {total}</span>
+            <span className="text-white/60 text-[0.42em] font-bold"> de {total}</span>
           </p>
-          <p className="text-[clamp(13px,1.2vw,18px)] font-semibold text-white mt-1">{done ? '¡Toda la Colonia llegó! 🎉' : 'ya llegaron a la Colonia'}</p>
+          <p className="font-semibold text-white mt-1" style={fs(15, 1.3, 26)}>{done ? '¡Toda la Colonia llegó! 🎉' : 'ya llegaron a la Colonia'}</p>
         </div>
       </header>
 
       {/* Avance */}
-      <div className="relative shrink-0 mx-[4vw] mt-[2.5vh] h-2.5 rounded-full bg-white/15 overflow-hidden">
+      <div className="relative shrink-0 mx-[4vw] mt-[2.5vh] h-[clamp(10px,0.7vw,14px)] rounded-full bg-white/15 overflow-hidden">
         <div
           className="h-full rounded-full transition-[width] duration-700 ease-out"
           style={{ width: `${total ? (arrived.length / total) * 100 : 0}%`, background: 'linear-gradient(90deg, #8a4dff, #4be5ff 55%, #d4ff4a)' }}
         />
       </div>
 
-      <main className="relative flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-[3vw] px-[4vw] py-[3vh]">
+      <main className={`relative flex-1 min-h-0 grid grid-cols-1 gap-[3vw] px-[4vw] py-[3vh] ${empty ? '' : 'lg:grid-cols-[1.35fr_1fr]'}`}>
         {/* Constelación del equipo: cada persona es una estrella; se enciende cuando llega */}
-        <section aria-label="Constelación del equipo" className="relative min-h-[320px]">
+        <section aria-label="Constelación del equipo" className={`relative min-h-[320px] transition-opacity duration-700 ${empty ? 'opacity-40' : ''}`}>
           <svg aria-hidden="true" className="absolute inset-0 w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
             {arrivedPoints.length > 1 && (
               <polyline
                 points={arrivedPoints.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
-                stroke="rgba(212,255,74,0.45)"
-                strokeWidth={1.2}
-                strokeDasharray="2 3"
+                stroke="rgba(212,255,74,0.75)"
+                strokeWidth={2}
+                strokeDasharray="4 5"
+                strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
               />
             )}
@@ -199,131 +215,144 @@ export const ColoniaLiveWindow: React.FC = () => {
               <div key={u.id} className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center" style={{ left: `${p.x}%`, top: `${p.y}%` }}>
                 {lit ? (
                   <>
-                    <span aria-hidden="true" className="eco-arrive-glow absolute top-0 w-12 h-12 rounded-full bg-[#d4ff4a]/60" />
-                    <div className="eco-card-in relative w-12 h-12 rounded-full p-[2.5px] shadow-[0_0_24px_rgba(212,255,74,0.6)]" style={{ background: 'linear-gradient(145deg, #d4ff4a, #4be5ff)' }}>
-                      <UserAvatar user={u} size="custom" className="w-full h-full !rounded-full" imageClassName="!rounded-full" fallbackClassName="!rounded-full !text-[14px]" />
+                    <span aria-hidden="true" className="eco-arrive-glow absolute top-0 rounded-full bg-[#d4ff4a]/60" style={box(52, 4.4, 88)} />
+                    <div
+                      className="eco-card-in relative rounded-full p-[3px] shadow-[0_0_32px_rgba(212,255,74,0.65)]"
+                      style={{ ...box(52, 4.4, 88), background: 'linear-gradient(145deg, #d4ff4a, #4be5ff)' }}
+                    >
+                      <UserAvatar user={u} size="custom" className="w-full h-full !rounded-full" imageClassName="!rounded-full" fallbackClassName="!rounded-full !text-[clamp(15px,1.3vw,26px)]" />
                     </div>
-                    <span className="eco-card-in mt-1.5 px-2 py-0.5 rounded-full bg-[#2a0a50]/60 text-[12px] font-bold whitespace-nowrap">{firstName(u.name)}</span>
+                    <span className="eco-card-in mt-2 px-3 py-0.5 rounded-full bg-[#2a0a50]/70 font-bold whitespace-nowrap" style={fs(13, 1, 20)}>
+                      {firstName(u.name)}
+                    </span>
                   </>
                 ) : away ? (
-                  // Hoy no cuenta (vacaciones o fuera de la sesión): estrella tenue, sin titilar.
+                  // No cuenta en esta ronda (vacaciones o marcado al lanzar): estrella tenue, sin titilar.
                   <span aria-hidden="true" className="flex flex-col items-center">
-                    <span className="block w-1.5 h-1.5 rounded-full bg-white/20" />
-                    {onVacation(u) && <span className="mt-0.5 text-[11px] opacity-70">🏖️</span>}
+                    <span className="block w-2 h-2 rounded-full bg-white/20" />
+                    {onVacation(u) && <span className="mt-1 opacity-70" style={fs(12, 0.9, 18)}>🏖️</span>}
                   </span>
                 ) : (
-                  <span aria-hidden="true" className="eco-star block w-2 h-2 rounded-full bg-white/45" style={{ ['--d' as string]: `${2.4 + ((order.get(u.id) || 0) % 5) * 0.5}s` }} />
+                  <span aria-hidden="true" className="eco-star block w-2.5 h-2.5 rounded-full bg-white/55" style={{ ['--d' as string]: `${2.4 + ((order.get(u.id) || 0) % 5) * 0.5}s` }} />
                 )}
               </div>
             );
           })}
         </section>
 
-        {/* Mini carnets de quienes acaban de llegar */}
-        <section aria-label="Acaban de llegar" className="min-h-0 overflow-hidden flex flex-col gap-3">
-          <p className="text-[13px] font-bold uppercase tracking-[0.16em] text-white/80">Acaban de llegar</p>
-          {latest.length === 0 && (
-            <p className="text-[clamp(15px,1.3vw,19px)] text-white/90 leading-snug">
-              Aquí aparece cada persona apenas termina su bienvenida. Abran ECO y… ¡a llegar a la Colonia! ✦
-            </p>
-          )}
-          {latest.map((u, i) => {
-            const hobbies = splitHobbies(u.hobbies || '').slice(0, 3);
-            return (
-              <article
-                key={u.id}
-                className="eco-card-in rounded-[22px] p-[2px]"
-                style={{ background: i === 0 ? 'linear-gradient(160deg, #fff1b8, #d4ff4a 25%, #4be5ff 55%, #c9b7ff)' : 'rgba(255,255,255,0.22)' }}
-              >
-                <div className="rounded-[20px] px-4 py-3 flex items-center gap-3.5" style={{ background: 'linear-gradient(160deg, rgba(116,66,224,0.95), rgba(58,21,128,0.95))' }}>
-                  <UserAvatar user={u} size="custom" className="w-14 h-14 shrink-0 !rounded-full" imageClassName="!rounded-full" fallbackClassName="!rounded-full !text-[16px]" />
+        {/* Pantalla vacía: invitación grande en el centro, antes de la primera llegada */}
+        {empty && (
+          <div className="absolute inset-0 flex items-center justify-center px-[6vw] pointer-events-none">
+            <div className="text-center">
+              <p className="font-black leading-[1.05] tracking-[-0.03em] [text-wrap:balance]" style={fs(32, 4, 80)}>
+                Abran ECO y lleguen a la Colonia <span className="text-[#d4ff4a]">✦</span>
+              </p>
+              <p className="mt-[2vh] font-bold text-[#d4ff4a] tracking-[-0.01em]" style={fs(20, 2, 40)}>app.uhuragroup.com</p>
+            </div>
+          </div>
+        )}
+
+        {/* Quien acaba de llegar, en grande; las dos anteriores, más pequeñas */}
+        {!empty && spotlight && (
+          <section aria-label="Acaban de llegar" className="min-h-0 overflow-hidden flex flex-col gap-[1.6vh]">
+            <p className="font-bold uppercase tracking-[0.16em] text-white/85" style={fs(14, 1, 20)}>Acaba de llegar</p>
+            <article
+              key={spotlight.id}
+              className="eco-card-in shrink-0 rounded-[28px] p-[2.5px]"
+              style={{ background: 'linear-gradient(160deg, #fff1b8, #d4ff4a 25%, #4be5ff 55%, #c9b7ff)' }}
+            >
+              <div className="rounded-[26px] px-[1.6vw] py-[2.4vh]" style={{ background: 'linear-gradient(160deg, rgba(116,66,224,0.96), rgba(58,21,128,0.96))' }}>
+                <div className="flex items-center gap-[1.2vw]">
+                  <UserAvatar
+                    user={spotlight}
+                    size="custom"
+                    className="shrink-0 !rounded-full ring-[3px] ring-[#d4ff4a]/80 !w-[clamp(84px,7.4vw,150px)] !h-[clamp(84px,7.4vw,150px)]"
+                    imageClassName="!rounded-full"
+                    fallbackClassName="!rounded-full !text-[clamp(24px,2.2vw,44px)]"
+                  />
                   <div className="min-w-0">
-                    <p className="text-[clamp(16px,1.4vw,21px)] font-black leading-tight truncate">{u.name}</p>
-                    <p className="text-[12.5px] text-white/85 truncate">{userRoleLabel(u)} · {u.department || 'Uhura Group'}</p>
+                    <span className="inline-block px-3 py-0.5 rounded-full bg-[#d4ff4a] text-[#2a0a50] font-black" style={fs(13, 0.95, 19)}>
+                      #{arrivalIndex.get(spotlight.id)} en llegar
+                    </span>
+                    <p className="mt-1.5 font-black leading-[1.05] tracking-[-0.02em] [text-wrap:balance]" style={fs(24, 2.2, 42)}>{spotlight.name}</p>
+                    <p className="mt-1 text-white/85 truncate" style={fs(14, 1, 20)}>
+                      {userRoleLabel(spotlight)} · {spotlight.department || 'Uhura Group'}
+                    </p>
+                  </div>
+                </div>
+                {splitHobbies(spotlight.hobbies || '').length > 0 && (
+                  <div className="mt-[1.6vh] flex flex-wrap gap-2">
+                    {splitHobbies(spotlight.hobbies || '').slice(0, 4).map((h) => (
+                      <span key={h} className="px-3 py-1 rounded-full bg-white/15 border border-white/25 font-semibold" style={fs(14, 1, 20)}>
+                        {hobbyEmoji(h) ? `${hobbyEmoji(h)} ` : ''}
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {spotlight.personalDream && (
+                  <p className="mt-[1.6vh] font-semibold text-[#d4ff4a] leading-snug [text-wrap:balance]" style={fs(16, 1.25, 26)}>
+                    «{spotlight.personalDream}»
+                  </p>
+                )}
+              </div>
+            </article>
+
+            {previous.map((u) => {
+              const hobbies = splitHobbies(u.hobbies || '').slice(0, 3);
+              return (
+                <article key={u.id} className="eco-card-in shrink-0 rounded-[22px] border border-white/20 bg-white/10 px-[1.2vw] py-[1.4vh] flex items-center gap-[1vw]">
+                  <UserAvatar
+                    user={u}
+                    size="custom"
+                    className="shrink-0 !rounded-full !w-[clamp(48px,3.6vw,72px)] !h-[clamp(48px,3.6vw,72px)]"
+                    imageClassName="!rounded-full"
+                    fallbackClassName="!rounded-full !text-[clamp(15px,1.2vw,22px)]"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-black leading-tight truncate" style={fs(17, 1.35, 28)}>
+                      {u.name} <span className="font-bold text-[#d4ff4a]">#{arrivalIndex.get(u.id)}</span>
+                    </p>
                     {hobbies.length > 0 && (
-                      <p className="mt-1 text-[12.5px] font-semibold text-white truncate">
+                      <p className="mt-0.5 font-semibold text-white/90 truncate" style={fs(13, 0.95, 19)}>
                         {hobbies.map((h) => `${hobbyEmoji(h) ? `${hobbyEmoji(h)} ` : ''}${h}`).join(' · ')}
                       </p>
                     )}
-                    {u.personalDream && <p className="mt-0.5 text-[12.5px] italic text-[#d4ff4a] truncate">«{u.personalDream}»</p>}
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </section>
+                </article>
+              );
+            })}
+          </section>
+        )}
       </main>
 
-      {/* Solo del prototipo: simular que el equipo va llegando, para ver la pantalla completa */}
-      <footer className="relative shrink-0 flex items-center justify-between gap-4 px-[4vw] pb-[3vh] text-[12px] text-white/75">
+      {/* Pie. Los botones son solo del prototipo y se esconden solos cuando nadie mueve el mouse. */}
+      <footer className="relative shrink-0 flex items-center justify-between gap-4 px-[4vw] pb-[3vh] text-white/75" style={fs(12, 0.8, 16)}>
         <span>ECO · Espacio de Creación y Operaciones · Uhura Group</span>
-        <div className="ml-auto flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setWhoOpen((v) => !v)}
-          aria-expanded={whoOpen}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer transition-colors"
-        >
-          <Users className="w-3.5 h-3.5" />
-          ¿Quién cuenta hoy?
-        </button>
-        <button
-          type="button"
-          onClick={() => setSimulating((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-white font-semibold cursor-pointer transition-colors"
-        >
-          {simulating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-          {simulating ? 'Pausar simulación' : 'Simular llegadas (solo prototipo)'}
-        </button>
+        <div className={`ml-auto flex items-center gap-2 transition-opacity duration-500 ${idle ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+          <button
+            type="button"
+            onClick={() => setSimulating((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-white text-[12px] font-semibold cursor-pointer transition-colors"
+          >
+            {simulating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            {simulating ? 'Pausar simulación' : 'Simular llegadas (solo prototipo)'}
+          </button>
         </div>
       </footer>
 
-      {/* «¿Quién cuenta hoy?»: quien proyecta saca del conteo a quien no estará en la sesión. Solo cambia esta pantalla. */}
-      {whoOpen && (
-        <div role="dialog" aria-label="¿Quién cuenta hoy?" className="absolute right-[4vw] bottom-[calc(3vh+52px)] z-20 w-[340px] max-h-[70vh] flex flex-col rounded-2xl bg-white text-[#1c0840] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)]">
-          <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-2">
-            <div>
-              <p className="text-[15px] font-bold">¿Quién cuenta hoy?</p>
-              <p className="text-[12px] text-[#6b6685] leading-snug">Quita a quien no estará en la sesión. Si igual hace su bienvenida, se enciende y cuenta.</p>
-            </div>
-            <button type="button" onClick={() => setWhoOpen(false)} aria-label="Cerrar" className="shrink-0 w-8 h-8 inline-flex items-center justify-center rounded-full hover:bg-[#f3eefc] cursor-pointer">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <ul className="flex-1 min-h-0 overflow-y-auto px-2 pb-3">
-            {people.map((u) => {
-              const vacation = onVacation(u) && !arrivedIds.has(u.id);
-              const checked = counts(u);
-              return (
-                <li key={u.id}>
-                  <label className={`flex items-center gap-3 px-2 py-2 rounded-xl ${vacation ? 'opacity-60' : 'hover:bg-[#f5f3ff] cursor-pointer'}`}>
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 accent-[#501f92]"
-                      checked={checked}
-                      disabled={vacation || arrivedIds.has(u.id)}
-                      onChange={() => toggleExcluded(u.id)}
-                    />
-                    <UserAvatar user={u} size="custom" className="w-7 h-7 shrink-0 !rounded-full" imageClassName="!rounded-full" fallbackClassName="!rounded-full !text-[10px]" />
-                    <span className="min-w-0 flex-1 text-[13px] font-medium truncate">{u.name}</span>
-                    {vacation && <span className="shrink-0 text-[11px] font-semibold text-[#6b6685]">🏖️ De vacaciones</span>}
-                    {arrivedIds.has(u.id) && <span className="shrink-0 text-[11px] font-semibold text-[#3f6212]">✦ Llegó</span>}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {/* Final: toda la Colonia llegó */}
+      {/* Final: toda la Colonia llegó, con ECO celebrando */}
       {finale && (
         <>
           <Confetti count={170} spread={3.2} className="z-30" />
           <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
-            <div className="eco-pop-in text-center px-10 py-8 rounded-[32px] bg-[#2a0a50]/70 backdrop-blur-md border border-white/20" style={{ ['--delay' as string]: '0.1s' }}>
-              <p className="text-[clamp(40px,6vw,96px)] font-black leading-none tracking-[-0.04em] text-[#d4ff4a]">¡Toda la Colonia llegó! 🎉</p>
-              <p className="mt-3 text-[clamp(16px,1.6vw,24px)] font-semibold text-white">{total} de {total} · Le damos la bienvenida a todo el equipo</p>
+            <div
+              className="eco-pop-in flex flex-col items-center text-center px-[4vw] py-[4vh] rounded-[40px] bg-[#2a0a50]/30 backdrop-blur-[6px] border border-white/15"
+              style={{ ['--delay' as string]: '0.1s' }}
+            >
+              <img src={ecoCheer} alt="ECO celebrando" className="h-[clamp(150px,24vh,300px)] w-auto drop-shadow-[0_18px_40px_rgba(0,0,0,0.35)]" />
+              <p className="mt-[1.5vh] font-black leading-none tracking-[-0.04em] text-[#d4ff4a]" style={fs(40, 5.6, 104)}>¡Toda la Colonia llegó! 🎉</p>
+              <p className="mt-[1.5vh] font-semibold text-white" style={fs(18, 1.6, 30)}>{total} de {total} · Le damos la bienvenida a todo el equipo</p>
             </div>
           </div>
         </>

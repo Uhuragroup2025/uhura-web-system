@@ -207,11 +207,17 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
   }, []);
 
   // Cada pantalla nueva lleva el foco a su pregunta (el lector de pantalla la lee) o al campo donde se escribe.
+  // En celular no se abre el teclado solo al llegar (tapaba el campo): la persona toca el campo cuando quiere escribir.
   useEffect(() => {
-    if (step === 'proposito') dreamRef.current?.focus({ preventScroll: true });
-    else if (step === 'mascotas') petsRef.current?.focus({ preventScroll: true });
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (!touch && step === 'proposito') dreamRef.current?.focus({ preventScroll: true });
+    else if (!touch && step === 'mascotas') petsRef.current?.focus({ preventScroll: true });
     else document.getElementById('eco-welcome-title')?.focus({ preventScroll: true });
   }, [step]);
+
+  // Teclado del celular abierto: la bienvenida ocupa solo la parte visible (encima del teclado) y ECO se esconde,
+  // así la pregunta, el campo y «Siguiente» quedan a la vista.
+  const keyboard = useKeyboardViewport();
 
   // El propósito crece con lo que escribes.
   useLayoutEffect(() => {
@@ -337,6 +343,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
       aria-modal="true"
       aria-labelledby="eco-welcome-title"
       className={`eco-welcome fixed inset-0 z-[190] overflow-hidden flex flex-col ${leaving ? 'eco-welcome-out pointer-events-none' : ''}`}
+      style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: 'auto' } : undefined}
     >
       <WelcomeSky step={step} />
       <p className="sr-only" aria-live="polite">
@@ -365,7 +372,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
 
         {/* Cada pantalla cabe completa en el alto disponible, sin scroll (se encoge un poco en celulares bajos). */}
         <FitToScreen>
-          {step !== 'listo' && (
+          {step !== 'listo' && !keyboard && (
             <div className="relative mx-auto mb-4">
               {step === 'hola' && (
                 <div aria-hidden="true" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-56 sm:h-56 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(201,183,255,0.08) 60%, transparent)' }} />
@@ -513,6 +520,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
                     if (e.target.value.trim()) setNoPets(false);
                   }}
                   onKeyDown={onEnterNext}
+                  enterKeyHint="next"
                   placeholder="Ej.: Luna (gata) y Toby (perro)"
                   className="w-full rounded-full bg-white/75 border border-white px-6 py-4 text-center text-[16px] text-[#1c1530] placeholder:text-[#9a90b5] shadow-[0_14px_34px_-18px_rgba(80,31,146,0.45),inset_0_1px_0_rgba(255,255,255,0.9)] focus:outline-none focus:ring-4 focus:ring-[#501f92]/15 focus:border-[#c9b7ff] transition-shadow"
                 />
@@ -732,6 +740,34 @@ const PROPOSITO_WAVES: WaveLine[] = [
 
 /** Por debajo de esta escala el texto quedaría muy pequeño: ahí se permite scroll (pantallas muy bajas o celular acostado). */
 const MIN_FIT = 0.72;
+
+/**
+ * Alto visible cuando el teclado del celular está abierto (iPhone no achica la página: el teclado la tapa).
+ * Devuelve null si no hay teclado abierto.
+ */
+function useKeyboardViewport(): { height: number; top: number } | null {
+  const [vp, setVp] = useState<{ height: number; top: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const open = window.innerHeight - vv.height > 120;
+      setVp((prev) => {
+        if (!open) return null;
+        const next = { height: Math.round(vv.height), top: Math.round(vv.offsetTop) };
+        return prev && prev.height === next.height && prev.top === next.top ? prev : next;
+      });
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+  return vp;
+}
 
 /**
  * Ajusta la pantalla al alto disponible: si el contenido no cabe, lo encoge con transform (no cambia el diseño)
@@ -1079,7 +1115,7 @@ const CarnetCard: React.FC<{
 
               <div className="eco-fly mt-3 sm:mt-4" style={cssVars({ '--delay': `${0.65 + shown.length * 0.08}s`, '--fy': '60px' })}>
                 <p className={CARNET_LABEL}>⭐ Mi propósito y/o sueño es…</p>
-                <p className="text-[14.5px] font-semibold italic text-white leading-snug mt-1 break-words">«{user.personalDream}»</p>
+                <p className="text-[14.5px] font-semibold text-white leading-snug mt-1 break-words">«{user.personalDream}»</p>
               </div>
 
               {pets && (
