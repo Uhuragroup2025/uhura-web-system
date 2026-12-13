@@ -176,6 +176,18 @@ export function splitHobbies(text: string | undefined): string[] {
 
 export const joinHobbies = (items: string[]) => items.join(', ');
 
+/**
+ * Para mostrar los gustos: los sugeridos van como burbujas con emoji y el resto, con las palabras de la persona.
+ * Los gustos son texto libre (no solo etiquetas): «armar Lego, ver memes y estudiar en las mañanas».
+ */
+export function describeHobbies(text: string | undefined): { tags: string[]; rest: string } {
+  const items = splitHobbies(text);
+  return {
+    tags: items.filter((i) => hobbyEmoji(i)),
+    rest: items.filter((i) => !hobbyEmoji(i)).join(', ')
+  };
+}
+
 /* ───────────── Efecto wow del lanzamiento (12 Dic 2026, §36.6) ───────────── */
 
 /** ¿Hizo la bienvenida en esta ronda? (después del último lanzamiento, o alguna vez si no se ha lanzado). */

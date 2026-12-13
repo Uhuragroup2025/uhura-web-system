@@ -4,7 +4,7 @@ import { initialUsers } from '../mockData';
 import { UserAvatar } from '../UserAvatar';
 import { userRoleLabel } from '../userRoleLabel';
 import type { UserItem } from '../types';
-import { arrivedSinceLaunch, getLaunchExcluded, getWelcomeLaunchAt, hobbyEmoji, splitHobbies, withWelcomeProfile } from './welcome';
+import { arrivedSinceLaunch, describeHobbies, getLaunchExcluded, getWelcomeLaunchAt, hobbyEmoji, withWelcomeProfile } from './welcome';
 import { isOnVacationOn } from '../copilot/teamLifeEngine';
 import { Confetti } from './WelcomeFlow';
 import ecoFace from '../../../assets/images/eco/eco-face.png';
@@ -128,6 +128,7 @@ export const ColoniaLiveWindow: React.FC = () => {
   const arrivedPoints = arrived.map((u) => starPosition(order.get(u.id) || 0, people.length));
   const arrivalIndex = new Map(arrived.map((u, i) => [u.id, i + 1]));
   const [spotlight, ...previous] = latest;
+  const spotlightHobbies = describeHobbies(spotlight?.hobbies);
   const empty = arrived.length === 0;
   const ecoCheer = useMascotImage('celebrating');
 
@@ -280,15 +281,20 @@ export const ColoniaLiveWindow: React.FC = () => {
                     </p>
                   </div>
                 </div>
-                {splitHobbies(spotlight.hobbies || '').length > 0 && (
+                {spotlightHobbies.tags.length > 0 && (
                   <div className="mt-[1.6vh] flex flex-wrap gap-2">
-                    {splitHobbies(spotlight.hobbies || '').slice(0, 4).map((h) => (
+                    {spotlightHobbies.tags.slice(0, 4).map((h) => (
                       <span key={h} className="px-3 py-1 rounded-full bg-white/15 border border-white/25 font-semibold" style={fs(14, 1, 20)}>
-                        {hobbyEmoji(h) ? `${hobbyEmoji(h)} ` : ''}
-                        {h}
+                        {hobbyEmoji(h)} {h}
                       </span>
                     ))}
                   </div>
+                )}
+                {/* Lo que escribió con sus palabras (los gustos son texto libre, no solo etiquetas) */}
+                {spotlightHobbies.rest && (
+                  <p className="mt-[1.2vh] font-semibold text-white/90 leading-snug line-clamp-2" style={fs(14, 1.05, 21)}>
+                    {spotlightHobbies.rest}
+                  </p>
                 )}
                 {spotlight.personalDream && (
                   <p className="mt-[1.6vh] font-semibold text-[#d4ff4a] leading-snug [text-wrap:balance]" style={fs(16, 1.25, 26)}>
@@ -299,7 +305,8 @@ export const ColoniaLiveWindow: React.FC = () => {
             </article>
 
             {previous.map((u) => {
-              const hobbies = splitHobbies(u.hobbies || '').slice(0, 3);
+              const { tags, rest } = describeHobbies(u.hobbies);
+              const hobbies = [...tags.slice(0, 3).map((h) => `${hobbyEmoji(h)} ${h}`), ...(rest ? [rest] : [])];
               return (
                 <article key={u.id} className="eco-card-in shrink-0 rounded-[22px] border border-white/20 bg-white/10 px-[1.2vw] py-[1.4vh] flex items-center gap-[1vw]">
                   <UserAvatar
@@ -315,7 +322,7 @@ export const ColoniaLiveWindow: React.FC = () => {
                     </p>
                     {hobbies.length > 0 && (
                       <p className="mt-0.5 font-semibold text-white/90 truncate" style={fs(13, 0.95, 19)}>
-                        {hobbies.map((h) => `${hobbyEmoji(h) ? `${hobbyEmoji(h)} ` : ''}${h}`).join(' · ')}
+                        {hobbies.join(' · ')}
                       </p>
                     )}
                   </div>
