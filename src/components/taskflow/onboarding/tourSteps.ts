@@ -4,7 +4,8 @@ import type { OrbitAccessLevel } from '../types';
  * Guía de bienvenida (§36, 11 Dic 2026).
  * La primera vez que alguien entra a ECO, la mascota ECO le muestra las partes reales de la pantalla.
  * Es corta (7 pasos, QA de diseño 12 Dic 2026): Mi Día y Tareas. Cada módulo tiene su propia guía (§36.7).
- * Al terminarla, la persona queda con «Inducción completa» (§35.7). Saltarla no bloquea nada.
+ * La inducción queda completa cuando la persona termina esta guía y la de cada módulo al que tiene acceso
+ * (§36.9, decisión de Uhura del 14 Dic 2026). Saltarla no bloquea nada.
  */
 export interface TourStep {
   id: string;
@@ -20,7 +21,7 @@ const firstName = (name?: string) => (name || '').trim().split(/\s+/)[0] || '';
 
 export function buildTourSteps(
   user: { name?: string; accessLevel?: OrbitAccessLevel },
-  _canModule?: (module: string) => boolean
+  canModule?: (module: string) => boolean
 ): TourStep[] {
   const hello = firstName(user.name);
 
@@ -67,11 +68,18 @@ export function buildTourSteps(
   steps.push({
     id: 'listo',
     target: 'perfil',
-    title: '¡Listo, ya conoces ECO!',
-    body: 'Tu inducción queda completa. La primera vez que entres a cada módulo te muestro cómo funciona, igual que aquí. Para repasar, las guías están en tu foto.'
+    title: '¡Listo, ya conoces Mi Día!',
+    body: inductionClosingBody(canModule ? requiredGuides(canModule).length - 1 : 0)
   });
 
   return steps;
+}
+
+/** Último paso de la guía de Mi Día: cuántas guías de módulo le faltan para completar la inducción (§36.9). */
+function inductionClosingBody(modules: number): string {
+  if (modules <= 0) return 'Tu inducción queda completa. Para repasar, la guía está en tu foto, arriba a la derecha.';
+  const cuantos = modules === 1 ? 'el otro módulo que tienes' : `los otros ${modules} módulos que tienes`;
+  return `La primera vez que entres a ${cuantos}, te muestro cómo funciona, igual que aquí. Tu inducción queda completa cuando termines todas las guías. En tu foto ves cuáles te faltan.`;
 }
 
 /** Saltar la guía se recuerda por persona en este navegador (preferencia de interfaz, no dato de negocio). */
@@ -506,4 +514,46 @@ export function markModuleGuideSeen(userId: string, view: string) {
   } catch {
     /* sin almacenamiento: la guía vuelve a salir la próxima vez */
   }
+}
+
+// ── Inducción completa = todas las guías de la persona (§36.9, decisión de Uhura del 14 Dic 2026) ──
+/** Clave de la guía de Mi Día en `guidesCompleted`. */
+export const WELCOME_GUIDE_KEY = 'mi-dia';
+
+/**
+ * Guías que la persona tiene que terminar para completar la inducción: la de Mi Día y la de cada módulo
+ * al que tiene acceso según su nivel (los mismos que ve en el menú).
+ */
+export function requiredGuides(canAccess: (view: string) => boolean): string[] {
+  const modules = (Object.keys(MODULE_GUIDES) as ModuleGuideView[]).filter((view) => canAccess(view));
+  return [WELCOME_GUIDE_KEY, ...modules];
+}
+
+/** Nombre de una guía para mostrarlo («Mi Día», «Proyectos»…). */
+export const guideName = (key: string) =>
+  key === WELCOME_GUIDE_KEY ? 'Mi Día' : isModuleGuideView(key) ? MODULE_GUIDES[key].name : key;
+
+export interface InductionProgress {
+  done: number;
+  total: number;
+  /** Guías que le faltan, en el orden del menú. */
+  pending: { key: string; name: string }[];
+  complete: boolean;
+}
+
+/** Avance de la inducción. Quien ya tenía la inducción completa (regla anterior o marcada por el comité) sigue completa. */
+export function inductionProgress(
+  user: { guidesCompleted?: Record<string, string>; inductionCompletedAt?: string | null },
+  canAccess: (view: string) => boolean
+): InductionProgress {
+  const required = requiredGuides(canAccess);
+  const doneMap = user.guidesCompleted || {};
+  const pending = required.filter((key) => !doneMap[key]).map((key) => ({ key, name: guideName(key) }));
+  const complete = Boolean(user.inductionCompletedAt) || pending.length === 0;
+  return {
+    done: complete ? required.length : required.length - pending.length,
+    total: required.length,
+    pending: complete ? [] : pending,
+    complete
+  };
 }

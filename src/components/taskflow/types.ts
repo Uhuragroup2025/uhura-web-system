@@ -1058,8 +1058,13 @@ export interface UserItem {
   lastLoginAt?: string | null;         // Último ingreso (ISO)
   hasPassword?: boolean;               // Tiene contraseña asignada (el valor nunca viaja al frontend)
   mustChangePassword?: boolean;        // Debe cambiar la contraseña temporal al entrar
-  /** Inducción paso a paso terminada (§35). No bloquea el acceso: el comité ve quién la tiene pendiente. */
+  /**
+   * Inducción completa (§35, §36.9). Se marca sola cuando la persona termina la guía de Mi Día y la guía de cada
+   * módulo al que tiene acceso (14 Dic 2026). No bloquea el acceso: el comité ve quién la tiene pendiente.
+   */
   inductionCompletedAt?: string | null;
+  /** Guías terminadas con «Terminar» (§36.9): clave = 'mi-dia' o la vista del módulo; valor = fecha (ISO). Saltar no cuenta. */
+  guidesCompleted?: Record<string, string>;
   /** «Bienvenida a ECO» terminada (§36.6). Si está vacía o es anterior al lanzamiento de la organización, vuelve a salir. */
   welcomeCompletedAt?: string | null;
   utilizedPercent?: number;

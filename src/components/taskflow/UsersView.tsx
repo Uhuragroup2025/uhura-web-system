@@ -27,7 +27,8 @@ import {
   Rocket,
   Sparkles
 } from 'lucide-react';
-import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
+import { ROLE_PERMISSIONS_MATRIX, canAccessModule, getUserAccessLevel } from './auth/permissions';
+import { inductionProgress } from './onboarding/tourSteps';
 import { userRoleLabel } from './userRoleLabel';
 import { AlegraIntegrationCard } from './billing/AlegraIntegrationCard';
 import type { ClientProfile, ProjectSummaryItem } from './types';
@@ -486,6 +487,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           ) : (
                             <span className="inline-flex flex-col gap-1">
                               <span className="px-2.5 py-1 rounded-full font-medium bg-[#fffbeb] text-[#b45309] w-fit">Pendiente</span>
+                              {(() => {
+                                const p = inductionProgress(user, (view) => canAccessModule(user, view));
+                                return (
+                                  <span className="text-[10px] text-[#6b7280]" title={p.pending.length ? `Le faltan: ${p.pending.map((g) => g.name).join(', ')}` : undefined}>
+                                    {p.done} de {p.total} guías
+                                  </span>
+                                );
+                              })()}
                               {canMarkInduction && onUpdateUser && (
                                 <button type="button" onClick={() => onUpdateUser({ ...user, inductionCompletedAt: new Date().toISOString() })} className="text-[10px] font-semibold text-[#501f92] underline w-fit cursor-pointer" aria-label={`Marcar inducción completa de ${user.name}`}>Marcar completa</button>
                               )}

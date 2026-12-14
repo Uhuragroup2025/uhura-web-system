@@ -38,6 +38,10 @@ interface TaskflowHeaderProps {
   onOpenMyProfile?: () => void;
   /** Abre la guía de bienvenida (§36). */
   onStartTour?: () => void;
+  /** Avance de la inducción: guías terminadas de las que le tocan (§36.9). */
+  inductionProgress?: { done: number; total: number; pending: { key: string; name: string }[]; complete: boolean };
+  /** Abre una guía que le falta, en su pantalla. */
+  onOpenPendingGuide?: (key: string) => void;
   /** Nombre del módulo abierto, si tiene guía propia (§36.7). */
   moduleGuideLabel?: string;
   /** Abre la guía del módulo abierto. */
@@ -69,6 +73,8 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
   onUpdateAlerts,
   onOpenMyProfile,
   onStartTour,
+  inductionProgress,
+  onOpenPendingGuide,
   moduleGuideLabel,
   onStartModuleGuide,
   todayTimeLogs = [],
@@ -655,6 +661,46 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                   </div>
                   <Edit3 className="w-3.5 h-3.5 text-[#94a3b8] group-hover:text-[#501f92]" />
                 </button>
+                {inductionProgress && !inductionProgress.complete && inductionProgress.pending.length > 0 && (
+                  <div className="mx-1 my-1.5 px-3 py-2.5 rounded-xl bg-[#f5f3ff] border border-[#e9e0ff]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0f172a]">Tu inducción</span>
+                      <span className="text-[11px] font-semibold text-[#501f92]">
+                        {inductionProgress.done} de {inductionProgress.total} guías
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1.5 h-1.5 rounded-full bg-white overflow-hidden"
+                      role="progressbar"
+                      aria-label="Avance de tu inducción"
+                      aria-valuemin={0}
+                      aria-valuemax={inductionProgress.total}
+                      aria-valuenow={inductionProgress.done}
+                    >
+                      <div
+                        className="h-full rounded-full bg-[#501f92]"
+                        style={{ width: `${Math.round((inductionProgress.done / Math.max(1, inductionProgress.total)) * 100)}%` }}
+                      />
+                    </div>
+                    <p className="mt-2 text-[11px] text-[#4b5563]">Te faltan:</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {inductionProgress.pending.map((g) => (
+                        <button
+                          key={g.key}
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            onOpenPendingGuide?.(g.key);
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-full bg-white border border-[#d8ccf5] text-[11px] font-semibold text-[#501f92] hover:bg-[#501f92] hover:text-white transition-colors cursor-pointer"
+                          aria-label={`Ver la guía de ${g.name}`}
+                        >
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {onStartModuleGuide && moduleGuideLabel && (
                   <button
                     type="button"

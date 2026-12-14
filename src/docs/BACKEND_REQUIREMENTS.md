@@ -2259,7 +2259,7 @@ Pedido de Uhura: cuando alguien entra a ECO por primera vez, una guía le muestr
 * Los textos de cada paso están en `onboarding/tourSteps.ts`. Uhura puede ajustarlos.
 
 ### 36.4 Al terminar
-* «Terminar» (o cerrar en el último paso) guarda `users.induction_completed_at` con la fecha y hora. En Equipo & Accesos la persona pasa a «Completa» con la fecha.
+* «Terminar» (o cerrar en el último paso) guarda la guía de Mi Día como terminada. **Reemplazado el 14 Dic 2026 (§36.9):** la inducción ya no queda completa aquí, sino cuando la persona termina también la guía de cada módulo al que tiene acceso. Antes: «guarda `users.induction_completed_at`».
 * Saltarla no guarda nada en el backend. Que no vuelva a abrirse sola es una preferencia del navegador (`localStorage`, clave `orbit_tour_skipped_{userId}`). En otro dispositivo vuelve a salir hasta que la termine.
 
 ### 36.5 Referencia en el prototipo
@@ -2339,7 +2339,7 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 ### 36.7 Guías de cada módulo (12 Dic 2026)
 Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre su pantalla real.
 * **Cuándo aparece:** la primera vez que la persona entra a un módulo, después de un instante, se abre su guía, **solo si ya terminó la guía de bienvenida** (`users.induction_completed_at` lleno). Si la bienvenida está pendiente, va primero la bienvenida y la del módulo espera. **Si la persona saltó la guía de bienvenida, las de los módulos no se abren solas** (QA de diseño, 12 Dic 2026): no se le llena el recorrido de guías sueltas y las tiene en su foto. Cuando termine la guía de bienvenida, vuelven a abrirse solas.
-* **Saltar o terminar** la da por vista: no vuelve a abrirse sola en ese módulo. No marca la inducción (eso lo hace solo la bienvenida, §36.4). Se guarda como preferencia del navegador (`localStorage`, clave `orbit_guide_seen_{userId}_{módulo}`), igual que «saltar» la bienvenida.
+* **Saltar o terminar** la da por vista: no vuelve a abrirse sola en ese módulo. **Cambio del 14 Dic 2026 (§36.9):** «Terminar» sí cuenta para la inducción; «Saltar» no. Se guarda como preferencia del navegador (`localStorage`, clave `orbit_guide_seen_{userId}_{módulo}`), igual que «saltar» la bienvenida.
 * **Repetirla:** desde la foto › «Ver la guía de {módulo}». En un módulo con guía, la de bienvenida queda como «Guía de bienvenida de ECO».
 * **Cómo se ve:** la misma burbuja de §36.2, con la etiqueta «Guía · {módulo} · {n} de {total}». El primer paso va centrado («Así funciona {módulo}») y los siguientes resaltan partes de la pantalla tal como se ve al entrar, sin abrir nada.
 * **Pasos que no aplican se saltan solos:** si la persona no tiene un botón (por ejemplo, «Nuevo equipo» para quien solo ve Hardware) o una parte no está en su pantalla (por ejemplo, «Horas sin asignar» solo en la vista Organización), ese paso no sale.
@@ -2359,7 +2359,7 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 | La Colonia | Cumpleaños y aniversarios · Jugar en La Colonia · Racha del equipo · Las fichas |
 
 * Los textos están en `onboarding/tourSteps.ts` (`MODULE_GUIDES`). Uhura puede ajustarlos.
-* El último paso de la guía de bienvenida avisa que cada módulo tiene su guía.
+* El último paso de la guía de bienvenida avisa que cada módulo tiene su guía y cuántas le faltan para completar la inducción (§36.9).
 
 ### 36.8 Efecto «wow» de la bienvenida (12 Dic 2026, propuesta)
 Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equipo, no solo un formulario. Son 5 mejoras sobre la bienvenida de §36.6. **Es una propuesta en evaluación (rama `uhura/bienvenida-wow-2026-12-12`)**: se pide a Indunova por separado, después de la bienvenida básica, y cada una se puede hacer o dejar sola.
@@ -2421,3 +2421,41 @@ Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equ
 **Probado en el prototipo:** la pantalla de gustos con la burbuja de ECO cabe sin scroll (375×667 se reduce al 85 %). La pantalla del carnet, con el botón y la etiqueta nuevos, sigue cabiendo sin scroll (375×667 se reduce al 75 %, 375×812 y 1280×800). La imagen guardada sale completa: foto, datos, gustos, propósito, mascotas y «#N en llegar».
 
 **Referencia en el prototipo:** `onboarding/WelcomeFlow.tsx` (número, confeti, «Guardar mi carnet» con `html-to-image` y reacción de ECO en la pantalla de gustos), `onboarding/welcome.ts` (`arrivalNumber`, `ecoReaction`, ruta de la pantalla en vivo), `onboarding/ColoniaLiveWindow.tsx` (pantalla en vivo), `main.tsx` (ruta `?app=eco&colonia-vivo=1`), `UsersView.tsx` (botón y quién no cuenta, en la ventana de lanzamiento), `index.css` (animaciones). En el prototipo, la pantalla en vivo lee las respuestas guardadas en el navegador y tiene un botón «Simular llegadas (solo prototipo)» para verla con todo el equipo; ese botón y sus datos de ejemplo no van a producción.
+
+### 36.9 La inducción queda completa con todas las guías (14 Dic 2026)
+Decisión de Uhura (14 Dic 2026), al revisar la entrega de Indunova (ticket #229): la inducción no termina con la guía de Mi Día. **Queda completa cuando la persona termina la guía de Mi Día y la guía de cada módulo al que tiene acceso.** Reemplaza lo dicho en §36.4 y §36.7.
+
+**Qué guías le tocan a cada persona:** la de Mi Día y la de cada módulo de §36.7 que ve en su menú, según su nivel de acceso (la misma regla de permisos del menú). En el prototipo:
+
+| Nivel de acceso | Guías | Cuáles |
+|---|---|---|
+| Colaborador | 5 | Mi Día, Proyectos, Tareas, Capacidad, La Colonia |
+| Líder | 8 | Las del colaborador + New Business, Clientes, Servicios |
+| Administrador del sistema | 12 | Todas: además Dirección y Finanzas, Equipo & Accesos, Licencias y Hardware |
+
+Producción usa sus propios permisos por nivel: la lista sale de lo que cada persona ve en su menú, no de esta tabla.
+
+**Reglas**
+* **Solo cuenta «Terminar».** «Saltar» cierra la guía y hace que no vuelva a abrirse sola en ese módulo, pero esa guía sigue pendiente.
+* **Con la última guía que le faltaba**, el backend guarda `users.induction_completed_at` y en Equipo & Accesos la persona pasa a «Completa» con la fecha.
+* **Cuándo se abren solas:** igual que antes (§36.7). La de Mi Día, al entrar con la inducción pendiente o después de «Conocer ECO». La de cada módulo, la primera vez que entra a él, solo si ya terminó la de Mi Día.
+* **Quien ya tenía la inducción completa** (con la regla anterior o marcada a mano por el comité) sigue completa. No se le vuelve a pedir nada.
+* **Si a una persona le dan acceso a un módulo nuevo** después de completar la inducción, la inducción sigue completa. La guía del módulo nuevo se abre sola la primera vez que entra, como siempre.
+* «Marcar completa» y «Desmarcar» del comité en Equipo & Accesos siguen igual.
+
+**Lo que ve la persona**
+* En su foto, arriba a la derecha, el recuadro **«Tu inducción · {n} de {total} guías»** con una barra de avance y «Te faltan:» con un botón por cada guía pendiente. Al tocarlo, ECO abre ese módulo y su guía. El recuadro desaparece cuando la inducción queda completa.
+* El último paso de la guía de Mi Día dice: «La primera vez que entres a los otros {N} módulos que tienes, te muestro cómo funciona, igual que aquí. Tu inducción queda completa cuando termines todas las guías. En tu foto ves cuáles te faltan.» Si no tiene otros módulos: «Tu inducción queda completa.»
+
+**Lo que ve el comité:** en Equipo & Accesos, columna «Inducción», debajo de «Pendiente» sale «{n} de {total} guías». Al pasar el mouse muestra cuáles le faltan.
+
+**Datos nuevos para backend**
+* `users.guides_completed`: las guías terminadas, cada una con su fecha. Clave `mi-dia` o la del módulo (`proyectos`, `tareas`, `capacidad`, `finanzas`, `usuarios`, `licencias`, `hardware`, `new-business`, `clientes`, `plantillas-producto`, `la-colonia`). Debe guardarse en el servidor, no solo en el navegador, para que cuente en cualquier dispositivo y lo vea el comité.
+* `users.induction_completed_at` se llena sola cuando están todas las guías que le tocan.
+* Que no vuelva a abrirse sola después de «Saltar» sigue siendo preferencia del navegador (`orbit_tour_skipped_{userId}`, `orbit_guide_seen_{userId}_{módulo}`).
+
+**Para producción:** depende de que estén las guías de cada módulo (Parte C del ticket #229). Mientras no estén, producción sigue marcando la inducción al terminar la guía de Mi Día.
+
+**Probado en el prototipo (14 Dic 2026):** con Paola (líder) la foto mostró «0 de 8 guías». Después de terminar Mi Día, mostró «1 de 8» y el último paso decía «los otros 7 módulos». Después de terminar Tareas desde «Te faltan», mostró «2 de 8». Como administrador del sistema, en Equipo & Accesos salió Paola «Pendiente · 2 de 8 guías», un colaborador «0 de 5» y Luisa (nivel «Relación con clientes») «0 de 9», porque ese nivel ve otros módulos. Una prueba de la regla con los tres niveles confirmó que con una guía pendiente la inducción no se completa, con todas sí, y que quien ya la tenía completa sigue así.
+
+**Referencia en el prototipo:** `onboarding/tourSteps.ts` (`requiredGuides`, `inductionProgress`, texto del último paso), `TaskFlowPrototype.tsx` (`completeGuide`, `openPendingGuide`), `TaskflowHeader.tsx` (recuadro «Tu inducción»), `UsersView.tsx` (columna Inducción), `types.ts` (`guidesCompleted`).
