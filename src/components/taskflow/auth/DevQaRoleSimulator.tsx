@@ -147,7 +147,7 @@ export const DevQaRoleSimulator: React.FC<DevQaRoleSimulatorProps> = ({
           <label className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/5 border border-[#261845] text-xs text-white cursor-pointer">
             <span className="min-w-0">
               <span className="block font-medium">HubSpot conectado</span>
-              <span className="block text-[10px] text-[#c9b7ff]/70">{hubspotConnected ? 'Crear negocios → luego marcar ganada' : 'Sin credencial: aprobación manual'}</span>
+              <span className="block text-[10px] text-[#c9b7ff]/70">{hubspotConnected ? 'Crear negocios → «Cierre ganado» en la etapa' : 'Sin credencial: aprobación manual'}</span>
             </span>
             <input
               type="checkbox"

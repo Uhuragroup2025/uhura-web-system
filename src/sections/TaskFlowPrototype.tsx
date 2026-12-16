@@ -1693,6 +1693,8 @@ export const TaskFlowPrototype: React.FC = () => {
       startDate: projectData.startDate,
       endDate: projectData.endDate,
       brief: projectData.brief,
+      driveFolderUrl: projectData.driveFolderUrl || null,
+      roleBudgets: projectData.roleBudgets,
       deliverables: (projectData.deliverables || []).map((d) => ({
         ...d,
         id: d.id.startsWith('del-new-') ? `del-${newProjectId}-${d.id.slice('del-new-'.length)}` : d.id,
@@ -1760,10 +1762,12 @@ export const TaskFlowPrototype: React.FC = () => {
             quotedValueCOP: formattedValue || '$0',
             realMarginPercent: 42.0,
             trafficLight: 'verde' as const,
-            tag: projectData.projectType === 'fee_monthly' ? 'Fee mensual' : projectData.projectType === 'fixed_project' ? 'Proyecto único' : 'Interno'
+            tag: projectData.projectType === 'fee_monthly' ? 'Fee mensual' : projectData.projectType === 'fixed_project' ? 'Proyecto único' : 'Interno',
+            driveFolderUrl: projectData.driveFolderUrl || null
           };
           return {
             ...cli,
+            driveFolderUrl: cli.driveFolderUrl || projectData.driveFolderUrl || null,
             projectsCount: (cli.projectsCount || 0) + 1,
             activeProjectsCount: (cli.activeProjectsCount || 0) + 1,
             projectsHistory: [newHistoryItem, ...(cli.projectsHistory || [])]
@@ -2066,6 +2070,7 @@ export const TaskFlowPrototype: React.FC = () => {
         projectsToCreate.push(newPrj);
 
         historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
           id: prjId,
           name: projItem.projectName,
           brand: resolvedClientName,
@@ -2105,6 +2110,7 @@ export const TaskFlowPrototype: React.FC = () => {
               completed: false,
               budgetedRole: bItem.roleName,
               budgetedRoleId: bItem.roleId,
+              spreadEvenly: projItem.projectType === 'fee_monthly' || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
               assigneeIds: activityUser ? [activityUser.id] : [],
               assignee: activityUser ? {
                 id: activityUser.id,
@@ -2278,6 +2284,7 @@ export const TaskFlowPrototype: React.FC = () => {
       projectsToCreate.push(newPrjFixed, newPrjFee);
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: fixedProjectId,
         name: fixedName,
         brand: resolvedClientName,
@@ -2289,6 +2296,7 @@ export const TaskFlowPrototype: React.FC = () => {
       });
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: feeProjectId,
         name: feeName,
         brand: resolvedClientName,
@@ -2370,6 +2378,7 @@ export const TaskFlowPrototype: React.FC = () => {
             completed: false,
             budgetedRole: bItem.roleName,
             budgetedRoleId: bItem.roleId,
+            spreadEvenly: true || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
             assigneeIds: activityUser ? [activityUser.id] : [],
             assignee: activityUser ? {
               id: activityUser.id,
@@ -2464,6 +2473,7 @@ export const TaskFlowPrototype: React.FC = () => {
       projectsToCreate.push(newPrj);
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: newProjectId,
         name: payload.projectName,
         brand: resolvedClientName,
@@ -2501,6 +2511,7 @@ export const TaskFlowPrototype: React.FC = () => {
             completed: false,
             budgetedRole: bItem.roleName,
             budgetedRoleId: bItem.roleId,
+            spreadEvenly: payload.projectType === 'fee_monthly' || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
             assigneeIds: activityUser ? [activityUser.id] : [],
             assignee: activityUser ? {
               id: activityUser.id,
@@ -2558,6 +2569,7 @@ export const TaskFlowPrototype: React.FC = () => {
         status: 'active',
         type: isMixed ? 'Proyecto único' : (payload.projectType === 'fee_monthly' ? 'Fee mensual' : 'Proyecto único'),
         hubspotCompanyId: opp.hubspotCompanyId || undefined,
+        driveFolderUrl: opp.driveFolderUrl || null,
         accountManagerId: defaultAccountManager?.id,
         accountManagerName: defaultAccountManager?.name,
         projectsCount: projectsToCreate.length,
@@ -2618,6 +2630,7 @@ export const TaskFlowPrototype: React.FC = () => {
               return {
                 ...c,
                 hubspotCompanyId: c.hubspotCompanyId || opp.hubspotCompanyId || undefined,
+                driveFolderUrl: c.driveFolderUrl || opp.driveFolderUrl || null,
                 accountManagerId: c.accountManagerName ? c.accountManagerId : defaultAccountManager?.id,
                 accountManagerName: c.accountManagerName || defaultAccountManager?.name,
                 taxEntities: updatedTaxEntities,
@@ -3012,7 +3025,16 @@ export const TaskFlowPrototype: React.FC = () => {
   // Nuevo proyecto solo con `proyectos:create` (líder, system_admin); Comercial crea proyectos al convertir un negocio
   const canCreateProjects = !currentUser || can(currentUser, 'create', 'proyectos');
 
-  const handleAddTask = (newTask: TaskItem) => {
+  // Varias tareas de una vez (§37.2): en un proyecto interno, una tarea por participante. El entregable nuevo
+  // se crea una sola vez y todas quedan en el mismo entregable y el mismo mes.
+  const handleAddTask = (input: TaskItem | TaskItem[]) => {
+    const list = Array.isArray(input) ? input : [input];
+    if (list.length === 0) return;
+    const first = addOneTask(list[0]);
+    list.slice(1).forEach((t) => addOneTask({ ...t, projectId: first.projectId, deliverableId: first.deliverableId, cycleKey: first.cycleKey }));
+  };
+
+  const addOneTask = (newTask: TaskItem): TaskItem => {
     // Queda quién la creó: puede eliminarla mientras no tenga horas ni esté entregada (26 Nov 2026)
     let stamped: TaskItem = newTask.createdByUserId ? newTask : { ...newTask, createdByUserId: currentUser?.id, createdByName: currentUser?.name };
     // Vincular al proyecto y a su entregable (27 Nov 2026). «Nueva tarea» guardaba solo el nombre del entregable
@@ -3053,6 +3075,7 @@ export const TaskFlowPrototype: React.FC = () => {
     }
     setTasks((prev) => [stamped, ...prev]);
     notifyAssignment(stamped, [stamped.assignee, ...(stamped.collaborators || [])].filter(Boolean) as { id?: string; name?: string }[]);
+    return stamped;
   };
 
   // Add user

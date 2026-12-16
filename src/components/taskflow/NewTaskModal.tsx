@@ -58,7 +58,8 @@ import { addBusinessDays } from './health/projectHealthEngine';
 export interface NewTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAddTask: (task: TaskItem) => void;
+  /** Una tarea, o varias (una por participante) en un proyecto interno (§37.2). */
+  onAddTask: (task: TaskItem | TaskItem[]) => void;
   existingTasks?: TaskItem[];
   preselectedProjectId?: string;
   preselectedProjectName?: string;
@@ -100,6 +101,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       projectType: ProjectType;
       serviceBase: string;
       leadName: string;
+      /** Proyecto interno de Uhura (no se cobra): permite varios participantes (§37.2). */
+      internal?: boolean;
     }[] = [];
 
     // From mock hierarchy
@@ -111,7 +114,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           clientName: cli.name,
           projectType: prj.projectType || 'fee_monthly',
           serviceBase: prj.feeCategory || 'Mantenimiento Web',
-          leadName: 'Paola (Lead PM)'
+          leadName: 'Paola (Lead PM)',
+          internal: Boolean((cli as { isInternal?: boolean }).isInternal) || isInternalProject(prj)
         });
       });
     });
@@ -125,13 +129,14 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           clientName: p.clientName,
           projectType: p.projectType,
           serviceBase: p.serviceBase,
-          leadName: p.leadName
+          leadName: p.leadName,
+          internal: isInternalProject(p) || Boolean(clientsList.find((c) => c.name === p.clientName)?.isInternal)
         });
       }
     });
 
     return list;
-  }, [projectsList]);
+  }, [projectsList, clientsList]);
 
   // Extract list of all unique clients
   const availableClients = useMemo(() => {
@@ -366,6 +371,20 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     if (std) setBudgetedRole(STANDARD_UHURA_ROLES.find((x) => x.toLowerCase() === std.toLowerCase()) || std);
   };
 
+  // Proyecto interno (§37.2): una capacitación o reunión la hacen varias personas. Se eligen los participantes
+  // (o «Todo el equipo») y se crea una tarea por persona, cada una con todas las horas.
+  const isInternalTarget = Boolean((activeProject as { internal?: boolean }).internal);
+  const isGroupTask = isInternalTarget && collaborators.length > 1;
+  const executableMembers = useMemo(
+    () => TEAM_MEMBERS.filter((m) => canExecuteTask(initialUsers.find((usr) => usr.id === resolveUserId(m.name)))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  // Si se cambia a un proyecto de cliente, queda solo la primera persona (una tarea = un colaborador)
+  useEffect(() => {
+    if (!isInternalTarget && collaborators.length > 1) setCollaborators([collaborators[0]]);
+  }, [isInternalTarget, collaborators]);
+
   // Responsable selection does NOT overwrite budgetedRole
   const handleAssigneeChange = (newAssigneeName: string) => {
     // Un solo colaborador por tarea: elegir otro lo reemplaza
@@ -457,8 +476,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     const missing = [
       !activeProject.id && 'el proyecto',
       !(isCustomFrente ? customFrenteText.trim() : frente) && 'el entregable',
-      !budgetedRole && 'el rol cotizado',
-      collaborators.length === 0 && 'el colaborador'
+      !budgetedRole && !isGroupTask && 'el rol cotizado',
+      collaborators.length === 0 && (isInternalTarget ? 'los participantes' : 'el colaborador')
     ].filter(Boolean);
     if (missing.length) { setFormError(`Falta ${missing.join(', ')}.`); return; }
     if (startDate && dueDate && dueDate < startDate) { setFormError('La fecha límite no puede ser antes del inicio.'); return; }
@@ -581,7 +600,24 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       }))
     };
 
-    onAddTask(newTask);
+    if (isGroupTask) {
+      // Una tarea por participante, con todas las horas y su propio rol; todas con el mismo grupo (§37.2)
+      const groupId = `grp-${Date.now()}`;
+      onAddTask(
+        collaboratorObjects.map((person, i) => ({
+          ...newTask,
+          id: `${newTask.id}-${i + 1}`,
+          budgetedRole: budgetedRole || person.defaultRole,
+          executedRoleSnapshot: person.defaultRole,
+          assignee: { name: person.name, initials: person.initials, avatarBg: person.avatarBg, role: person.defaultRole },
+          collaborators: undefined,
+          participantGroupId: groupId,
+          acceptanceCriteria: (newTask.acceptanceCriteria || []).map((c, j) => ({ ...c, id: `crit-${Date.now()}-${i}-${j}` }))
+        }))
+      );
+    } else {
+      onAddTask(newTask);
+    }
     onClose();
   };
 
@@ -890,18 +926,32 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               {/* Colaborador: uno solo por tarea (acuerdo con Dirección, 17 Nov 2026). Trabajo en paralelo =
                   duplicar la tarea desde su detalle. */}
               <div>
-                <label className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5" title="Una tarea tiene un solo colaborador. Si dos personas trabajan en paralelo, duplica la tarea después de crearla.">
-                  <Users className="w-3.5 h-3.5 text-[#10b981]" />
-                  <span>Colaborador *</span>
-                </label>
+                <div className="flex items-center justify-between mb-1 gap-2">
+                  <label className="block font-bold text-[#0f172a] text-[11px] flex items-center gap-1.5" title={isInternalTarget ? 'Proyecto interno: elige a todas las personas que participan. Se crea una tarea para cada una.' : 'Una tarea tiene un solo colaborador. Si dos personas trabajan en paralelo, duplica la tarea después de crearla.'}>
+                    <Users className="w-3.5 h-3.5 text-[#10b981]" />
+                    <span>{isInternalTarget ? 'Participantes *' : 'Colaborador *'}</span>
+                  </label>
+                  {isInternalTarget && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const all = executableMembers.map((m) => m.name);
+                        setCollaborators(collaborators.length === all.length ? [] : all);
+                        setPersonTouched(true);
+                      }}
+                      className="min-h-[28px] px-2 rounded-lg text-[10.5px] font-bold text-[#501f92] hover:bg-[#f5f0ff] cursor-pointer"
+                    >
+                      {collaborators.length === executableMembers.length ? 'Quitar a todos' : 'Todo el equipo'}
+                    </button>
+                  )}
+                </div>
                 <DropdownMenu
-                  value={collaborators[0] || ''}
+                  multiple={isInternalTarget}
+                  value={isInternalTarget ? collaborators : collaborators[0] || ''}
                   onChange={(val) => { if (val) handleCollaboratorChange(val); }}
-                  options={TEAM_MEMBERS.filter((m) => {
-                    // Cualquier persona activa puede ser colaboradora (también Comercial y Dirección, p. ej. para QA)
-                    const id = resolveUserId(m.name);
-                    return canExecuteTask(initialUsers.find((usr) => usr.id === id));
-                  }).map((m) => {
+                  onMultiChange={(vals) => { setCollaborators(vals); setPersonTouched(true); }}
+                  // Cualquier persona activa puede ser colaboradora (también Comercial y Dirección, p. ej. para QA)
+                  options={executableMembers.map((m) => {
                     const id = resolveUserId(m.name);
                     const u = initialUsers.find((usr) => usr.id === id);
                     // De vacaciones hoy: por el perfil (en sus fechas) o por una ausencia de día completo registrada (Google Calendar)
@@ -927,7 +977,11 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     <div className="w-full bg-white border border-[#cbd5e1] px-3 py-2 rounded-xl text-xs font-semibold text-[#0f172a] flex items-center justify-between cursor-pointer">
                       <div className="flex items-center gap-1.5 truncate">
                         {collaborators.length === 0 ? (
-                          <span className="text-[#94a3b8]">Seleccionar colaborador...</span>
+                          <span className="text-[#94a3b8]">{isInternalTarget ? 'Elige quiénes participan…' : 'Seleccionar colaborador...'}</span>
+                        ) : collaborators.length > 3 ? (
+                          <span className="font-bold text-[#501f92]">
+                            {collaborators.length === executableMembers.length ? `Todo el equipo (${collaborators.length})` : `${collaborators.length} personas`}
+                          </span>
                         ) : (
                           <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-bold text-[#501f92]">
@@ -942,6 +996,12 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                   className="w-full"
                   menuClassName="w-full z-40 max-h-56"
                 />
+                {isGroupTask && (
+                  <p className="mt-1.5 text-[10.5px] leading-snug text-[#475569]">
+                    Se crea una tarea para cada persona ({collaborators.length}), con las mismas horas. Cada una registra su tiempo y ECO no le agenda otro trabajo encima.
+                  </p>
+                )}
+                {!isGroupTask && (
                 <CapacityAssignWarning
                   personName={collaborators[0]}
                   role={budgetedRole}
@@ -959,6 +1019,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                     setPersonTouched(true);
                   }}
                 />
+                )}
               </div>
 
               {/* Rol Cotizado */}
@@ -966,7 +1027,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-bold text-[#0f172a] text-[11px] flex items-center gap-1.5">
                     <Briefcase className="w-3.5 h-3.5 text-[#0284c7]" />
-                    <span>Rol cotizado *</span>
+                    <span>{isGroupTask ? 'Rol (opcional: cada quien con el suyo)' : 'Rol cotizado *'}</span>
                   </label>
                   <span className="text-[10px] text-[#0284c7] font-medium bg-[#f0f9ff] px-1.5 py-0.5 rounded border border-[#bae6fd]">
                     Tarifario
@@ -1016,7 +1077,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             {/* Horas */}
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">
-                Horas cotizadas *
+                {isGroupTask ? 'Horas por persona *' : 'Horas cotizadas *'}
               </label>
               <div className="relative">
                 <Clock className="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" />

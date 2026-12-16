@@ -27,6 +27,7 @@ import {
   ProjectTeamMember,
   ProjectType,
   QuoteProposal,
+  STANDARD_UHURA_ROLES,
   TaskItem,
   UserItem
 } from './types';
@@ -39,7 +40,7 @@ import { businessDaysInRange } from './schedule/scheduleEngine';
 import { formatDate, formatMillions } from '../../utils/formatters';
 import { MoneyInput } from './ui/MoneyInput';
 import { InfoTip } from './ui/InfoTip';
-import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers } from 'lucide-react';
+import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers, Plus, Trash2, Clock } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
 import { userRoleLabel } from './userRoleLabel';
 
@@ -68,6 +69,10 @@ export interface NewProjectPayload {
   /** Proyecto único: entrega sugerida (semanas + rondas) o la que eligió el líder. Fee: sin fecha fin. */
   endDate?: string;
   brief?: string;
+  /** Carpeta de Drive del proyecto (§37.11): obligatoria salvo en proyectos internos. */
+  driveFolderUrl?: string;
+  /** Horas por rol aprobadas (§37.12). En fee, por mes. Vacío = sin bolsa por rol. */
+  roleBudgets?: { id: string; roleId: string; roleName: string; quotedHours: number }[];
   deliverables: ProjectDeliverable[];
   coreTeam: ProjectTeamMember[];
   rolloverPolicy?: FeeRolloverPolicy;
@@ -138,6 +143,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   /** Valor sin IVA. En un proyecto vigente al arrancar ECO: solo lo que falta por ejecutar y facturar (30 Nov 2026). */
   const [projectValueCop, setProjectValueCop] = useState<string>('');
   const [brief, setBrief] = useState('');
+  // Carpeta de Drive (§37.11): se propone la del cliente si ya tiene una
+  const [driveFolderUrl, setDriveFolderUrl] = useState('');
+  // Paso 2 (§37.12): horas vendidas y horas por rol. El alcance es opcional: lo puede armar el líder después.
+  const [soldHoursInput, setSoldHoursInput] = useState('');
+  const [roleRows, setRoleRows] = useState<{ key: string; role: string; hours: string }[]>([]);
 
   // Paso 2 · Alcance (el mismo editor de New Business)
   const [quote, setQuote] = useState<QuoteProposal>(emptyQuote);
@@ -167,6 +177,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setContractMonths(6);
     setRolloverPolicy('none');
     setBrief('');
+    setDriveFolderUrl(first?.driveFolderUrl || '');
+    setSoldHoursInput('');
+    setRoleRows([]);
     setQuote(emptyQuote());
     setServices([]);
     setProjectValueCop('');
@@ -180,6 +193,22 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     0
   ).toFixed(1));
   const taskCount = quote.deliverables.reduce((n, d) => n + d.backlogItems.length, 0);
+  const hasScope = taskCount > 0;
+  const soldHours = Number(soldHoursInput) || 0;
+  const roleBudgetRows = roleRows
+    .map((r) => ({ role: r.role, hours: Number(r.hours) || 0 }))
+    .filter((r) => r.role && r.hours > 0);
+  const roleHoursTotal = Number(roleBudgetRows.reduce((s, r) => s + r.hours, 0).toFixed(1));
+  const duplicatedRole = roleBudgetRows.some((r, i) => roleBudgetRows.findIndex((x) => x.role === r.role) !== i);
+  // Horas del alcance por rol, para «Tomar las del alcance»
+  const scopeHoursByRole = (() => {
+    const m = new Map<string, number>();
+    quote.deliverables.forEach((d) => d.backlogItems.forEach((i) => {
+      if (!i.roleName) return;
+      m.set(i.roleName, (m.get(i.roleName) || 0) + (Number(i.estimatedHours) || 0));
+    }));
+    return [...m.entries()].map(([role, hours]) => ({ role, hours: Number(hours.toFixed(1)) }));
+  })();
   const scopeWeeks = getScopeWeeks(quote, services);
   const productionWeeks = weeksOverride ?? scopeWeeks;
 
@@ -218,7 +247,15 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       clientQaDays
     };
   }, [isFee, startDate, productionWeeks, quote.deliverables, nonBillable, name]);
-  const endDate = isFee ? undefined : endDateOverride || suggested?.endDate;
+  // Sin alcance (§37.12): la entrega sale de las semanas de producción desde el inicio; el líder la ajusta al iniciar
+  const noScopeEndDate = (() => {
+    if (isFee || hasScope || !startDate || productionWeeks <= 0) return undefined;
+    const days = Math.round(productionWeeks * 5);
+    const far = new Date(`${startDate}T12:00:00`);
+    far.setDate(far.getDate() + days * 2 + 30);
+    return businessDaysInRange(startDate, far.toISOString().slice(0, 10))[days - 1];
+  })();
+  const endDate = isFee ? undefined : endDateOverride || suggested?.endDate || noScopeEndDate;
   // Si el líder cambia la entrega, los días que gana o pierde van a la producción: así «Iniciar proyecto»
   // llega a la misma fecha (producción = días hábiles hasta la entrega − QA del cliente).
   const manualProductionDays = !isFee && endDateOverride && suggested && endDateOverride >= startDate
@@ -230,13 +267,16 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     !clientId && 'el cliente',
     !name.trim() && 'el nombre del proyecto',
     !leadId && 'el líder del proyecto',
+    !nonBillable && !/^https?:\/\/\S+\.\S+/.test(driveFolderUrl.trim()) && 'el enlace de la carpeta de Drive',
   ].filter(Boolean) as string[];
   const missingRole = quote.deliverables.some((d) => d.backlogItems.some((i) => !i.roleName));
+  // El alcance es opcional (§37.12); si se arma, cada tarea necesita rol y cada servicio sus semanas
   const step2Missing = [
-    taskCount === 0 && 'al menos una tarea',
-    totalHours <= 0 && 'las horas',
-    missingRole && 'el rol de cada tarea',
-    !isFee && scopeWeeks <= 0 && 'las semanas de cada servicio'
+    !nonBillable && soldHours <= 0 && (isFee ? 'las horas vendidas al mes' : 'las horas vendidas'),
+    soldHours > 0 && roleHoursTotal > soldHours + 0.05 && `que las horas por rol no pasen las vendidas (${roleHoursTotal} de ${soldHours} h)`,
+    duplicatedRole && 'un rol repetido en «Horas por rol»',
+    hasScope && missingRole && 'el rol de cada tarea',
+    hasScope && !isFee && scopeWeeks <= 0 && 'las semanas de cada servicio'
   ].filter(Boolean) as string[];
   const step3Missing = [
     !startDate && 'la fecha de inicio',
@@ -296,6 +336,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           completed: false,
           budgetedRole: item.roleName,
           budgetedRoleId: item.roleId,
+          spreadEvenly: isFee || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
           assigneeIds: person ? [person.id] : [],
           assignee: person
             ? { id: person.id, name: person.name, role: item.roleName, avatarBg: person.avatarBg || 'bg-[#501f92]', initials: person.initials || person.name.slice(0, 2).toUpperCase() }
@@ -318,12 +359,17 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       leadRole: lead?.professionalRole || lead?.jobTitle,
       accountManagerId: manager?.id,
       accountManagerName: manager?.name,
-      budgetedHours: totalHours,
-      soldHours: totalHours,
+      // Horas vendidas mandan; sin ellas (interno), las del alcance
+      budgetedHours: soldHours > 0 ? soldHours : totalHours,
+      soldHours: soldHours > 0 ? soldHours : totalHours,
+      roleBudgets: roleBudgetRows.length > 0
+        ? roleBudgetRows.map((r, i) => ({ id: `rb-prj-${i + 1}`, roleId: r.role, roleName: r.role, quotedHours: r.hours }))
+        : undefined,
       ...(Number(projectValueCop) > 0 ? { soldValue: Number(projectValueCop), soldValueCOP: Number(projectValueCop) } : {}),
       startDate,
       endDate,
       brief: brief.trim() || undefined,
+      driveFolderUrl: driveFolderUrl.trim() || undefined,
       deliverables,
       coreTeam: [],
       rolloverPolicy: isFee ? rolloverPolicy : undefined,
@@ -396,6 +442,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       setTaxEntityId('none');
                       setAccountManagerId(c?.accountManagerId || '');
                       setNonBillable(Boolean(c?.isInternal));
+                      setDriveFolderUrl(c?.driveFolderUrl || '');
                     }}
                     className={field}
                   >
@@ -429,7 +476,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <label className={label}>Responsable de cliente <span className="font-normal text-[#94a3b8]">(opcional)</span></label>
                   <select value={accountManagerId} onChange={(e) => setAccountManagerId(e.target.value)} className={field}>
                     <option value="">Sin asignar</option>
-                    {people.filter((u) => u.status !== 'Inactive').map((u) => (
+                    {/* Solo Comercial y Relación con clientes (§8.2, §37.4); se conserva el que ya traía el cliente */}
+                    {people.filter((u) => u.status !== 'Inactive' && (['commercial', 'client_relationship'].includes(u.accessLevel || '') || u.id === accountManagerId)).map((u) => (
                       <option key={u.id} value={u.id}>{u.name}</option>
                     ))}
                   </select>
@@ -471,6 +519,21 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               </div>
 
               <div>
+                <label className={label} htmlFor="np-drive">
+                  Carpeta de Drive {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
+                  <InfoTip label="Para qué es la carpeta">Donde Comercial deja los insumos del cliente y el equipo guarda los entregables. Si el cliente ya tiene carpeta, se propone esa; puedes cambiarla por la del proyecto.</InfoTip>
+                </label>
+                <input
+                  id="np-drive"
+                  type="url"
+                  value={driveFolderUrl}
+                  onChange={(e) => setDriveFolderUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  className={`${field} ${attempted && !nonBillable && !/^https?:\/\/\S+\.\S+/.test(driveFolderUrl.trim()) ? 'border-red-500 ring-2 ring-red-400/40' : ''}`}
+                />
+              </div>
+
+              <div>
                 <label className={label}>Brief o contexto <span className="font-normal text-[#94a3b8]">(opcional)</span></label>
                 <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-[#cbd5e1] text-xs focus:outline-none focus:border-[#501f92]" />
               </div>
@@ -479,12 +542,102 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
           {/* ── PASO 2 · ALCANCE (mismo editor de New Business) ── */}
           {step === 2 && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              {/* Horas vendidas y horas por rol (§37.12): lo que Comercial sabe al crear el proyecto */}
+              <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
+                <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><Clock className="w-4 h-4 text-[#501f92]" /> Horas aprobadas</p>
+                <div className="max-w-xs">
+                  <label className={label} htmlFor="np-sold">
+                    {isFee ? 'Horas vendidas al mes' : 'Horas vendidas'} {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
+                    <InfoTip label="Horas vendidas">La bolsa de horas del {isFee ? 'mes (se renueva cada ciclo)' : 'proyecto'}. Con ella se mide el consumo y la salud.</InfoTip>
+                  </label>
+                  <input
+                    id="np-sold"
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    inputMode="decimal"
+                    value={soldHoursInput}
+                    onChange={(e) => setSoldHoursInput(e.target.value)}
+                    placeholder="Ej.: 120"
+                    className={`${field} ${attempted && !nonBillable && soldHours <= 0 ? 'border-red-500 ring-2 ring-red-400/40' : ''}`}
+                  />
+                  {hasScope && soldHours <= 0 && (
+                    <button type="button" onClick={() => setSoldHoursInput(String(totalHours))} className="mt-1 text-[11px] font-bold text-[#501f92] hover:underline cursor-pointer">
+                      Usar las del alcance ({totalHours} h)
+                    </button>
+                  )}
+                  {hasScope && soldHours > 0 && Math.abs(soldHours - totalHours) > 0.05 && (
+                    <p className="mt-1 text-[11px] text-[#92400e]">El alcance suma {totalHours} h.</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 max-w-xl">
+                    <span className={`${label} mb-0`}>
+                      Horas por rol <span className="font-normal text-[#94a3b8]">(opcional{isFee ? ', al mes' : ''})</span>
+                      <InfoTip label="Horas por rol">Las horas aprobadas de cada rol. Al crear tareas, ECO muestra cuánto le queda a cada rol (guía, nunca bloqueo) y la salud del proyecto avisa si un rol se pasa.</InfoTip>
+                    </span>
+                    {scopeHoursByRole.length > 0 && (
+                      <button type="button" onClick={() => setRoleRows(scopeHoursByRole.map((r, i) => ({ key: `scope-${i}-${r.role}`, role: r.role, hours: String(r.hours) })))} className="text-[11px] font-bold text-[#501f92] hover:underline cursor-pointer">
+                        Tomar las del alcance
+                      </button>
+                    )}
+                  </div>
+                  {roleRows.map((row, idx) => (
+                    <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2 max-w-xl">
+                      <select
+                        aria-label={`Rol ${idx + 1}`}
+                        value={row.role}
+                        onChange={(e) => setRoleRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, role: e.target.value } : r)))}
+                        className={field}
+                      >
+                        <option value="">Elige un rol…</option>
+                        {[...STANDARD_UHURA_ROLES, ...(row.role && !(STANDARD_UHURA_ROLES as readonly string[]).includes(row.role) ? [row.role] : [])].map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label={`Horas de ${row.role || `rol ${idx + 1}`}`}
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        inputMode="decimal"
+                        value={row.hours}
+                        onChange={(e) => setRoleRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, hours: e.target.value } : r)))}
+                        placeholder="h"
+                        className={field}
+                      />
+                      <button type="button" aria-label="Quitar rol" onClick={() => setRoleRows((rows) => rows.filter((r) => r.key !== row.key))} className="p-2 rounded-lg text-[#94a3b8] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer shrink-0">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2 max-w-xl">
+                    <button type="button" onClick={() => setRoleRows((rows) => [...rows, { key: `r-${Date.now()}-${rows.length}`, role: '', hours: '' }])} className="inline-flex items-center gap-1 text-xs font-bold text-[#501f92] hover:underline cursor-pointer">
+                      <Plus className="w-3.5 h-3.5" /> Agregar rol
+                    </button>
+                    {roleBudgetRows.length > 0 && (
+                      <span className={`text-[11px] font-semibold ${soldHours > 0 && roleHoursTotal > soldHours + 0.05 ? 'text-[#dc2626]' : 'text-[#64748b]'}`}>
+                        {soldHours > 0
+                          ? roleHoursTotal > soldHours + 0.05
+                            ? `Las horas por rol (${roleHoursTotal} h) pasan las vendidas (${soldHours} h)`
+                            : `Repartidas ${roleHoursTotal} de ${soldHours} h${soldHours - roleHoursTotal > 0.05 ? ` · sin repartir ${Number((soldHours - roleHoursTotal).toFixed(1))} h` : ''}`
+                          : `${roleHoursTotal} h por rol`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <p className="text-[11px] text-[#64748b] flex items-start gap-1.5">
                 <Layers className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#501f92]" />
-                {isFee
-                  ? 'Las tareas del primer mes. Cada mes nuevo copia estas tareas al abrir su ciclo.'
-                  : 'Entregables, tareas, rol y horas, y las semanas de cada servicio. Con esto se calcula la fecha de entrega.'}
+                <span>
+                  <strong className="text-[#334155]">Alcance (opcional).</strong>{' '}
+                  {isFee
+                    ? 'Las tareas del primer mes; cada mes nuevo las copia al abrir su ciclo. Si no lo tienes, sigue: el líder lo arma después en el proyecto.'
+                    : 'Entregables, tareas, rol y horas, y las semanas de cada servicio. Si no lo tienes, sigue: el líder lo arma después en el proyecto.'}
+                </span>
               </p>
               <BacklogScoper
                 quote={quote}
@@ -534,7 +687,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       </select>
                     </div>
                   </div>
-                  <p className="text-[11px] text-[#64748b]">Cada mes abre su ciclo con las tareas del alcance y su bolsa de {totalHours} h. Los ajustes del día a día con el cliente salen de esa bolsa: no hay rondas.</p>
+                  <p className="text-[11px] text-[#64748b]">Cada mes abre su ciclo con {hasScope ? 'las tareas del alcance' : 'las tareas que arme el líder'} y su bolsa de {soldHours > 0 ? soldHours : totalHours} h. Los ajustes del día a día con el cliente salen de esa bolsa: no hay rondas.</p>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
@@ -545,9 +698,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setEndDateOverride(null); }} className={field} />
                     </div>
                     <div>
-                      <label className={label}>Semanas de producción</label>
+                      <label className={label}>Semanas de producción *</label>
                       <input type="number" min={1} max={104} value={productionWeeks || ''} onChange={(e) => { setWeeksOverride(Number(e.target.value)); setEndDateOverride(null); }} className={field} />
-                      <span className="text-[10.5px] text-[#94a3b8]">Del alcance: {scopeWeeks || '—'}</span>
+                      <span className="text-[10.5px] text-[#94a3b8]">{hasScope ? `Del alcance: ${scopeWeeks || '—'}` : 'Sin alcance: escríbelas tú'}</span>
                     </div>
                     <div>
                       <label className={label}>Entrega</label>
@@ -587,6 +740,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     )}
                   </div>
 
+                  {!hasScope && (
+                    <p className="text-[11px] text-[#475569] bg-[#faf7ff] border border-[#ede9fe] rounded-xl px-3 py-2">
+                      Sin alcance todavía: la entrega sale de las semanas de producción. Cuando el líder arme el alcance, la recalcula en «Iniciar proyecto».
+                    </p>
+                  )}
                   {suggested && (
                     <p className="text-[11px] text-[#475569] bg-[#faf7ff] border border-[#ede9fe] rounded-xl px-3 py-2">
                       <strong>Entrega sugerida: {formatDate(suggested.endDate)}</strong> · producción {suggested.productionDays} días
@@ -603,7 +761,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <div><dt className="text-[#64748b]">Tipo</dt><dd className="font-bold text-[#0f172a]">{isFee ? 'Fee mensual' : 'Proyecto único'}{nonBillable ? ' · interno' : ''}</dd></div>
                   <div><dt className="text-[#64748b]">Inicio</dt><dd className="font-bold text-[#0f172a]">{formatDate(startDate)}</dd></div>
                   <div><dt className="text-[#64748b]">{isFee ? 'Contrato' : 'Entrega'}</dt><dd className="font-bold text-[#0f172a]">{isFee ? `${contractMonths} meses` : endDate ? formatDate(endDate) : '—'}</dd></div>
-                  <div><dt className="text-[#64748b]">Alcance</dt><dd className="font-bold text-[#0f172a]">{quote.deliverables.length} entregables · {taskCount} tareas · {totalHours} h{isFee ? ' / mes' : ''}</dd></div>
+                  <div><dt className="text-[#64748b]">Horas vendidas</dt><dd className="font-bold text-[#0f172a]">{soldHours > 0 ? soldHours : totalHours} h{isFee ? ' / mes' : ''}{roleBudgetRows.length > 0 ? ` · ${roleBudgetRows.length} rol${roleBudgetRows.length === 1 ? '' : 'es'}` : ''}</dd></div>
+                  <div className="col-span-2 sm:col-span-4"><dt className="text-[#64748b]">Alcance</dt><dd className="font-bold text-[#0f172a]">{hasScope ? `${quote.deliverables.length} entregables · ${taskCount} tareas · ${totalHours} h${isFee ? ' / mes' : ''}` : 'Por definir: lo arma el líder en el proyecto'}</dd></div>
                 </dl>
                 <p className="mt-3 text-[11px] text-[#64748b]">El proyecto nace «Por iniciar». Revisa que las horas y las personas tengan sentido y luego pulsa «Iniciar proyecto»: ahí se programa cada tarea.</p>
               </div>

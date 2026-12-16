@@ -340,7 +340,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
     onClose();
   };
 
-  const isFormValid =
+  // Carpeta de Drive obligatoria (15 Dic 2026, §37.11): viaja al proyecto y al cliente al ganar
+  const isDriveValid = /^https?:\/\/\S+\.\S+/.test(driveFolderUrl.trim());
+  const isFormValid = isDriveValid && (
     mode === 'hubspot'
       ? Boolean(selectedCompany && !hasNoCompanyMatch && selectedContactId && title.trim() && selectedLeadUserIds.length > 0 && commercialUserIds.length > 0)
       : Boolean(
@@ -350,7 +352,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
           title.trim() &&
           selectedLeadUserIds.length > 0 &&
           commercialUserIds.length > 0
-        );
+        ));
 
   return (
     <div
@@ -884,6 +886,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
             <label className="font-bold text-[#334155] flex items-center gap-1.5 text-xs">
               <Folder className="w-4 h-4 text-[#501f92]" />
               <span>Carpeta Google Drive:</span>
+              <span className="text-red-500">*</span>
             </label>
             <input
               type="url"
@@ -892,9 +895,13 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
               onChange={(e) => setDriveFolderUrl(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-xs text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92]"
             />
-            <p className="text-[10.5px] text-[#64748b]">
-              Brief, propuesta y documentos relacionados. Repositorio documental oficial del prospecto.
-            </p>
+            {driveFolderUrl.trim() && !isDriveValid ? (
+              <p className="text-[11px] text-red-500 font-bold">Pega el enlace completo de la carpeta (empieza por https://).</p>
+            ) : (
+              <p className="text-[10.5px] text-[#64748b]">
+                Brief, propuesta y documentos. Si se gana, pasa al proyecto y al cliente («Ver carpeta»): ahí Comercial deja los insumos y el equipo los entregables.
+              </p>
+            )}
           </div>
 
           {/* Footer Actions */}

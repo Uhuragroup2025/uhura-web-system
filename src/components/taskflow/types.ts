@@ -528,6 +528,11 @@ export interface ProjectSummaryItem {
   driveFolderId?: string | null;
   driveFolderUrl?: string | null;
   briefUrl?: string | null;
+  /**
+   * Horas por rol aprobadas al crear el proyecto a mano (§37.12). Si tiene filas, ES la bolsa por rol
+   * del proyecto (en fee, por mes) y manda sobre las de los entregables; vacío = la suma de los entregables.
+   */
+  roleBudgets?: DeliverableRoleBudget[];
 
   teamMembers?: { name: string; role?: string; avatarBg: string; initials?: string }[];
   status: 'Activo' | 'En Pausa' | 'Cerrado' | 'Planificación' | 'Archivado' | 'draft' | 'active' | 'on_hold' | 'completed' | 'cancelled';
@@ -858,6 +863,12 @@ export const ALL_AVAILABLE_TEMPLATE_ROLES = [
 export type TemplateItemRole = StandardUhuraRole | typeof ROLE_PENDING_DEFINITION;
 
 export interface TaskItem {
+  /**
+   * Fee mensual (§37.13): «Todo el mes» = la actividad se trabaja a diario y la agenda la reparte parejo
+   * en los días hábiles del ciclo. false/vacío = «Con fecha»: se agenda en los primeros días con espacio
+   * antes de su fecha límite. Las actividades del alcance del fee nacen en «Todo el mes»; cada ciclo lo copia.
+   */
+  spreadEvenly?: boolean;
   id: string;
   title: string;
   description?: string;
@@ -911,6 +922,11 @@ export interface TaskItem {
     avatarUrl?: string | null;
   };
   assigneeIds?: string[]; // IDs de colaboradores asignados
+  /**
+   * Tarea de varios participantes en un proyecto interno (§37.2): capacitación, reunión de equipo, innovación.
+   * Se crea una tarea por persona, cada una con todas las horas; todas comparten este id para verse juntas.
+   */
+  participantGroupId?: string;
   assigneeAllocations?: TaskAssigneeAllocation[]; // Decisión 3: Distribución de esfuerzo por colaborador
   managerAssignee?: {
     name: string;
@@ -1283,6 +1299,7 @@ export interface ClientProjectHistoryItem {
   realMarginPercent: number | null;
   trafficLight: 'verde' | 'amarillo' | 'rojo';
   progressPercent?: number;
+  driveFolderUrl?: string | null;       // Carpeta de Drive del proyecto («Ver carpeta», §37.11)
 }
 
 export interface ClientBehaviorScores {
@@ -1391,6 +1408,8 @@ export interface ClientProfile {
   hubspotCompanyId?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Carpeta de Drive del cliente (§37.11): la del primer negocio ganado o proyecto creado, si no tenía. */
+  driveFolderUrl?: string | null;
 
   // Campos de compatibilidad y métricas operativas
   nit?: string;                         // Compatibilidad de lectura: devuelve taxEntity principal o el primero

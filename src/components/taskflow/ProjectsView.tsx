@@ -20,6 +20,8 @@ import { PhaseOverflowModal } from './projects/PhaseOverflowModal';
 import { openBridge, saveSnapshot, toClientViewData, clientScheduleUrl } from './projects/clientScheduleBridge';
 import { suggestLoadRebalance } from './schedule/teamLoadAdvisor';
 import { makeUserResolver, roleFit } from './projects/teamFromTasks';
+import { quotedHoursByRole, bagCycleKey, tasksInBag, taskRoleName, roleBagOverruns } from './tasks/roleBag';
+import { monthLabel } from './schedule/feeCycles';
 import { distributeReviewRounds } from './schedule/scheduleEngine';
 import { buildFeeCycles, contractEndDate as computeContractEnd, monthKeyOf, taskCycleKey, generateCycleTasks, daysUntil, RENEWAL_NOTICE_DAYS } from './schedule/feeCycles';
 import { ProjectNotificationsModal } from './integrations/ProjectNotificationsModal';
@@ -85,7 +87,8 @@ import {
   X,
   Pencil,
   Bell,
-  Flag
+  Flag,
+  FolderOpen
 } from 'lucide-react';
 import { userRoleLabel } from './userRoleLabel';
 
@@ -378,6 +381,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         healthStatus = 'amarillo';
         healthNote = `Consumo alto (${Math.round((consumedHours / effectiveBudgetedHours) * 100)}%)`;
       }
+      // Roles que pasan su bolsa (§37.10): solo se ve en la salud, no se notifica
+      const overruns = roleBagOverruns(prj, allProjectTasks);
+      if (overruns.length > 0) {
+        const top = overruns[0];
+        const roleNote = top.unquoted
+          ? `${top.roleName}: ${top.plannedHours.toFixed(1)}h sin horas aprobadas`
+          : `${top.roleName} pasa su bolsa por ${top.exceededHours.toFixed(1)}h`;
+        if (healthStatus === 'verde') { healthStatus = 'amarillo'; healthNote = roleNote; }
+        else healthNote = `${healthNote} · ${roleNote}`;
+      }
 
       return {
         ...prj,
@@ -593,6 +606,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     });
   }, [currentProject, backlogSearch, selectedPhaseFilter, selectedFrenteFilter]);
 
+  // Fee: la Matriz muestra el mes en curso; si ese mes aún no tiene tareas (p. ej. contrato por renovar),
+  // el último mes con tareas (§37.10).
+  const matrixCycleKey = useMemo(() => {
+    if (!currentProject || !isFeeProject) return '';
+    const current = bagCycleKey(currentProject);
+    const keys = currentProject.tasks.map((t) => taskCycleKey(t, currentProject.contractStartDate)).filter(Boolean);
+    if (keys.includes(current) || keys.length === 0) return current;
+    return keys.filter((k) => k <= current).sort().pop() || keys.sort()[0];
+  }, [currentProject, isFeeProject]);
+
   // Roles Breakdown (Vendido vs. Ejecutado por Rol)
   const rolesBreakdown = useMemo(() => {
     if (!currentProject) return [];
@@ -601,9 +624,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     const userOf = (name?: string, id?: string) => pool.find((u) => u.id === (id || resolveId(name)));
     const displayName = (name?: string, id?: string) => userOf(name, id)?.name || name || 'Sin asignar';
 
+    // Horas cotizadas = bolsa aprobada del rol en el proyecto (§37.10). En fee, la del mes en curso y
+    // solo con las tareas de ese ciclo. Sin bolsa por rol cargada, se usa lo planeado (comportamiento anterior).
+    const bags = quotedHoursByRole(currentProject.deliverables, currentProject.roleBudgets);
+    const hasBags = bags.size > 0;
+    const cycleKey = matrixCycleKey;
+    const scopedTasks = tasksInBag(currentProject, currentProject.tasks, cycleKey);
+    const normRole = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
     const rolesMap: Record<string, {
       role: string;
       budgetedHours: number;
+      plannedHours: number;
       executedHours: number;
       tasksCount: number;
       assignees: Set<string>;
@@ -611,26 +642,33 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       people: Map<string, { assigned: number; executed: number }>;
     }> = {};
 
-    currentProject.tasks.forEach((task) => {
-      const roleName = task.budgetedRole || task.assignee.role || 'Especialista';
-      if (!rolesMap[roleName]) {
-        rolesMap[roleName] = {
-          role: roleName,
-          budgetedHours: 0,
+    const ensureRole = (roleName: string) => {
+      const k = normRole(roleName);
+      if (!rolesMap[k]) {
+        rolesMap[k] = {
+          role: bags.get(k)?.roleName || roleName,
+          budgetedHours: bags.get(k)?.hours || 0,
+          plannedHours: 0,
           executedHours: 0,
           tasksCount: 0,
           assignees: new Set<string>(),
           people: new Map()
         };
       }
-      const r = rolesMap[roleName];
+      return rolesMap[k];
+    };
+    bags.forEach((b) => ensureRole(b.roleName));
+
+    scopedTasks.forEach((task) => {
+      const roleName = taskRoleName(task) || task.assignee.role || 'Especialista';
+      const r = ensureRole(roleName);
       const bump = (name: string, k: 'assigned' | 'executed', h: number) => {
         const row = r.people.get(name) || { assigned: 0, executed: 0 };
         row[k] += h;
         r.people.set(name, row);
       };
 
-      r.budgetedHours += task.budgetedHours || 0;
+      r.plannedHours += task.budgetedHours || 0;
       r.executedHours += (task.consumedSeconds || 0) / 3600;
       r.tasksCount += 1;
       const assigneeName = task.assignee?.name && task.assignee.name !== '-' ? displayName(task.assignee.name, task.assignee.id) : '';
@@ -647,20 +685,29 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     });
 
     return Object.values(rolesMap).map((r) => {
-      const diff = r.executedHours - r.budgetedHours;
+      const quoted = hasBags ? r.budgetedHours : r.plannedHours;
+      const diff = r.executedHours - quoted;
+      // Rol sin horas aprobadas en el proyecto pero con tareas u horas: se marca (§37.10)
+      const unquoted = hasBags && r.budgetedHours <= 0 && (r.plannedHours > 0 || r.executedHours > 0);
       return {
         ...r,
+        budgetedHours: quoted,
         diff,
-        isOverbudget: diff > 0.05,
-        percent: r.budgetedHours > 0 ? Math.round((r.executedHours / r.budgetedHours) * 100) : 100,
+        unquoted,
+        isOverbudget: unquoted || diff > 0.05,
+        percent: quoted > 0 ? Math.round((r.executedHours / quoted) * 100) : 100,
         peopleList: Array.from(r.people.entries()).map(([name, h]) => {
           const u = userOf(name);
-          return { name, assigned: h.assigned, executed: h.executed, fit: u ? roleFit(u, r.role) : 'own' as const };
+          // Rol propio de quien cubre y si ese rol tiene horas aprobadas en el proyecto
+          const ownRole = u ? String(u.officialRole || u.professionalRole || '') : '';
+          const ownRoleQuoted = ownRole ? (bags.get(normRole(ownRole))?.hours || 0) > 0 : false;
+          return { name, assigned: h.assigned, executed: h.executed, fit: u ? roleFit(u, r.role) : 'own' as const, ownRole, ownRoleQuoted };
         }).sort((a, b) => b.assigned - a.assigned || b.executed - a.executed),
         assigneesList: Array.from(r.assignees)
       };
     });
-  }, [currentProject, users]);
+  }, [currentProject, users, matrixCycleKey]);
+  const rolesCycleLabel = matrixCycleKey ? monthLabel(matrixCycleKey) : '';
 
   const toggleCollapseFrente = (frenteName: string, defaultCollapsed: boolean = false) => {
     setCollapsedFrentes((prev) => {
@@ -726,6 +773,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     }
     setQuickTitle('');
     setIsQuickAddOpen(false);
+  };
+
+  // Carpeta de Drive del proyecto (§37.11): «Ver carpeta»; si falta, quien edita el proyecto la agrega
+  const [isDriveEditorOpen, setIsDriveEditorOpen] = useState(false);
+  const [driveDraft, setDriveDraft] = useState('');
+  const isDriveDraftValid = /^https?:\/\/\S+\.\S+/.test(driveDraft.trim());
+  const handleSaveDriveFolder = () => {
+    if (!currentProject || !onUpdateProject || !isDriveDraftValid) return;
+    onUpdateProject({ ...currentProject, driveFolderUrl: driveDraft.trim() });
+    setIsDriveEditorOpen(false);
   };
 
   const handleSavePhases = (updatedPhases: ProjectPhaseItem[]) => {
@@ -1523,6 +1580,48 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     </span>
                   )}
                 </button>
+              )}
+              {currentProject.driveFolderUrl ? (
+                <a
+                  href={currentProject.driveFolderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#faf5ff] hover:border-[#501f92] text-[#501f92] text-xs font-semibold whitespace-nowrap shrink-0"
+                  title="Carpeta de Drive del proyecto: insumos del cliente y entregables"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" /> Ver carpeta
+                </a>
+              ) : canEditProject && onUpdateProject && (
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => { setDriveDraft(''); setIsDriveEditorOpen((v) => !v); }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-dashed border-[#f59e0b] bg-[#fffbeb] text-[#92400e] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    title="Este proyecto no tiene carpeta de Drive"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" /> Agregar carpeta
+                  </button>
+                  {isDriveEditorOpen && (
+                    <div className="absolute right-0 top-full mt-1.5 w-80 max-w-[85vw] p-3 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] z-50 space-y-2">
+                      <label htmlFor="prj-drive" className="block text-xs font-bold text-[#334155]">Enlace de la carpeta de Drive</label>
+                      <input
+                        id="prj-drive"
+                        type="url"
+                        autoFocus
+                        value={driveDraft}
+                        onChange={(e) => setDriveDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleSaveDriveFolder(); if (e.key === 'Escape') setIsDriveEditorOpen(false); }}
+                        placeholder="https://drive.google.com/drive/folders/..."
+                        className="w-full h-9 px-3 rounded-xl border border-[#cbd5e1] text-xs focus:outline-none focus:border-[#501f92]"
+                      />
+                      <p className="text-[11px] text-[#64748b]">Donde Comercial deja los insumos y el equipo guarda los entregables.</p>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setIsDriveEditorOpen(false)} className="px-3 py-1.5 rounded-lg text-xs font-semibold text-[#64748b] hover:text-[#0f172a] cursor-pointer">Cancelar</button>
+                        <button type="button" disabled={!isDriveDraftValid} onClick={handleSaveDriveFolder} className="px-3 py-1.5 rounded-lg bg-[#501f92] text-white text-xs font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed">Guardar</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
               {!isProjectPendingToStart && (isCurrentProjectFee || (currentProject.deliverables || []).length > 0) && (
                 <button
@@ -2521,7 +2620,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <User className="w-4 h-4 text-[#501f92]" />
                       <h3 className="font-extrabold text-sm text-[#0f172a]">Consolidado de Horas por Rol</h3>
                     </div>
-                    <span className="text-xs text-[#64748b]">Total roles cotizados: {rolesBreakdown.length}</span>
+                    <span className="text-xs text-[#64748b]">{rolesCycleLabel ? `Mes: ${rolesCycleLabel} · ` : ''}{rolesBreakdown.filter((r) => !r.unquoted).length} rol(es)</span>
                   </div>
 
                   <div className="overflow-x-auto custom-scrollbar">
@@ -2529,10 +2628,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <thead>
                         <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider bg-[#f8fafc]">
                           <th className="py-3 px-5 min-w-[140px]">ROL COTIZADO</th>
-                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS COTIZADAS</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Bolsa aprobada del rol en el proyecto (en fee, la del mes)">HORAS COTIZADAS</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Suma de las horas de las tareas creadas para el rol">HORAS PLANEADAS</th>
                           <th className="py-3 px-4 text-right min-w-[100px]">HORAS EJECUTADAS</th>
                           <th className="py-3 px-4 text-right min-w-[110px]">DESVIACIÓN (VAR)</th>
-                          <th className="py-3 px-4 min-w-[220px]" title="Horas asignadas a la persona y horas que registró. Si alguien registró horas sin estar asignado o en un rol que no es el suyo, se marca">ASIGNADO · EJECUTÓ</th>
+                          <th className="py-3 px-4 min-w-[260px]" title="Horas asignadas a la persona y horas que registró. Si alguien registró horas sin estar asignado o en un rol que no es el suyo, se marca">ASIGNADO · EJECUTÓ</th>
                           <th className="py-3 px-5 text-right pr-6 min-w-[120px]">SALUD / ALERTA</th>
                         </tr>
                       </thead>
@@ -2542,10 +2642,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <tr key={r.role} className="hover:bg-[#f8fafc] transition-colors">
                               <td className="py-3.5 px-5 font-bold text-[#0f172a]">
                                 <span className="text-xs">{r.role}</span>
+                                {r.unquoted && (
+                                  <span className="block w-fit mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#fff1f2] text-[#be123c] border border-[#fecdd3]">
+                                    Sin horas aprobadas
+                                  </span>
+                                )}
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold text-[#501f92]">
                                 {r.budgetedHours.toFixed(1)} h
+                              </td>
+
+                              <td className={`py-3.5 px-4 text-right font-mono font-bold ${r.plannedHours > r.budgetedHours + 0.05 ? 'text-[#be123c]' : 'text-[#475569]'}`}>
+                                {r.plannedHours.toFixed(1)} h
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0f172a]">
@@ -2570,12 +2679,22 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                     return (
                                       <span
                                         key={p.name}
-                                        className={`inline-flex items-center gap-1.5 w-fit px-2 py-0.5 rounded-lg text-[10px] font-semibold ${cover || notAssigned ? 'bg-[#fffbeb] text-[#92400e] border border-[#fde68a]' : 'bg-[#f1f5f9] text-[#475569]'}`}
-                                        title={notAssigned ? `${p.name} registró horas en tareas de ${r.role} sin estar asignado` : cover ? `${p.name} cubre ${r.role}: no es su rol` : undefined}
+                                        className={`inline-flex flex-col w-fit max-w-full px-2 py-0.5 rounded-lg text-[10px] font-semibold ${cover || notAssigned ? 'bg-[#fffbeb] text-[#92400e] border border-[#fde68a]' : 'bg-[#f1f5f9] text-[#475569]'}`}
+                                        title={[
+                                          notAssigned ? `${p.name} registró horas en tareas de ${r.role} sin ser el colaborador asignado.` : '',
+                                          cover ? `${p.name} cubre ${r.role}: no es su rol${p.ownRole ? ` (su rol es ${p.ownRole}${p.ownRoleQuoted ? ', que sí tiene horas aprobadas' : ', sin horas aprobadas en este proyecto'})` : ''}. Las horas cuentan para ${r.role}.` : ''
+                                        ].filter(Boolean).join(' ') || undefined}
                                       >
-                                        <span className="text-[#0f172a]">{p.name}</span>
-                                        <span className="font-mono">{p.assigned > 0 ? `${p.assigned.toFixed(1)}h asig.` : 'no asignado'} · {p.executed.toFixed(1)}h ejec.</span>
-                                        {cover && <span className="font-bold">cubre rol</span>}
+                                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                          <span className="text-[#0f172a]">{p.name}</span>
+                                          <span className="font-mono">{p.assigned > 0 ? `${p.assigned.toFixed(1)}h asig.` : 'no asignado'} · {p.executed.toFixed(1)}h ejec.</span>
+                                        </span>
+                                        {cover && (
+                                          <span className="font-bold">
+                                            Cubre el rol{p.ownRole ? ` · su rol: ${p.ownRole}` : ''}
+                                            {p.ownRole && !p.ownRoleQuoted && <span className="text-[#be123c]"> (sin horas aprobadas)</span>}
+                                          </span>
+                                        )}
                                       </span>
                                     );
                                   })}
@@ -2586,7 +2705,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 {r.isOverbudget ? (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]">
                                     <AlertTriangle className="w-3 h-3" />
-                                    <span>Sobreconsumo</span>
+                                    <span>{r.unquoted ? 'Fuera de la bolsa' : 'Sobreconsumo'}</span>
+                                  </span>
+                                ) : r.plannedHours > r.budgetedHours + 0.05 ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#b45309] border border-[#fde68a]"
+                                    title="Las tareas creadas pasan la bolsa del rol, aunque todavía no se han ejecutado todas esas horas"
+                                  >
+                                    <AlertTriangle className="w-3 h-3" />
+                                    <span>Planeado de más</span>
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">

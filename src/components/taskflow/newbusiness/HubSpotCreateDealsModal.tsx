@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { HUBSPOT_PIPELINE_NAME, generateSimulatedDealId } from './hubspotSimulatedData';
 import { formatCurrency } from '../../../utils/formatters';
+import { InfoTip } from '../ui/InfoTip';
 import {
   CheckCircle2,
   X,
@@ -167,8 +168,14 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
         <div className="p-6 overflow-y-auto space-y-4 text-xs text-[#0f172a]">
           {/* Metadatos generales que se asociarán a cada negocio */}
           <div className="p-3.5 rounded-2xl bg-[#fafaf9] border border-[#e7e5e4] space-y-2">
-            <span className="text-[10.5px] uppercase font-bold tracking-wider text-[#78716c] block">
+            <span className="text-[10.5px] uppercase font-bold tracking-wider text-[#78716c] flex items-center gap-1.5">
               Datos comerciales comunes en HubSpot
+              {/* Privacidad: antes era un aviso fijo; ahora se abre al hacer clic (§37.8) */}
+              <span className="normal-case tracking-normal font-normal">
+                <InfoTip label="Privacidad y separación de datos">
+                  El enlace de la calculadora, las semanas de alcance, la vigencia del fee y las notas comerciales son solo de ECO y no se envían a HubSpot. En HubSpot solo se registra el nombre del negocio, empresa, contacto, valor, moneda, pipeline y etapa.
+                </InfoTip>
+              </span>
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
@@ -196,14 +203,6 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
                   Etapa inicial: Elaboración de propuesta y cotización
                 </span>
               </div>
-            </div>
-          </div>
-
-          {/* Advertencia explicativa de boundaries: datos que NO se envían a HubSpot */}
-          <div className="p-3 rounded-xl bg-[#fff7ed] border border-[#ffedd5] text-[#9a3412] text-[11px] flex items-start gap-2">
-            <Info className="w-4 h-4 text-[#ea580c] shrink-0 mt-0.5" />
-            <div className="leading-relaxed">
-              <strong>Privacidad y separación de datos:</strong> El enlace único de la calculadora de ECO, las semanas de alcance, la vigencia del fee y las notas comerciales pertenecen exclusivamente a ECO y <u>no</u> se envían a HubSpot. En HubSpot únicamente se registra el nombre del negocio, empresa, contacto, valor, moneda, pipeline y etapa.
             </div>
           </div>
 

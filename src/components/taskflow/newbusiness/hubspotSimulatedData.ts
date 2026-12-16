@@ -214,6 +214,14 @@ export const getHubspotCompanyById = (id?: string | null): HubSpotCompanyItem | 
 };
 
 let counter = 1000;
+// Enlaces directos a HubSpot (15 Dic, como en producción). En producción el portal sale de la conexión
+// con HubSpot; en el prototipo es un marcador. 0-2 = empresas, 0-3 = negocios.
+const HUBSPOT_PORTAL_PLACEHOLDER = '0';
+export const hubspotCompanyUrl = (companyId: string) =>
+  `https://app.hubspot.com/contacts/${HUBSPOT_PORTAL_PLACEHOLDER}/record/0-2/${encodeURIComponent(companyId)}`;
+export const hubspotDealRecordUrl = (dealId: string) =>
+  `https://app.hubspot.com/contacts/${HUBSPOT_PORTAL_PLACEHOLDER}/record/0-3/${encodeURIComponent(dealId)}`;
+
 export const generateSimulatedDealId = (serviceName: string): string => {
   counter += 1;
   const hash = Math.floor(10000 + Math.random() * 90000);

@@ -363,6 +363,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         start: earliestStartAfterDependencies(t, tasks) || (agendaIso(t.scheduledDate) ? t.scheduledDate : t.dueDate),
         due: agendaIso(t.dueDate) ? t.dueDate : t.scheduledDate,
         priority: String(t.priority || ''),
+        spread: Boolean(t.spreadEvenly), // «Todo el mes» del fee: parejo (§37.13)
         done: Boolean(t.completed) || t.status === 'Done' || t.status === 'completed',
         // Terminadas: en los días en que se registraron sus horas
         actualByDay: (() => {

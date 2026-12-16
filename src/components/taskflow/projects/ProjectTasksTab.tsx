@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
+import { evaluateRoleBag, quotedHoursByRole, fmtHours } from '../tasks/roleBag';
 import { formatDate } from '../../../utils/formatters';
-import { planProjectSchedule, toBusinessDay } from '../schedule/scheduleEngine';
+import { planProjectSchedule, toBusinessDay, businessDaysInRange } from '../schedule/scheduleEngine';
 import {
   ProjectSummaryItem,
   TaskItem,
@@ -19,7 +20,6 @@ import {
   getTaskStatusBadgeClass,
   calculateTaskEstimatedHours,
   getTaskConsumedHours,
-  checkRoleBudgetWarning,
   getTaskRiskAnalysis,
   createTaskBuckyEvent
 } from '../tasks/taskEngine';
@@ -53,6 +53,7 @@ import {
   FolderKanban,
   Building2,
   Briefcase,
+  Crown,
 } from 'lucide-react';
 import { initialUsers, initialAbsenceEvents } from '../mockData';
 import { CapacityAssignWarning } from '../CapacityAssignWarning';
@@ -136,6 +137,9 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   const [formStartDate, setFormStartDate] = useState('');     // Fecha de inicio (obligatoria)
   const [formIsDeadlineStrict, setFormIsDeadlineStrict] = useState(false);
   const [formRequiresReview, setFormRequiresReview] = useState(true);
+  // Fee (§37.13): «Todo el mes» se reparte parejo en el ciclo; «Con fecha» va a su fecha límite
+  const [formSpread, setFormSpread] = useState(false);
+  const isFeeProject = project.projectType === 'fee_monthly';
   const [formDependsOn, setFormDependsOn] = useState<string[]>([]);
   // ¿La persona la eligió quien crea la tarea? Si sí, cambiar el rol ya no la reemplaza (28 Nov 2026)
   const [formPersonTouched, setFormPersonTouched] = useState(false);
@@ -145,6 +149,9 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     if (!base) return undefined;
     return users.find((u) => u.name.toLowerCase() === base) || users.find((u) => u.name.toLowerCase().startsWith(base));
   }, [project.leadName, users]);
+  // Project Lead y Seguidores, como en producción y en «Nueva tarea» de Tareas (§37.9)
+  const [formLeadId, setFormLeadId] = useState('');
+  const [formFollowerIds, setFormFollowerIds] = useState<string[]>([]);
   const [formIsBlocked, setFormIsBlocked] = useState(false);
   const [formBlockedReason, setFormBlockedReason] = useState('');
   const [formIsRework, setFormIsRework] = useState(false);
@@ -274,26 +281,20 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     ];
   }, [deliverables, project.id]);
 
-  // Entregable actualmente seleccionado en el formulario
-  const currentSelectedDeliverable = useMemo(() => {
-    return selectableDeliverables.find((d) => d.id === formDeliverableId) || selectableDeliverables[0];
-  }, [selectableDeliverables, formDeliverableId]);
-
   // Roles cotizables: SOLO el catálogo oficial de Uhura (STANDARD_UHURA_ROLES).
   // Se muestran primero los que tienen horas cotizadas en el entregable seleccionado.
+  // Bolsa por rol del PROYECTO (todos los entregables), no del entregable (15 Dic, §37.10)
+  const projectRoleBags = useMemo(() => quotedHoursByRole(deliverables, project.roleBudgets), [deliverables, project.roleBudgets]);
   const availableRolesForDeliverable = useMemo(() => {
-    const budgets = currentSelectedDeliverable?.roleBudgets || [];
-    const quotedFor = (role: string) =>
-      budgets
-        .filter((rb) => (rb.roleName || rb.roleId) === role || rb.roleId === role)
-        .reduce((sum, rb) => sum + (rb.quotedHours || 0), 0);
+    const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const quotedFor = (role: string) => projectRoleBags.get(norm(role))?.hours || 0;
     const list = STANDARD_UHURA_ROLES.map((role) => ({ id: role as string, name: role as string, quotedHours: quotedFor(role) }));
     // Compatibilidad: si una tarea existente usa un rol fuera del catálogo, se conserva visible para no perderlo
     if (formRoleId && !list.some((r) => r.id === formRoleId)) {
       list.push({ id: formRoleId, name: `${formRoleId} (fuera del catálogo)`, quotedHours: quotedFor(formRoleId) });
     }
     return list.sort((x, y) => Number(y.quotedHours > 0) - Number(x.quotedHours > 0));
-  }, [currentSelectedDeliverable, formRoleId]);
+  }, [projectRoleBags, formRoleId]);
 
   // Horas totales estimadas para el formulario actual
   const currentFormTotalHours = useMemo(() => {
@@ -303,17 +304,20 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     return formAllocations.reduce((sum, a) => sum + (Number(a.estimatedHours) || 0), 0);
   }, [isMultiAssignee, formSingleHours, formAllocations]);
 
-  // Decisión 2: Validación en tiempo real del presupuesto cotizado (alerta informativa, nunca bloqueo)
-  const roleBudgetWarning = useMemo(() => {
-    if (!formRoleId || !currentSelectedDeliverable) return null;
-    return checkRoleBudgetWarning(
-      currentSelectedDeliverable,
-      formRoleId,
-      currentFormTotalHours,
+  // Medidor de la bolsa del rol (§37.10): en vivo mientras se escriben las horas. Guía, nunca bloquea.
+  const roleBag = useMemo(() => {
+    if (!formRoleId) return null;
+    return evaluateRoleBag({
+      project,
+      deliverables,
       tasks,
-      editingTask ? editingTask.id : undefined
-    );
-  }, [formRoleId, currentSelectedDeliverable, currentFormTotalHours, tasks, editingTask]);
+      role: formRoleId,
+      newTaskHours: currentFormTotalHours,
+      editingTaskId: editingTask ? editingTask.id : undefined,
+      taskDate: formStartDate || formTargetDate || null
+    });
+  }, [formRoleId, project, deliverables, tasks, currentFormTotalHours, editingTask, formStartDate, formTargetDate]);
+
 
   // Métricas de rollup del proyecto
   const totalEstimatedHours = useMemo(() => {
@@ -412,7 +416,10 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     setFormTargetDate(addBusinessDays(defaultStart, 5));
     setFormIsDeadlineStrict(false);
     setFormRequiresReview(true);
+    setFormSpread(false);
     setFormDependsOn([]);
+    setFormLeadId(projectLeadUser?.id || '');
+    setFormFollowerIds([]);
     setFormIsBlocked(false);
     setFormBlockedReason('');
     setFormIsRework(false);
@@ -451,7 +458,10 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     setFormTargetDate(task.targetDate || task.dueDate || '');
     setFormIsDeadlineStrict(!!task.isDeadlineStrict);
     setFormRequiresReview(task.requiresReview !== false);
+    setFormSpread(Boolean(task.spreadEvenly));
     setFormDependsOn(dependencyIdsOf(task));
+    setFormLeadId(users.find((u) => u.name === task.projectLead?.name)?.id || projectLeadUser?.id || '');
+    setFormFollowerIds((task.followers || []).map((f) => users.find((u) => u.name === f.name)?.id).filter((id): id is string => Boolean(id)));
     setFormIsBlocked(!!(task.isBlocked || task.blockerInfo?.isBlocked));
     setFormBlockedReason(task.blockedReason || task.blockerInfo?.reasonText || '');
     setFormIsRework(!!task.isRework);
@@ -483,6 +493,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   const taskFormMissing = [
     !formTitle.trim() ? 'el título' : '',
     !formDeliverableId ? 'el entregable' : '',
+    !formLeadId ? 'el Project Lead' : '',
     !formRoleId ? 'el rol cotizado' : '',
     !formStartDate ? 'la fecha de inicio' : '',
     !formTargetDate ? 'la fecha de entrega' : '',
@@ -581,6 +592,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
       dueStatus: 'normal',
       dueText: `Deadline: ${formTargetDate}`,
       requiresReview: formRequiresReview,
+      spreadEvenly: isFeeProject && formSpread ? true : undefined,
       dependsOnTaskIds: formDependsOn.length ? formDependsOn : undefined,
       dependencyTaskId: formDependsOn[0],
       dependencyTaskTitle: formDependsOn[0] ? tasks.find((t) => t.id === formDependsOn[0])?.title : undefined,
@@ -598,9 +610,16 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
       assigneeAllocations: resolvedAllocations,
       assigneeIds: resolvedAllocations.map((a) => a.userId),
       // Líder del proyecto = quien revisa por defecto, con su nombre real (no el alias «Paola (Lead PM)»)
-      projectLead: isEdit && editingTask!.projectLead ? editingTask!.projectLead : projectLeadUser
-        ? { name: projectLeadUser.name, initials: projectLeadUser.initials, avatarBg: projectLeadUser.avatarBg, role: userRoleLabel(projectLeadUser) }
-        : undefined,
+      // Project Lead elegido en el formulario (viene lleno con el líder del proyecto) y seguidores (§37.9)
+      projectLead: (() => {
+        const lead = users.find((u) => u.id === formLeadId);
+        if (lead) return { name: lead.name, initials: lead.initials, avatarBg: lead.avatarBg, role: userRoleLabel(lead) };
+        return isEdit ? editingTask!.projectLead : undefined;
+      })(),
+      followers: formFollowerIds
+        .map((id) => users.find((u) => u.id === id))
+        .filter((u): u is NonNullable<typeof u> => Boolean(u))
+        .map((u) => ({ name: u.name, initials: u.initials, avatarBg: u.avatarBg, role: 'Seguidor', avatarUrl: u.avatarUrl ?? null })),
       assignee: {
         id: primaryAssigneeUser.id,
         name: primaryAssigneeUser.name,
@@ -1370,7 +1389,74 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
               {/* Equipo: una tarea, un rol, una persona */}
               <div className="p-3.5 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-3">
                 <span className="block font-bold text-[#0f172a] text-xs">Equipo & Responsabilidades</span>
+                {/* Arriba Project Lead y Seguidores; abajo Colaborador y Rol cotizado (§34.14, §37.9) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label htmlFor="pt-lead" className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5">
+                      <Crown className="w-3.5 h-3.5 text-[#501f92]" />
+                      <span>Project Lead *</span>
+                      <InfoTip label="Project Lead">Aprueba o devuelve la tarea cuando se entrega. Viene el líder del proyecto; cámbialo si esta tarea la revisa otra persona.</InfoTip>
+                    </label>
+                    <select
+                      id="pt-lead"
+                      value={formLeadId}
+                      onChange={(e) => setFormLeadId(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl bg-white border text-[#0f172a] font-semibold cursor-pointer ${missingField(!formLeadId) ? 'border-[#ef4444]' : 'border-[#cbd5e1]'}`}
+                    >
+                      <option value="">Elige quién revisa…</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} · {userRoleLabel(u)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="pt-seguidores" className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-[#6366f1]" />
+                      <span>Seguidores <span className="font-normal text-[#64748b]">(opcional)</span></span>
+                      <InfoTip label="Seguidores">Quedan enterados de la tarea, sin urgencia: no suman horas, no reciben recordatorios de vencimiento y no la entregan.</InfoTip>
+                    </label>
+                    <select
+                      id="pt-seguidores"
+                      value=""
+                      onChange={(e) => { const id = e.target.value; if (id) setFormFollowerIds((prev) => (prev.includes(id) ? prev : [...prev, id])); }}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#cbd5e1] text-[#0f172a] font-semibold cursor-pointer"
+                    >
+                      <option value="">{formFollowerIds.length ? '+ Agregar otro seguidor…' : 'Elige quién la sigue…'}</option>
+                      {users
+                        .filter((u) => !formFollowerIds.includes(u.id) && u.id !== formLeadId && u.id !== formSingleUserId)
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} · {userRoleLabel(u)}
+                          </option>
+                        ))}
+                    </select>
+                    {formFollowerIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {formFollowerIds.map((id) => {
+                          const u = users.find((x) => x.id === id);
+                          if (!u) return null;
+                          return (
+                            <span key={id} className="inline-flex items-center gap-1 pl-1 pr-1 py-0.5 rounded-full bg-[#eef2ff] border border-[#c7d2fe] text-[#4338ca] font-semibold text-[11px]">
+                              <UserAvatar name={u.name} initials={u.initials} avatarBg={u.avatarBg} avatarUrl={u.avatarUrl} size="custom" className="w-4 h-4 rounded-full text-[8px]" />
+                              {u.name.split(' ')[0]}
+                              <button
+                                type="button"
+                                onClick={() => setFormFollowerIds((prev) => prev.filter((x) => x !== id))}
+                                className="p-0.5 rounded-full hover:bg-[#e0e7ff] cursor-pointer"
+                                aria-label={`Quitar a ${u.name} de seguidores`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-[#e2e8f0]">
                   {!isMultiAssignee && (
                     <div>
                       <label htmlFor="pt-colaborador" className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5">
@@ -1397,6 +1483,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                         due={formTargetDate}
                         hours={Number(formSingleHours) || 0}
                         priority={formPriority}
+                        spread={isFeeProject && formSpread}
                         tasks={allTasks && allTasks.length ? allTasks : tasks}
                         users={users}
                         absences={initialAbsenceEvents}
@@ -1418,7 +1505,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                     >
                       {availableRolesForDeliverable.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.name}{r.quotedHours > 0 ? ` · ${r.quotedHours}h cotizadas` : ' · sin horas en este entregable'}
+                          {r.name}{r.quotedHours > 0 ? ` · ${r.quotedHours} h aprobadas${project.projectType === 'fee_monthly' ? ' al mes' : ''}` : ' · sin horas aprobadas'}
                         </option>
                       ))}
                     </select>
@@ -1488,18 +1575,50 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                 )}
               </div>
 
-              {/* Aviso si supera las horas cotizadas del rol (informativo, nunca bloquea) */}
-              {roleBudgetWarning && roleBudgetWarning.hasWarning && (
-                <div className="p-3 rounded-2xl bg-[#fffbeb] border border-[#fde68a] text-xs space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-[#b45309]">
-                    <AlertTriangle className="w-4 h-4 text-[#f59e0b] shrink-0" />
-                    <span>Aviso de presupuesto del rol</span>
+              {/* Bolsa del rol (§37.10): siempre visible. Verde hay espacio, ámbar llega al 90 %, rojo suave se pasa. Nunca bloquea. */}
+              {roleBag && (() => {
+                const b = roleBag;
+                const scope = b.isMonthly ? `este mes${b.cycleLabel ? ` (${b.cycleLabel})` : ''}` : 'en el proyecto';
+                if (b.level === 'no_bag') {
+                  return (
+                    <p className="px-3 py-2 rounded-2xl border border-[#e2e8f0] bg-[#f8fafc] text-[11px] text-[#64748b]">
+                      Este proyecto no tiene horas aprobadas por rol, así que no hay bolsa con qué comparar.
+                    </p>
+                  );
+                }
+                const tone = b.level === 'over' || b.level === 'unquoted'
+                  ? { box: 'bg-[#fff1f2] border-[#fecdd3]', bar: 'bg-[#f43f5e]', text: 'text-[#9f1239]' }
+                  : b.level === 'near'
+                  ? { box: 'bg-[#fffbeb] border-[#fde68a]', bar: 'bg-[#f59e0b]', text: 'text-[#92400e]' }
+                  : { box: 'bg-[#f0fdf4] border-[#bbf7d0]', bar: 'bg-[#10b981]', text: 'text-[#166534]' };
+                const usedPct = b.quotedHours > 0 ? Math.min(100, (b.plannedHours / b.quotedHours) * 100) : 0;
+                const taskPct = b.quotedHours > 0 ? Math.max(0, Math.min(100, (b.withTaskHours / b.quotedHours) * 100) - usedPct) : 0;
+                return (
+                  <div role="status" aria-live="polite" className={`p-3 rounded-2xl border text-xs space-y-1.5 ${tone.box}`}>
+                    <p className={`font-semibold ${tone.text}`}>
+                      <strong>{b.roleName}</strong>
+                      {b.quotedHours > 0
+                        ? <> · {fmtHours(b.plannedHours)} de {fmtHours(b.quotedHours)} usadas {scope} · te quedan {fmtHours(Math.max(0, b.quotedHours - b.plannedHours))}</>
+                        : <> · sin horas aprobadas {scope}</>}
+                    </p>
+                    {b.quotedHours > 0 && (
+                      <div className="h-2 rounded-full bg-white/80 border border-black/5 overflow-hidden flex" aria-hidden="true">
+                        <div className={`${tone.bar} opacity-60`} style={{ width: `${usedPct}%` }} />
+                        <div className={tone.bar} style={{ width: `${taskPct}%` }} />
+                      </div>
+                    )}
+                    {b.newTaskHours > 0 && (
+                      <p className={`text-[11px] leading-snug ${tone.text}`}>
+                        {b.level === 'over'
+                          ? <>Esta tarea pasa la bolsa del rol por <strong>{fmtHours(-b.remainingHours)}</strong> ({fmtHours(b.withTaskHours)} de {fmtHours(b.quotedHours)}). Puedes crearla igual.</>
+                          : b.level === 'unquoted'
+                          ? <>Este rol no tiene horas aprobadas: las {fmtHours(b.newTaskHours)} de esta tarea quedan por fuera de la bolsa. Puedes crearla igual.</>
+                          : <>Con esta tarea: {fmtHours(b.withTaskHours)} de {fmtHours(b.quotedHours)}.</>}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-[11px] text-[#92400e] leading-relaxed">
-                    {roleBudgetWarning.warningMessage}
-                  </p>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Horas, prioridad y fechas: mismo orden que «Nueva tarea» */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1575,6 +1694,45 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Fee (§37.13): cómo se trabaja en el mes */}
+              {isFeeProject && (() => {
+                const spreadDays = formStartDate && formTargetDate && formTargetDate >= formStartDate ? businessDaysInRange(formStartDate, formTargetDate).length : 0;
+                const perDay = spreadDays > 0 ? currentFormTotalHours / spreadDays : 0;
+                const toMonthEnd = () => {
+                  const base = formStartDate || todayLocalIso();
+                  const [y, m] = base.slice(0, 7).split('-').map(Number);
+                  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+                  const days = businessDaysInRange(base, last);
+                  if (days.length) setFormTargetDate(days[days.length - 1]);
+                };
+                const opt = (active: boolean) => `flex-1 min-w-[12rem] text-left p-3 rounded-xl border cursor-pointer ${active ? 'border-[#501f92] bg-[#faf5ff] ring-1 ring-[#501f92]/30' : 'border-[#e2e8f0] bg-white hover:border-[#c4b5fd]'}`;
+                return (
+                  <div className="space-y-2">
+                    <span className="block font-bold text-[#0f172a]">
+                      ¿Cómo se trabaja en el mes?
+                      <InfoTip label="Cómo se trabaja en el mes" hover>
+                        «Todo el mes»: actividades del día a día (publicar, gestionar comentarios, pauta). ECO reparte sus horas parejo en los días hábiles hasta la fecha límite. «Con fecha»: algo que se entrega en una fecha (un informe, una campaña). ECO lo ubica en los primeros días con espacio antes de esa fecha.
+                      </InfoTip>
+                    </span>
+                    <div role="radiogroup" aria-label="Cómo se trabaja en el mes" className="flex flex-wrap gap-2">
+                      <button type="button" role="radio" aria-checked={formSpread} onClick={() => { setFormSpread(true); toMonthEnd(); }} className={opt(formSpread)}>
+                        <span className="block text-xs font-bold text-[#0f172a]">Todo el mes</span>
+                        <span className="block text-[11px] text-[#64748b]">Se reparte parejo por día hábil</span>
+                      </button>
+                      <button type="button" role="radio" aria-checked={!formSpread} onClick={() => setFormSpread(false)} className={opt(!formSpread)}>
+                        <span className="block text-xs font-bold text-[#0f172a]">Con fecha</span>
+                        <span className="block text-[11px] text-[#64748b]">Se entrega en la fecha límite</span>
+                      </button>
+                    </div>
+                    {formSpread && perDay > 0 && (
+                      <p className="text-[11px] text-[#475569]">
+                        ≈ {(Math.round(perDay * 10) / 10).toLocaleString('es-CO')} h por día durante {spreadDays} días hábiles.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* «Se habilita cuando termine…» (27 Nov 2026) */}
               <DependsOnPicker
