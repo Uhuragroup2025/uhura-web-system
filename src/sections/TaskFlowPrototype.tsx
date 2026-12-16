@@ -1695,6 +1695,7 @@ export const TaskFlowPrototype: React.FC = () => {
       brief: projectData.brief,
       driveFolderUrl: projectData.driveFolderUrl || null,
       roleBudgets: projectData.roleBudgets,
+      soldHoursFixed: projectData.soldHoursFixed,
       deliverables: (projectData.deliverables || []).map((d) => ({
         ...d,
         id: d.id.startsWith('del-new-') ? `del-${newProjectId}-${d.id.slice('del-new-'.length)}` : d.id,
@@ -3559,6 +3560,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 2. PROYECTOS & JERARQUÍA */}
                 {currentView === 'proyectos' && (
                   <ProjectsView
+                    productTemplates={productTemplates}
                     tasks={tasks}
                     onUpdateAllTasks={handleProjectTasksUpdate}
                     clients={clients}

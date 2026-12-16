@@ -2490,6 +2490,8 @@ Pedido por Pao el 15 Dic. La carpeta de Drive que se pide al crear el negocio en
 Prototipo: `newbusiness/NewOpportunityModal.tsx` (obligatoria al crear el negocio), `NewProjectModal.tsx` (campo), `TaskFlowPrototype.tsx` (conversión y proyecto manual), `ProjectsView.tsx` («Ver carpeta» / «Agregar carpeta»), `ClientDetailView.tsx` (cliente y tabla), `types.ts`.
 
 ### 37.12 «Nuevo proyecto» manual: alcance opcional, horas vendidas y horas por rol (15 Dic 2026)
+> **Actualizado por §37.14:** el alcance y el líder ya no están en este modal; cada líder arma sus entregables en Proyecto › Tareas. Lo demás de esta sección sigue vigente.
+
 Pedido por Pao el 15 Dic. Comercial crea el proyecto a mano con lo que sabe: el cliente, las horas vendidas y, si las tiene, las horas por rol. El alcance (entregables y tareas) lo puede armar después el líder.
 
 **Paso 2 · Alcance**
@@ -2526,7 +2528,11 @@ Decidido por Pao el 15 Dic (opción B). En un fee, la mayoría de actividades se
 **Dónde se marca**
 * Las actividades del alcance del fee nacen en **«Todo el mes»**: al ganar el negocio, al crear el proyecto a mano y en cada ciclo nuevo, que copia la marca.
 * En «Nueva tarea» y «Editar tarea» de un proyecto fee: «¿Cómo se trabaja en el mes?» con dos opciones, «Todo el mes · se reparte parejo por día hábil» y «Con fecha · se entrega en la fecha límite». Una tarea nueva arranca en «Con fecha».
-* Al elegir «Todo el mes», la fecha límite pasa al último día hábil del mes y se muestra «≈ 2,5 h por día durante 12 días hábiles».
+* Al elegir «Todo el mes», la fecha límite pasa al último día hábil del mes y se muestra «≈ 2,5 h por día durante 12 días hábiles, hasta fin de mes».
+* **Ajuste del 16 Dic (pedido por Pao):** «¿Cómo se trabaja en el mes?» va **antes** de horas y fechas, porque decide la fecha límite.
+  * «Todo el mes»: la fecha límite queda **fija** en el último día hábil del mes (gris, con la etiqueta «· fin de mes»). Si cambia el inicio, sigue al fin del mes de ese inicio.
+  * «Con fecha»: la fecha límite se elige. Al pasar de «Todo el mes» a «Con fecha» vuelve a la de siempre: 5 días hábiles después del inicio.
+  * La diferencia en la agenda: con 20 h del 16 al 31 de diciembre, «Todo el mes» pone ≈ 1,8 h cada día hábil; «Con fecha» las pone en los primeros días con espacio antes de la fecha límite.
 * No se marca en la cotización: es una decisión de operación del líder.
 
 **Regla de la agenda** (`schedule/personalAgenda.ts`, regla 7)
@@ -2545,3 +2551,59 @@ Decidido por Pao el 15 Dic (opción B). En un fee, la mayoría de actividades se
 * Mi Día muestra de la tarea «Todo el mes» solo la parte de hoy.
 
 Prototipo: `schedule/personalAgenda.ts`, `schedule/teamLoadAdvisor.ts`, `CapacityAssignWarning.tsx`, `CapacityView.tsx`, `projects/ProjectTasksTab.tsx`, `NewProjectModal.tsx`, `TaskFlowPrototype.tsx` (conversión del fee), `types.ts` (`TaskItem.spreadEvenly`).
+
+### 37.14 Proyecto manual sin alcance ni líder único: cada líder arma sus entregables en Proyecto › Tareas (16 Dic 2026)
+Decidido por Pao el 15 y 16 Dic: «Nuevo proyecto» ya no pide el alcance ni el líder del proyecto. Comercial crea el proyecto con lo que sabe, y cada líder arma sus entregables dentro del proyecto. Un proyecto o un fee puede tener varios líderes (por ejemplo, Esme en un entregable y Diego en otro).
+
+**«Nuevo proyecto» en 2 pasos**
+* «1. Proyecto»: cliente, razón social, nombre, responsable de cliente (opcional), tipo, «Interno · no facturable», carpeta de Drive y brief. **Ya no está «Líder del proyecto».**
+  * Dos columnas parejas: Cliente | Razón social; Nombre | Responsable de cliente; Tipo de proyecto | Carpeta de Drive; y Brief a todo el ancho.
+  * «¿Qué tipo de proyecto es?» es un control de dos partes («Proyecto único» | «Fee mensual») de la altura de un campo. «Interno · no facturable» va en la misma línea del título, a la derecha.
+  * Las descripciones de «Proyecto único», «Fee mensual» e «Interno · no facturable» van en un tooltip (ícono «i»). Títulos, opciones y campos usan el mismo tamaño de letra.
+* «2. Horas y fechas»: tarjeta «Horas aprobadas» (horas vendidas a la izquierda y horas por rol a la derecha, en dos columnas alineadas), valor, fechas y resumen. Las semanas de producción se escriben a mano y la entrega sale de ellas.
+* **«Siguiente» y «Crear proyecto» quedan inactivos** (gris) hasta llenar lo obligatorio. Debajo, en gris, dice qué falta: «Para seguir falta: el nombre del proyecto, el enlace de la carpeta de Drive».
+* El resumen dice «Alcance: Lo arma cada líder en Proyecto › Tareas (catálogo o a la medida)».
+* El proyecto nace «Por iniciar», **sin entregables ni tareas**. Antes, la pestaña Tareas mostraba un entregable falso «Ejecución General» con horas inventadas (Cot: 50 h); ya no existe.
+
+**Líderes del proyecto**
+* El líder de cada tarea es su **Project Lead** (§37.9). Al crear una tarea en un proyecto sin líder, viene quien la crea; al importar del catálogo, quien importa. Se puede cambiar en cada tarea.
+* El encabezado del proyecto muestra «Líderes: Esme, Diego» (los Project Lead de sus tareas, sin repetir). Sin tareas: «Líderes: los define cada entregable».
+* Los proyectos que nacen en New Business y los que ya tienen líder siguen igual.
+
+**Proyecto › Tareas, sin ventana intermedia y con el mismo inicio de New Business**
+* Proyecto vacío: la misma tarjeta de «Alcance» de New Business: «¿Cómo quieres iniciar el alcance?» con **«Importar alcance»** y **«Crear alcance»**.
+  * «Importar alcance» muestra ahí mismo el desplegable del catálogo con «Importar» (se activa al elegir un servicio) y «Cancelar». Sus entregables y tareas entran directo al proyecto, con la bolsa por rol de cada entregable y la persona sugerida por capacidad. Luego el líder los pule: renombra, borra, cambia horas o persona.
+  * «Crear alcance» abre «Nuevo entregable»; las tareas se crean con «+ Tarea» en cada entregable.
+* Proyecto con entregables: botón **«Importar alcance»** en la barra. Abre el mismo desplegable en una franja arriba de los entregables.
+* **Barra de Tareas más limpia (16 Dic, pedido por Pao):** en una sola línea, también en celular.
+  * Búsqueda «Buscar tarea, rol o persona…».
+  * Vistas solo con íconos: «Por entregable», «Kanban» y «Lista». Al pasar el mouse, un tooltip oscuro dice «Vista por entregable», «Vista kanban» o «Vista lista».
+  * «Importar alcance» como ícono de libro, con tooltip «Importar alcance» (o «Cerrar importar alcance» si la franja está abierta).
+  * Una sola acción principal: **«+ Entregable»**. En celular queda solo el «+».
+  * «Bloqueadas» ya no está siempre: aparece solo cuando hay tareas bloqueadas, como ícono de alerta con su número.
+* Botón «Iniciar proyecto» del encabezado: ícono de play blanco en un círculo suave (antes verde) y ayuda en español: «Fija la fecha de arranque y programa las fechas de las tareas del equipo».
+* **Agrega, nunca borra:** se puede importar varias veces.
+* «Nuevo entregable»: «Agrupa tareas. Sus horas son las de las tareas que le crees con «+ Tarea»». La descripción es opcional y se ve en las tarjetas de entregables del Resumen del proyecto.
+* Fechas de las tareas importadas:
+  * Proyecto «Por iniciar»: sin fechas; «Iniciar proyecto» las programa.
+  * Proyecto único ya iniciado: desde hoy (o el inicio, si es futuro) hasta la entrega. Para ubicarlas en sus fases, el líder usa «Ajustar».
+  * Fee: en el mes que se está viendo, como «Todo el mes» (§37.13).
+* Quien no puede crear tareas ve «Lo arma el líder de cada entregable».
+* «Insumos del cliente» no aparece en proyectos internos (no hay cliente que entregue). «Se habilita cuando termine…» aparece en «Nueva tarea» cuando el proyecto ya tiene otra tarea abierta. Ninguna de las dos se quitó.
+
+**Bolsa por rol en «Nueva tarea»**
+* Amarillo cuando la tarea llega al 80 % o más de la bolsa del rol. Si la llena, dice: «Con esta tarea: 20 h de 20 h. Usa toda la bolsa del rol este mes (Diciembre 2026): otra tarea de este rol la pasaría. Es una guía; puedes crearla igual.» Si no la llena: «Quedan X h para otras tareas de este rol».
+* Las horas no aceptan ceros a la izquierda («020» queda «20»).
+
+**Las horas vendidas de Comercial mandan**
+* Si Comercial escribió las horas vendidas al crear el proyecto, el Presupuesto es ese número, aunque lo importado sume otra cosa. Ejemplo: 40 h vendidas y una landing de 27 h dan «Presupuesto 40 h · 27 h asignadas · 13 h disp.».
+* Las horas por rol del proyecto siguen mandando sobre las de los entregables (§37.10, §37.12).
+
+**Para backend**
+* `projects.lead_id` pasa a ser **opcional** en proyectos creados a mano. Quién ve y gestiona el proyecto sale de los Project Lead de sus tareas (`tasks.project_lead_id`), además de Comercial, el responsable de cliente y los niveles que ya lo ven todo. ⚠ Revisar con Indunova qué permisos de producción dependen hoy del líder del proyecto (iniciar proyecto, revisor por defecto, correos de seguimiento).
+* Campo nuevo `projects.sold_hours_fixed` (booleano): `true` cuando Comercial escribió las horas vendidas. Con `true`, `budgeted_hours` = `sold_hours` y no se recalcula con la suma de los entregables.
+* Endpoint para importar un servicio del catálogo a un proyecto existente (por ejemplo `POST /api/projects/:id/import-template` con `template_id`): crea sus entregables (con bolsa por rol) y tareas (rol, horas, persona sugerida, Project Lead = quien importa), sin borrar lo que hay, y devuelve el proyecto. Permiso: el de crear tareas (`can(user, 'create', 'tareas')`).
+* Un proyecto sin entregables no muestra ninguno por defecto.
+* Producción hoy tiene el alcance y el líder dentro de «Nuevo proyecto»: el alcance pasa a la pestaña Tareas y el líder sale del modal.
+
+Prototipo: `NewProjectModal.tsx`, `projects/ProjectScopeImporter.tsx` (nuevo: `scopeFromTemplate` y `ProjectCatalogImportBar`), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx` (encabezado, Presupuesto y catálogo), `TaskFlowPrototype.tsx`, `types.ts` (`ProjectSummaryItem.soldHoursFixed`).

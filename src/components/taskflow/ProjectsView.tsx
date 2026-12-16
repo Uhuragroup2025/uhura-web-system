@@ -2,7 +2,7 @@ import { makePersonMatcher } from './auth/taskVisibility';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { formatDate, formatDateRange } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
-import { TaskItem, ActiveTimerState, ClientProfile, ProjectType, ProjectPhaseItem, ProjectSummaryItem, TaskPriority, UserItem, normalizeProjectType, isInternalProject, STANDARD_UHURA_ROLES } from './types';
+import { TaskItem, ActiveTimerState, ClientProfile, ProductBacklogTemplate, ProjectType, ProjectPhaseItem, ProjectSummaryItem, TaskPriority, UserItem, normalizeProjectType, isInternalProject, STANDARD_UHURA_ROLES } from './types';
 export type { ProjectSummaryItem };
 import { BoardView } from './BoardView';
 import { ManagePhasesModal } from './ManagePhasesModal';
@@ -93,6 +93,8 @@ import {
 import { userRoleLabel } from './userRoleLabel';
 
 interface ProjectsViewProps {
+  /** Catálogo de servicios, para «Importar alcance» en Tareas del proyecto (§37.14). */
+  productTemplates?: ProductBacklogTemplate[];
   tasks: TaskItem[];
   clients: ClientProfile[];
   projectsList: ProjectSummaryItem[];
@@ -136,6 +138,7 @@ const roundsFromSteps = (steps?: Array<{ rounds: unknown[] }> | null): number | 
   steps && steps.length ? steps.reduce((n, st) => n + st.rounds.length, 0) : undefined;
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
+  productTemplates = [],
   tasks,
   clients,
   onUpdateClient,
@@ -357,7 +360,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         0
       ) || 0;
 
-      const baseBudgetedHours = deliverablesQuoted > 0
+      // Proyecto manual (§37.14): las horas vendidas que escribió Comercial mandan, aunque el líder importe el alcance
+      const baseBudgetedHours = prj.soldHoursFixed && projectSoldHours > 0
+        ? projectSoldHours
+        : deliverablesQuoted > 0
         ? deliverablesQuoted
         : (projectSoldHours > 0 ? projectSoldHours : tasksAssignedHours);
       // En un ciclo: bolsa del mes + horas trasladadas del mes anterior
@@ -1479,6 +1485,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               
               <h1 className="col-span-2 text-xl sm:text-2xl font-extrabold text-[#0f172a] pt-0.5 tracking-tight [text-wrap:balance] max-w-4xl">{currentProject.name}</h1>
               
+              {currentProject.leadName ? (
               <p className="col-span-2 text-xs text-[#64748b] flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>Líder del proyecto: <strong className="text-[#0f172a]">{currentProject.leadName}</strong></span>
                 <span className="text-[#cbd5e1]">·</span>
@@ -1506,6 +1513,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   <strong className="text-[#0f172a]">{currentProject.defaultReviewer?.name || currentProject.leadName}</strong>
                 )}
               </p>
+              ) : (
+                // Proyecto manual sin líder único (16 Dic 2026, §37.14): los líderes son los Project Lead de sus tareas
+                <p className="col-span-2 text-xs text-[#64748b] flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {(() => {
+                    const leaders = Array.from(new Set(currentProject.tasks.map((t) => t.projectLead?.name).filter(Boolean) as string[]));
+                    return leaders.length > 0
+                      ? <span>{leaders.length === 1 ? 'Líder' : 'Líderes'}: <strong className="text-[#0f172a]">{leaders.join(', ')}</strong></span>
+                      : <span>Líderes: <strong className="text-[#0f172a]">los define cada entregable</strong> (el Project Lead de sus tareas)</span>;
+                  })()}
+                </p>
+              )}
               {/* Badges de Estado, Gates y Tandas */}
               <div className="col-span-2 flex items-center gap-2 flex-wrap pt-1.5">
                 {/* 1. Estado Chip con la misma UI exacta de Gates y Tandas */}
@@ -1558,10 +1576,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsScheduleModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-sm transition-colors cursor-pointer"
-                  title="Fijar fecha oficial de arranque y sincronizar automáticamente los deadlines de las actividades del equipo"
+                  className="inline-flex items-center gap-2 h-9 pl-1.5 pr-4 rounded-full bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#501f92]/40 focus-visible:ring-offset-2"
+                  title="Fija la fecha de arranque y programa las fechas de las tareas del equipo"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current text-[#d4ff4a]" />
+                  {/* 16 Dic 2026: ícono blanco en un círculo suave, sin el verde que no comunicaba nada */}
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/15" aria-hidden="true">
+                    <Play className="w-3 h-3 fill-current text-white ml-px" />
+                  </span>
                   <span>Iniciar proyecto</span>
                 </button>
               ) : (
@@ -2151,6 +2172,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               }
             }}
             onUpdateProject={onUpdateProject}
+            templates={productTemplates}
           />
         )}
 

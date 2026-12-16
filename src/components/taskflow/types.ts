@@ -533,6 +533,11 @@ export interface ProjectSummaryItem {
    * del proyecto (en fee, por mes) y manda sobre las de los entregables; vacío = la suma de los entregables.
    */
   roleBudgets?: DeliverableRoleBudget[];
+  /**
+   * Las horas vendidas las escribió Comercial al crear el proyecto a mano (§37.12, §37.14). Mandan sobre
+   * la suma de los entregables, también cuando el líder importa el alcance después.
+   */
+  soldHoursFixed?: boolean;
 
   teamMembers?: { name: string; role?: string; avatarBg: string; initials?: string }[];
   status: 'Activo' | 'En Pausa' | 'Cerrado' | 'Planificación' | 'Archivado' | 'draft' | 'active' | 'on_hold' | 'completed' | 'cancelled';
