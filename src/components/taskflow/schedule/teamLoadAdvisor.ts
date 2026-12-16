@@ -113,7 +113,7 @@ export function buildLoadContext(params: { allTasks: TaskItem[]; users: UserItem
     if (!key || t.assignee?.name === '-' || !isIso(start)) return;
     taskById.set(t.id, t);
     const list = tasksByKey.get(key) || [];
-    list.push({ id: t.id, hours: t.budgetedHours || 0, loggedHours: (t.consumedSeconds || 0) / 3600, start, due: iso(t.dueDate) || start, priority: String(t.priority || '') });
+    list.push({ id: t.id, hours: t.budgetedHours || 0, loggedHours: (t.consumedSeconds || 0) / 3600, start, due: iso(t.dueDate) || start, priority: String(t.priority || ''), spread: Boolean(t.spreadEvenly) });
     tasksByKey.set(key, list);
   });
   const agendas = new Map<string, AgendaResult>();
@@ -179,7 +179,7 @@ export interface AssignmentCheck {
  * Se agenda la tarea nueva junto con las suyas, por prioridad. Avisa si no cabe, si está ausente o si,
  * por ser más prioritaria, deja a otra tarea suya sin alcanzar su entrega. Sugiere personas del rol con espacio.
  */
-export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; personName: string; role: string; start: string; due: string; hours: number; priority?: string; todayIso?: string }): AssignmentCheck | null {
+export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; personName: string; role: string; start: string; due: string; hours: number; priority?: string; todayIso?: string; spread?: boolean }): AssignmentCheck | null {
   const key = ctx.keyOf(params.personName);
   const today = params.todayIso || todayLocalIso();
   const start = isIso(params.start) ? (params.start > today ? params.start : today) : today;
@@ -189,7 +189,7 @@ export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; p
   const base = ctx.agendaOf(key);
   // La nueva va al final entre las de igual prioridad y entrega: solo pasa delante si es más prioritaria
   const withNew = planPersonAgenda(
-    [...ctx.tasksOf(key), { id: '~nueva', hours: params.hours, start, due, priority: params.priority }],
+    [...ctx.tasksOf(key), { id: '~nueva', hours: params.hours, start, due, priority: params.priority, spread: params.spread }],
     { capacityOf: (d) => ctx.capacityOf(key, d), todayIso: today }
   );
   const newLate = withNew.late.find((l) => l.id === '~nueva');
@@ -236,7 +236,9 @@ export function suggestLoadRebalance(params: {
       const hours = t.budgetedHours || 0;
       if (!key || name === '-' || !isIso(start) || hours <= 0) return;
       const due = iso(t.dueDate) || start;
-      const days = Array.from(allocateTaskHours(hours, start, due, ctx.cap * PLANNING_RATIO).keys()).filter((d) => d >= today);
+      // Días en que la agenda de la persona ubica ESTA tarea (con las demás y el reparto parejo, §37.5 y §37.13)
+      const agendaDays = ctx.agendaOf(key).byTask.get(t.id);
+      const days = Array.from((agendaDays && agendaDays.size > 0 ? agendaDays : allocateTaskHours(hours, start, due, ctx.cap * PLANNING_RATIO)).keys()).filter((d) => d >= today);
       if (days.length === 0) return;
       const overHours = days.reduce((acc, d) => acc + Math.max(0, ctx.used(key, d) - ctx.capacityOf(key, d)), 0);
       if (overHours <= OVERLOAD_TOLERANCE_HOURS) return;

@@ -77,6 +77,8 @@ export function serviceDraftFromTemplate(tpl: ProductBacklogTemplate | undefined
 
 interface BacklogScoperProps {
   readOnly?: boolean;
+  /** Quién arma el alcance (responsable de alcance): se nombra cuando alguien sin permiso lo ve vacío (§37.6). */
+  scopeOwnerName?: string;
   onRequestEdit?: () => void;
   services: ScopeServiceDraft[];
   onChangeServices: (services: ScopeServiceDraft[]) => void;
@@ -114,6 +116,7 @@ const ROLE_BADGE_STYLES: Record<string, { bg: string; text: string; border: stri
 export const BacklogScoper: React.FC<BacklogScoperProps> = ({
   quote,
   readOnly = false,
+  scopeOwnerName,
   onRequestEdit,
   services,
   onChangeServices,
@@ -667,7 +670,18 @@ export const BacklogScoper: React.FC<BacklogScoperProps> = ({
 
   const orderedDeliverables = [...quote.deliverables].sort((a, b) => a.order - b.order);
   if (readOnly) return <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-    <div className="lg:col-span-8 space-y-4" aria-label="Alcance guardado">{orderedDeliverables.map((deliverable) => {
+    <div className="lg:col-span-8 space-y-4" aria-label="Alcance guardado">
+      {/* Sin permiso y sin alcance todavía: decir quién lo arma, en vez de dejar la pantalla vacía (§37.6) */}
+      {orderedDeliverables.length === 0 && (
+        <div className="p-6 text-center bg-white rounded-2xl border-2 border-dashed border-[#cbd5e1] space-y-1.5">
+          <Layers className="w-6 h-6 text-[#501f92] mx-auto" />
+          <p className="text-sm font-bold text-[#0f172a]">Todavía no hay alcance</p>
+          <p className="text-xs text-[#64748b] max-w-md mx-auto">
+            {scopeOwnerName ? `Lo arma ${scopeOwnerName}, responsable de alcance.` : 'Lo arma el responsable de alcance.'} Aquí lo verás cuando lo guarde. Comercial puede cambiar el responsable con «Reasignar», junto a su nombre arriba.
+          </p>
+        </div>
+      )}
+      {orderedDeliverables.map((deliverable) => {
       const service = services.find((item) => item.deliverableIds.includes(deliverable.id));
       return <div key={deliverable.id} className="space-y-3">
         {service && orderedDeliverables.find((item) => service.deliverableIds.includes(item.id))?.id === deliverable.id && serviceHeader(service)}

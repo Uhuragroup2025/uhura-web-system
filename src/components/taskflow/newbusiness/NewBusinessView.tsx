@@ -3,6 +3,7 @@ import { ScopeDeadlineChip } from './ScopeDeadlineChip';
 import { useMascotImage } from '../mascot/ecoMascot';
 import { formatDate } from '../../../utils/formatters';
 import { MoneyInput } from '../ui/MoneyInput';
+import { Tooltip } from '../../ui/Tooltip';
 import { TimerControls } from '../time/TimerControls';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
@@ -40,9 +41,8 @@ import { BacklogScoper, type ScopeServiceDraft } from './BacklogScoper';
 import { NewOpportunityModal } from './NewOpportunityModal';
 import { ConvertOpportunityModal } from './ConvertOpportunityModal';
 import { HubSpotCreateDealsModal } from './HubSpotCreateDealsModal';
-import { HubSpotSyncModal } from './HubSpotSyncModal';
 import { useHubSpotConnected } from './hubspotConnection';
-import { HUBSPOT_STAGES, HUBSPOT_INITIAL_STAGE, searchHubspotCompanies, getHubspotCompanyById, isWonHubSpotStage } from './hubspotSimulatedData';
+import { HUBSPOT_STAGES, HUBSPOT_INITIAL_STAGE, searchHubspotCompanies, getHubspotCompanyById, isWonHubSpotStage, hubspotCompanyUrl, hubspotDealRecordUrl, getOpenHubspotDealsForCompany } from './hubspotSimulatedData';
 import { BillingCurrencyFields } from './BillingCurrencyFields';
 import { billingCurrencyErrors, billingValueFromRate, fixQuoteRates } from '../billing/billingCurrency';
 import { UHURA_LEGAL_SIGNER } from './slaEngine';
@@ -95,7 +95,12 @@ import {
   ThumbsDown,
   RefreshCw,
   History,
-  XCircle
+  XCircle,
+  Webhook,
+  Activity,
+  Ruler,
+  Rows3,
+  LayoutGrid
 } from 'lucide-react';
 import { userRoleLabel } from '../userRoleLabel';
 /** Margen mínimo sin aprobación de Dirección (30 Nov 2026). */
@@ -177,6 +182,27 @@ interface NewBusinessViewProps {
 
 const EMPTY_SCOPE_STATE: { saved: boolean; services: ScopeServiceDraft[] } = { saved: false, services: [] };
 
+// Motivos de «No ganado» (los mismos del modal), para mostrarlos en texto (§37.8)
+// Hora de la última sincronización con HubSpot: «hoy, 8:57 p. m.» o «15 Dic, 8:57 p. m.» (15 Dic)
+const SHORT_MONTHS_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const formatHubspotSyncTime = (iso: string): string => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString()
+    ? `hoy, ${time}`
+    : `${d.getDate()} ${SHORT_MONTHS_ES[d.getMonth()]}, ${time}`;
+};
+
+const LOST_REASON_LABEL: Record<string, string> = {
+  precio: 'Precio / fuera de presupuesto del cliente',
+  tiempos: 'Tiempos de entrega / urgencia no alineada',
+  competencia: 'Eligieron a otra agencia o proveedor',
+  cancelado_cliente: 'Proyecto postergado o cancelado internamente',
+  sin_respuesta: 'Cliente no respondió / stand-by prolongado',
+  otro: 'Otro motivo'
+};
+
 export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   resetToOverviewSignal,
   focusOpportunity,
@@ -225,7 +251,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const [selectedWonServiceIds, setSelectedWonServiceIds] = useState<string[]>([]);
   const [unselectedAction, setUnselectedAction] = useState<'lost' | 'keep'>('lost');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'quoting' | 'won'>('all');
+  // Por defecto se ven solo los negocios en proceso (16 Dic 2026, Pao: «si no, vamos a ver una lista muy grande»).
+  const [statusFilter, setStatusFilter] = useState<'in_progress' | 'scoping' | 'won' | 'lost'>('in_progress');
   const [orphanMergeTarget, setOrphanMergeTarget] = useState('');
   const [qaWebhookOpen, setQaWebhookOpen] = useState(false);
   const [qaDeal, setQaDeal] = useState({ dealName: 'PRUEBA ECO SAS · Branding', companyName: 'PRUEBA ECO SAS', stage: 'Cierre ganado' as HubSpotDealStage });
@@ -243,10 +270,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const [isEditingQuoteFields, setIsEditingQuoteFields] = useState<boolean>(false);
   const [isEditingBrief, setIsEditingBrief] = useState<boolean>(false);
   const [isLostModalOpen, setIsLostModalOpen] = useState<boolean>(false);
+  // Última vez que se pulsó «Actualizar» de HubSpot, por negocio (para mostrar la hora)
+  const [hubspotRefreshedAtByOpp, setHubspotRefreshedAtByOpp] = useState<Record<string, string>>({});
   const [lostReason, setLostReason] = useState<string>('precio');
   const [lostNotes, setLostNotes] = useState<string>('');
   const [isHubspotCreateDealsOpen, setIsHubspotCreateDealsOpen] = useState<boolean>(false);
-  const [isHubspotSyncOpen, setIsHubspotSyncOpen] = useState<boolean>(false);
 
   // Retorno a la pantalla principal de New Business al hacer clic en el sidebar
   useEffect(() => {
@@ -618,31 +646,35 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   // Guardar cotización (primera vez o cambios tras el feedback del cliente). Ronda 2: cada guardado
   // crea una versión y, si ya hay negocios en HubSpot, se envían los valores nuevos (ECO → HubSpot).
   const [quoteRevisionSig, setQuoteRevisionSig] = useState<string | null>(null);
+  // Qué falta para guardar la cotización (16 Dic 2026, pedido por Pao): se dice junto al botón, se marca cada
+  // campo en rojo y la pantalla baja o sube hasta el primero. Antes el aviso salía arriba, fuera de la vista.
+  const quoteMarginMissing = quoteMarginDraft.trim() === '' || !Number.isFinite(Number(quoteMarginDraft.replace(',', '.')));
+  const quoteApprovalNoteMissing = approvalRequestedDraft && !approvalNoteDraft.trim();
+  const quoteSaveErrors: string[] = activeQuote
+    ? [
+        ...validateCommercialStructure(currentScopeServices, commercialStructureDraft, quoteSheetUrlDraft),
+        ...billingCurrencyErrors(commercialStructureDraft, currentScopeServices),
+        ...(quoteMarginMissing ? ['Falta el margen operativo (%) de la calculadora.'] : []),
+        ...(quoteApprovalNoteMissing ? ['Falta el motivo de la aprobación de Dirección.'] : [])
+      ]
+    : [];
   const handleSaveQuote = () => {
     if (!activeQuote) return;
     setHasAttemptedSaveQuote(true);
-    const errors = [
-      ...validateCommercialStructure(currentScopeServices, commercialStructureDraft, quoteSheetUrlDraft),
-      ...billingCurrencyErrors(commercialStructureDraft, currentScopeServices)
-    ];
-    if (errors.length > 0) {
+    if (quoteSaveErrors.length > 0) {
       setIsQuoteSavedFeedback(false);
-      // Aviso corto: el detalle va marcado en rojo junto a cada campo y desaparece al corregirlo.
-      setConversionSuccessMessage(
-        errors.length === 1 ? errors[0] : `Falta completar ${errors.length} datos: revisa los campos marcados en rojo.`
-      );
+      // Lleva al primer campo que falta y lo deja listo para escribir
+      requestAnimationFrame(() => {
+        const first = document.querySelector<HTMLElement>('[data-quote-field][aria-invalid="true"]');
+        if (first) {
+          first.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+          first.focus({ preventScroll: true });
+        }
+      });
       return;
     }
 
     const marginValue = Number(quoteMarginDraft.replace(',', '.'));
-    if (quoteMarginDraft.trim() === '' || !Number.isFinite(marginValue)) {
-      setConversionSuccessMessage('Falta el margen operativo de la calculadora (%).');
-      return;
-    }
-    if (approvalRequestedDraft && !approvalNoteDraft.trim()) {
-      setConversionSuccessMessage('Escribe el motivo por el que la cotización requiere aprobación de Dirección.');
-      return;
-    }
     const approvalReasons: ('margen' | 'comercial')[] = [
       ...(marginValue < MIN_MARGIN_WITHOUT_APPROVAL ? ['margen' as const] : []),
       ...(approvalRequestedDraft ? ['comercial' as const] : [])
@@ -701,7 +733,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     setConversionSuccessMessage(
       nextVersion > 1
         ? `✅ Cambios guardados: cotización v${nextVersion}.${hasAnyHubSpotDeals ? ' Valores actualizados en los negocios de HubSpot.' : ''}`
-        : '✅ Cotización comercial guardada correctamente. Ahora puedes marcar como ganada arriba.'
+        : '✅ Cotización guardada. El siguiente paso está arriba, en la Cotización.'
     );
     if (needsMarginApproval) {
       setConversionSuccessMessage(`Cotización v${nextVersion} guardada con margen de ${marginValue} %: por debajo del 25 % necesita la aprobación de Dirección antes de marcarla como ganada.`);
@@ -842,7 +874,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     });
     setIsScopeChangeOpen(false);
     setScopeChangeNote('');
-    setConversionSuccessMessage('Ajuste pedido: los líderes del alcance lo ven en Mi Día. Al terminar, vuelven a marcar el alcance listo.');
+    setConversionSuccessMessage('Ajuste pedido: a los responsables del alcance les llegó el aviso y lo ven en Mi Día. Al terminar, vuelven a marcar el alcance listo.');
     setTimeout(() => setConversionSuccessMessage(null), 6000);
   };
 
@@ -863,6 +895,17 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación' || s.approved === true
     );
   }, [commercialStructureDraft]);
+
+  // El paso de la Cotización es el de HubSpot (crear o usar negocios): un solo módulo de HubSpot, sin la línea
+  // de HubSpot bajo el título (16 Dic 2026, Pao: «se ve como dos módulos y debe ser uno solo»). Mismas condiciones
+  // que «Siguiente paso».
+  const hubspotSyncStepShowing = Boolean(
+    activeOpp && activeQuote && hubspotConnected &&
+    !activeOpp.convertedProjectId && activeOpp.status !== 'lost' && !(hasAnyWonServices || activeOpp.status === 'won') &&
+    !(isEditingQuoteFields || !isQuoteDiligenciada || quoteOutdated) &&
+    activeQuote.marginApproval?.status !== 'pending' &&
+    (!hasAnyHubSpotDeals || missingHubspotDeals > 0)
+  );
 
   const quotePendingMessage = useMemo(() => {
     if (currentScopeServices.length === 0) {
@@ -916,10 +959,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   // Solo horas, sin costo en pesos (decisión 24 Nov 2026): el costo en la propuesta generaba ansiedad.
 
   // Context counts for pipeline overview
-  const porDimensionarCount = opportunities.filter((o) => o.status === 'discovery').length;
-  const scopingCount = opportunities.filter((o) => o.status === 'quoting' || o.status === 'internal_review').length;
-  const negotiationCount = opportunities.filter((o) => o.status === 'quoted' || o.status === 'proposal_sent' || o.status === 'negotiation').length;
-  const wonCount = opportunities.filter((o) => o.status === 'won').length;
+  // Filtros simplificados (16 Dic 2026, Pao): Abiertos | En alcance · Ganados · No ganados
+  const isOppInScope = (o: NewBusinessOpportunity) => o.status === 'discovery' || o.status === 'quoting' || o.status === 'internal_review';
+  const isOppWon = (o: NewBusinessOpportunity) => o.status === 'won' || o.status === 'partial_won';
+  const scopingCount = opportunities.filter(isOppInScope).length;
+  const wonCount = opportunities.filter(isOppWon).length;
 
   const isScopingTimerRunning = activeTimer?.taskId === scopingTask?.id;
 
@@ -1066,7 +1110,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   // Etiqueta del negocio que llegó solo desde HubSpot y todavía no tiene alcance en ECO (§35.13)
   const orphanBadge = (opp: NewBusinessOpportunity) => {
     const od = opp.hubspotOrphanDeal;
-    if (!od || od.linkedServiceId) return null;
+    // Elegido en «Nuevo negocio» (§37.15): no es un huérfano, ya tiene su negocio de ECO
+    if (!od || od.linkedServiceId || od.source === 'nuevo_negocio') return null;
     return (
       <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-lg bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]" title={`Negocio de HubSpot ${od.dealId}: etapa «${od.stage}». Aún no tiene alcance ni cotización en ECO.`}>
         {isWonHubSpotStage(od.stage) ? 'Ganado en HubSpot' : od.stage === 'Cierre perdido' ? 'Perdido en HubSpot' : `${od.stage} en HubSpot`} · sin alcance en ECO
@@ -1077,10 +1122,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const handleConfirmCreateDeals = (createdServices: ServiceCommercialItem[]) => {
     if (!activeOpp || !activeQuote) return;
     // §35.13: si el negocio llegó solo desde HubSpot, el primer servicio queda unido a ese negocio y no se crea otro.
+    // §37.15: en la ventana se elige qué servicio usa ese negocio (viene marcado el primero); aquí solo se une.
     const orphan = activeOpp.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId ? activeOpp.hubspotOrphanDeal : null;
-    const firstNewIdx = orphan ? createdServices.findIndex((s) => !commercialStructureDraft.find((d) => d.serviceId === s.serviceId)?.hubspotDealId && s.hubspotDealStage !== 'Cierre perdido') : -1;
+    const firstNewIdx = orphan ? createdServices.findIndex((s) => s.hubspotDealId === orphan.dealId) : -1;
     const updatedServices = firstNewIdx >= 0 && orphan
-      ? createdServices.map((s, i) => (i === firstNewIdx ? { ...s, hubspotDealId: orphan.dealId, hubspotDealStage: orphan.stage, approved: isWonHubSpotStage(orphan.stage) || s.approved } : s))
+      ? createdServices.map((s, i) => (i === firstNewIdx ? { ...s, approved: isWonHubSpotStage(orphan.stage) || s.approved } : s))
       : createdServices;
     const linkedOrphan = firstNewIdx >= 0 && orphan ? { ...orphan, linkedServiceId: updatedServices[firstNewIdx].serviceId } : activeOpp.hubspotOrphanDeal;
     if (orphan && firstNewIdx >= 0 && (isWonHubSpotStage(orphan.stage) || orphan.stage === 'Cierre perdido')) {
@@ -1105,7 +1151,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       updatedAt: new Date().toISOString()
     });
     onSetQuoteSaved(activeQuote.id, sig);
-    setConversionSuccessMessage(`✅ Se crearon ${updatedServices.filter((s) => s.hubspotDealId).length} negocio(s) en HubSpot (1 por servicio), en la etapa «${HUBSPOT_INITIAL_STAGE}». El negocio queda «Cotizado».`, {
+    // Cuántos se crearon y cuántos ya existían (§37.15): no decir «Se crearon» de un negocio que ya estaba
+    const existingIds = new Set([orphan?.dealId, ...getOpenHubspotDealsForCompany(activeOpp.hubspotCompanyId).map((d) => d.id)].filter(Boolean) as string[]);
+    const newlyLinked = updatedServices.filter((s) => s.hubspotDealId && !commercialStructureDraft.find((d) => d.serviceId === s.serviceId)?.hubspotDealId);
+    const reusedCount = newlyLinked.filter((s) => existingIds.has(s.hubspotDealId as string)).length;
+    const createdCount = newlyLinked.length - reusedCount;
+    const parts = [
+      createdCount > 0 ? `Se ${createdCount === 1 ? 'creó 1 negocio' : `crearon ${createdCount} negocios`} en HubSpot (1 por servicio)` : '',
+      reusedCount > 0 ? `${reusedCount === 1 ? 'se usó el negocio que ya existía' : `se usaron ${reusedCount} negocios que ya existían`}, ahora con el valor de la cotización` : ''
+    ].filter(Boolean).join(' y ');
+    setConversionSuccessMessage(`✅ ${parts.charAt(0).toUpperCase()}${parts.slice(1)}. El negocio queda «Cotizado».`, {
       timeoutMs: 6000
     });
   };
@@ -1142,7 +1197,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
    * `origin`: 'ECO' cuando Comercial cambia la etapa desde «Sincronizar con HubSpot» (la celebración sale ya);
    * 'HubSpot' cuando llega del webhook (la celebración queda pendiente hasta que Comercial abra el negocio).
    */
-  const handleApplyHubspotSync = (updatedServices: ServiceCommercialItem[], origin: 'ECO' | 'HubSpot' = 'ECO', orphanOverride?: NewBusinessOpportunity['hubspotOrphanDeal']) => {
+  const handleApplyHubspotSync = (updatedServices: ServiceCommercialItem[], origin: 'ECO' | 'HubSpot' = 'ECO', orphanOverride?: NewBusinessOpportunity['hubspotOrphanDeal'], loss?: { reason: string; notes?: string }) => {
     if (!activeOpp || !activeQuote) return;
     const nowIso = new Date().toISOString();
 
@@ -1228,7 +1283,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       updatedOpp = {
         ...updatedOpp,
         status: 'lost',
-        lossReason: 'Cierre perdido en HubSpot para todos los servicios'
+        lossReason: loss?.reason || 'Cierre perdido en HubSpot para todos los servicios',
+        ...(loss?.notes ? { lossNotes: loss.notes } : {})
       };
     } else if ((activeOpp.status === 'won' || activeOpp.status === 'lost') && !activeOpp.convertedProjectId) {
       // Lo devolvieron a otra etapa en HubSpot: ECO lo refleja mientras no se haya convertido en proyecto (§35.13)
@@ -1361,8 +1417,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       };
       setSyncAuditTrail((prev) => [auditEntry, ...prev]);
 
-      // Si el servicio pasó a Cierre ganado o Información enviada para facturación, actualizar estado del negocio a 'won'
-      if (isApproved) {
+      // Si el servicio pasó a Cierre ganado o Información enviada para facturación, actualizar estado del negocio a 'won'.
+      // Solo la primera vez: si ya estaba ganado (p. ej. con «Marcar como ganada»), no se celebra ni se avisa otra vez (§37.3).
+      if (isApproved && activeOpp.status !== 'won') {
         const updatedOpp: NewBusinessOpportunity = {
           ...activeOpp,
           status: 'won',
@@ -1383,6 +1440,137 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   };
 
   // Reintentar sincronización fallida
+  // Un solo lugar para la etapa de HubSpot (§37.7): el desplegable de cada servicio en la tarjeta de HubSpot.
+  // «Cierre ganado» abre la ventana de servicios ganados (misma celebración y un solo aviso); las demás etapas
+  // se envían directo a HubSpot. Con la aprobación de margen pendiente no se puede ganar.
+  const handleStageChange = (serviceId: string, newStage: HubSpotDealStage) => {
+    const isWinStage = newStage === 'Cierre ganado' || newStage === 'Información enviada para facturación';
+    if (isWinStage && activeQuote?.marginApproval?.status === 'pending') {
+      setConversionSuccessMessage('Falta la aprobación de Dirección: mientras esté pendiente, el negocio no se puede marcar como ganado.', { timeoutMs: 7000 });
+      return;
+    }
+    if (newStage === 'Cierre ganado' && activeOpp?.status !== 'won') {
+      const alreadyWon = commercialStructureDraft
+        .filter((s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación')
+        .map((s) => s.serviceId);
+      setSelectedWonServiceIds(Array.from(new Set([...alreadyWon, serviceId])));
+      setUnselectedAction('keep');
+      setIsMarkWonModalOpen(true);
+      return;
+    }
+    handleUpdateStageFromOrbit(serviceId, newStage);
+  };
+
+  // Negocio de HubSpot que ya existía y todavía no está en un servicio (§37.15): elegido en «Nuevo negocio» o llegado solo.
+  // Se muestra sin el nombre de la empresa delante («Danone - Ecommerce Bonafont» → «Ecommerce Bonafont»).
+  const pendingHubspotDeal = activeOpp?.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId ? activeOpp.hubspotOrphanDeal : null;
+  const pendingHubspotDealShort = pendingHubspotDeal
+    ? pendingHubspotDeal.dealName.replace(/^[^-–—]+\s[-–—]\s/, '').trim() || pendingHubspotDeal.dealName
+    : '';
+  // El primer servicio sin negocio (y no perdido) es el que usará ese negocio al crear los negocios
+  const pendingHubspotDealServiceId = pendingHubspotDeal
+    ? commercialStructureDraft.find((sv) => !sv.hubspotDealId && sv.hubspotDealStage !== 'Cierre perdido')?.serviceId
+    : undefined;
+
+  const renderStageControl = (item: ServiceCommercialItem, interactive: boolean) => {
+      if (!hubspotConnected) return null;
+      if (!item.hubspotDealId && pendingHubspotDeal && item.serviceId === pendingHubspotDealServiceId) {
+        return (
+          <span
+            className="text-[10px] text-[#9a3412] px-1.5 py-0.5 rounded bg-[#fff7ed] border border-[#fed7aa]"
+            title={`Ya existe en HubSpot («${pendingHubspotDeal.dealName}», ${pendingHubspotDeal.stage}). Al sincronizar con HubSpot, este servicio queda en ese y no se crea otro.`}
+          >
+            Usará: <strong className="font-semibold">{pendingHubspotDealShort}</strong>
+          </span>
+        );
+      }
+      if (!item.hubspotDealId) {
+        return (
+          <span className="text-[10px] text-[#94a3b8] italic px-1.5 py-0.5 rounded bg-[#f8fafc]">
+            Sin negocio en HubSpot
+          </span>
+        );
+      }
+
+      if (item.hubspotSyncStatus === 'syncing') {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] animate-pulse">
+            <RefreshCw className="w-3 h-3 animate-spin text-[#1d4ed8]" />
+            <span>Sincronizando con HubSpot...</span>
+          </span>
+        );
+      }
+
+      if (item.hubspotSyncStatus === 'error') {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#fef2f2] text-[#b91c1c] border border-[#fecaca]">
+            <AlertCircle className="w-3 h-3 text-red-500" />
+            <span>Error de sincronización</span>
+            <button
+              type="button"
+              onClick={() => handleRetrySync(item.serviceId)}
+              className="underline font-bold text-red-700 hover:text-red-900 cursor-pointer ml-0.5"
+            >
+              Reintentar
+            </button>
+          </span>
+        );
+      }
+
+      if (item.hubspotSyncStatus === 'synced') {
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
+            <CheckCircle2 className="w-3 h-3 text-[#10b981]" />
+            <span>Sincronizado</span>
+          </span>
+        );
+      }
+
+      if (hasCommercialPermissions && interactive) {
+        return (
+          <div className="flex items-center gap-1 min-w-0 max-w-full">
+            <select
+              value={item.hubspotDealStage || 'Elaboración de propuesta y cotización'}
+              onChange={(e) => handleStageChange(item.serviceId, e.target.value as HubSpotDealStage)}
+              aria-label={`Etapa en HubSpot de ${item.serviceName}`}
+              className={`max-w-full truncate text-[10.5px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer focus:ring-1 focus:ring-[#ea580c] ${
+                item.hubspotDealStage === 'Cierre ganado'
+                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                  : item.hubspotDealStage === 'Información enviada para facturación'
+                  ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
+                  : item.hubspotDealStage === 'Cierre perdido'
+                  ? 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]'
+                  : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+              }`}
+              title="Cambiar etapa en ECO y sincronizar con HubSpot"
+            >
+              {HUBSPOT_STAGES.map(({ stage }) => (
+                <option key={stage} value={stage}>{stage}{stage === 'Cierre ganado' ? ' 🏆' : stage === 'Información enviada para facturación' ? ' 📄' : stage === 'Cierre perdido' ? ' ❌' : ''}</option>
+              ))}
+            </select>
+          </div>
+        );
+      }
+
+      return (
+        <span
+          className={`text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1 ${
+            item.hubspotDealStage === 'Cierre ganado'
+              ? 'bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]'
+              : item.hubspotDealStage === 'Información enviada para facturación'
+              ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
+              : item.hubspotDealStage === 'Cierre perdido'
+              ? 'bg-[#fff1f2] text-[#be123c] border border-[#fecdd3]'
+              : 'bg-[#fffbeb] text-[#b45309] border border-[#fde68a]'
+          }`}
+          title={hasCommercialPermissions ? 'La etapa se cambia al terminar de editar, en la lista de servicios' : 'Solo usuarios con permisos comerciales pueden cambiar la etapa'}
+        >
+          <Lock className="w-2.5 h-2.5 text-current/60" />
+          <span>{item.hubspotDealStage || 'Elaboración de propuesta y cotización'}</span>
+        </span>
+      );
+  };
+
   const handleRetrySync = (serviceId: string) => {
     setSimulateSyncError(false);
     const targetService = commercialStructureDraft.find((s) => s.serviceId === serviceId);
@@ -1392,6 +1580,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   };
 
   // Filter opportunities for catalog view
+  // «Abiertos»: todo lo que aún pide algo (alcance, cotización, respuesta del cliente o convertir en proyecto).
+  // Fuera: los no ganados, archivados y los ganados que ya son proyecto.
+  const isOppInProgress = (o: NewBusinessOpportunity) =>
+    o.status === 'won' || o.status === 'partial_won' ? !o.convertedProjectId : o.status !== 'lost' && o.status !== 'archived';
+  const inProgressCount = opportunities.filter(isOppInProgress).length;
+  const lostOppsCount = opportunities.filter((o) => o.status === 'lost' || o.status === 'archived').length;
+  // En celular los filtros se desplazan de lado: que el elegido siempre quede a la vista (p. ej. tras «Ver todos»)
+  useEffect(() => {
+    document.querySelector(`[data-nb-filter="${statusFilter}"]`)?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  }, [statusFilter]);
   const filteredOpps = opportunities.filter((o) => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -1400,9 +1598,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       (o.contactName && o.contactName.toLowerCase().includes(q));
 
     if (!matchesSearch) return false;
-    if (statusFilter === 'all') return true;
-    if (statusFilter === 'quoting') return o.status !== 'won';
-    if (statusFilter === 'won') return o.status === 'won';
+    // Al buscar se mira en todos los negocios, también los cerrados: así no se pierde ninguno (no hay filtro «Todos»)
+    if (q.trim()) return true;
+    if (statusFilter === 'in_progress') return isOppInProgress(o);
+    if (statusFilter === 'lost') return o.status === 'lost' || o.status === 'archived';
+    if (statusFilter === 'scoping') return isOppInScope(o);
+    if (statusFilter === 'won') return isOppWon(o);
     return true;
   });
 
@@ -1474,24 +1675,32 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
             <h1 className="text-xl sm:text-2xl font-bold text-[#0f172a] tracking-tight">
               New Business
             </h1>
-            <p className="text-xs sm:text-sm text-[#64748b] mt-1">
-              Dimensionamiento técnico, cotizaciones y transición a proyectos
+            <p className="text-xs sm:text-sm text-[#64748b] mt-1 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap">
+              <span>Dimensionamiento técnico, cotizaciones y transición a proyectos</span>
+              <span className="text-[#cbd5e1]" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs" title="Plazo para entregar el alcance desde que llega el negocio">
+                <Clock className="w-3.5 h-3.5 text-[#501f92]" aria-hidden="true" />
+                Plazo del alcance: ~36 h hábiles
+              </span>
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
             {/* Popover / Tooltip: ¿Cómo funciona New Business? ⓘ */}
-            <div className="relative" ref={flowInfoRef}>
+            <div className="relative flex items-center gap-2" ref={flowInfoRef}>
               {/* Solo prototipo: simula el webhook de un negocio movido directo en HubSpot (§35.13) */}
               <div className="relative">
+                <Tooltip content="QA: simular un negocio que llega de HubSpot (solo prototipo)" position="bottom" contextTheme="dark">
                 <button
                   type="button"
                   onClick={() => setQaWebhookOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-semibold text-[#9a3412] border border-dashed border-[#fdba74] hover:bg-[#fff7ed] cursor-pointer"
-                  title="Solo prototipo"
+                  aria-label="QA: simular webhook de HubSpot"
+                  aria-expanded={qaWebhookOpen}
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-xl text-[#c2410c] border border-dashed border-[#fdba74] hover:bg-[#fff7ed] cursor-pointer"
                 >
-                  QA · Webhook HubSpot
+                  <Webhook className="w-4 h-4" aria-hidden="true" />
                 </button>
+                </Tooltip>
                 {qaWebhookOpen && (
                   <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-[#e2e8f0] rounded-2xl shadow-xl p-3.5 z-30 space-y-2 text-xs">
                     <p className="text-[11px] text-[#64748b]">Simula un negocio que Comercial movió directo en HubSpot. Con el mismo nombre, un segundo envío cambia su etapa.</p>
@@ -1521,11 +1730,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   e.stopPropagation();
                   setShowFlowInfo((prev) => !prev);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#64748b] hover:text-[#501f92] hover:bg-black/5 transition-colors cursor-pointer"
-                title="Explicación del flujo de New Business"
+                aria-label="¿Cómo funciona New Business?"
+                aria-expanded={showFlowInfo}
+                title="¿Cómo funciona New Business?"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#e2e8f0] bg-white text-[#501f92] hover:bg-[#faf5ff] hover:border-[#501f92] transition-colors cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-[#8a4dff]" />
-                <span className="hidden sm:inline">¿Cómo funciona?</span>
+                <HelpCircle className="w-4 h-4" aria-hidden="true" />
               </button>
 
               {showFlowInfo && (
@@ -1544,7 +1754,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     </button>
                   </div>
                   <p className="text-[11.5px] text-white/90 leading-relaxed bg-white/5 p-2.5 rounded-xl border border-white/10 mb-3">
-                    El espacio donde los líderes dimensionan técnicamente los negocios recibidos de Comercial (briefs), construyen entregables y tareas, generan cotizaciones y habilitan la transición a Proyectos. El SOW se gestiona desde el Cliente, dentro del proyecto correspondiente.
+                    Aquí cada negocio pasa del brief de Comercial al alcance, la cotización y, si se gana, al proyecto en ECO. HubSpot lleva la etapa comercial; ECO, el alcance y la cotización.
                   </p>
                   <div className="space-y-2.5 text-[11px] text-white/85 leading-relaxed">
                     <div className="flex items-start gap-2">
@@ -1552,7 +1762,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         1
                       </span>
                       <p>
-                        <strong className="text-white">Negocio & Brief:</strong> Se crea el negocio con cliente/prospecto, fecha estimada y objetivo comercial.
+                        <strong className="text-white">Negocio y brief:</strong> Comercial crea el negocio con la empresa de HubSpot, el brief y los responsables del alcance.
                       </p>
                     </div>
                     <div className="flex items-start gap-2">
@@ -1560,7 +1770,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         2
                       </span>
                       <p>
-                        <strong className="text-[#d4ff4a]">Scoping & Plantillas:</strong> El líder dimensiona entregables, horas por rol y genera cotizaciones (`QuoteProposal`).
+                        <strong className="text-[#d4ff4a]">Alcance:</strong> Los responsables del alcance arman los servicios, entregables y horas por rol, y lo marcan listo. A Comercial le llega el aviso.
                       </p>
                     </div>
                     <div className="flex items-start gap-2">
@@ -1568,7 +1778,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         3
                       </span>
                       <p>
-                        <strong className="text-white">SOW & Gates de Entrada:</strong> Validación de condiciones de arranque (contrato formal, anticipo en Alegra, insumos recibidos).
+                        <strong className="text-white">Cotización y HubSpot:</strong> Comercial guarda la cotización y la sincroniza con HubSpot (un negocio por servicio). Si el cliente pide cambios, «Pedir ajuste de alcance».
                       </p>
                     </div>
                     <div className="flex items-start gap-2">
@@ -1576,7 +1786,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         4
                       </span>
                       <p>
-                        <strong className="text-[#d4ff4a]">Conversión a Proyecto:</strong> Al ganar la propuesta, se habilita en ECO el proyecto operativo listo para asignación.
+                        <strong className="text-[#d4ff4a]">Ganado y proyecto:</strong> Al ganar, «Convertir a Cliente & Proyecto» crea en ECO el proyecto de cada servicio ganado.
                       </p>
                     </div>
                   </div>
@@ -1595,9 +1805,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     setIsNewOppModalOpen(true);
                   }}
                   data-tour="nb-nuevo"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-xs font-bold text-white shadow-2xs transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#501f92] hover:bg-[#381566] text-xs font-bold text-white shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Nuevo negocio</span>
                 </button>
               </div>
@@ -1605,89 +1815,85 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           </div>
         </div>
 
-        {/* Línea Resumen de Contexto (Una sola línea ejecutiva) */}
-        <div data-tour="nb-pipeline" className="bg-white px-4 py-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#475569] font-medium flex-wrap">
-            <span className="font-bold text-[#0f172a]">{porDimensionarCount} por dimensionar</span>
-            <span className="text-[#cbd5e1]">·</span>
-            <span className="font-bold text-[#501f92]">{scopingCount} en scoping</span>
-            <span className="text-[#cbd5e1]">·</span>
-            <span className="font-bold text-[#0284c7]">{negotiationCount} esperando respuesta</span>
-            <span className="text-[#cbd5e1]">·</span>
-            <span className="font-bold text-[#10b981]">{wonCount} ganadas</span>
-          </div>
+        {/* Barra única (16 Dic 2026, como Proyecto › Tareas): los conteos son los filtros, con ícono y número;
+            búsqueda y vistas con íconos. Antes eran dos módulos (resumen + filtros) que repetían lo mismo. */}
+        <div data-tour="nb-filtros" className="bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[10rem]">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8]" aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="Buscar empresa, negocio o contacto…"
+                aria-label="Buscar empresa, negocio o contacto"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-9 pl-9 pr-3 text-xs rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:bg-white focus:border-[#501f92] transition-all"
+              />
+            </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] text-[#64748b]">
-            <Clock className="w-3.5 h-3.5 text-[#501f92]" />
-            <span>Plazo del alcance: ~36 h hábiles</span>
-          </div>
-        </div>
-
-        {/* Search & Filter Bar con Toggle de Vista (Tabla vs Tarjetas) */}
-        <div data-tour="nb-filtros" className="bg-white p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8]" />
-            <input
-              type="text"
-              placeholder="Buscar por empresa, propuesta o contacto..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-[#f8fafc] border border-[#cbd5e1] text-[#0f172a] placeholder:text-[#94a3b8] focus:bg-white focus:ring-2 focus:ring-[#501f92] focus:border-[#501f92]"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  { id: 'all', label: 'Todas' },
-                  { id: 'quoting', label: 'En Scoping' },
-                  { id: 'won', label: 'Ganadas' }
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                    statusFilter === tab.id
-                      ? 'bg-[#501f92] text-white shadow-2xs'
-                      : 'bg-[#f8fafc] text-[#64748b] hover:text-[#0f172a] border border-[#e2e8f0]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
+            {/* Vistas: solo íconos */}
+            <div role="group" aria-label="Vista" className="inline-flex items-center h-9 p-0.5 rounded-xl bg-[#f1f5f9]">
+              {([
+                ['table', 'Vista tabla', Rows3],
+                ['cards', 'Vista tarjetas', LayoutGrid]
+              ] as const).map(([mode, text, Icon]) => (
+                <Tooltip key={mode} content={text} position="bottom" contextTheme="dark">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode(mode)}
+                    aria-pressed={viewMode === mode}
+                    aria-label={text}
+                    className={`inline-flex items-center justify-center w-8 h-8 rounded-lg cursor-pointer transition-all ${
+                      viewMode === mode ? 'bg-white text-[#501f92] shadow-2xs' : 'text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </Tooltip>
               ))}
             </div>
-
-            {/* Toggle Table vs Cards */}
-            <div className="flex items-center bg-[#f1f5f9] p-0.5 rounded-xl border border-[#e2e8f0]">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-white text-[#501f92] shadow-xs'
-                    : 'text-[#64748b] hover:text-[#0f172a]'
-                }`}
-                title="Vista tabla compacta"
-              >
-                Tabla
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('cards')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'cards'
-                    ? 'bg-white text-[#501f92] shadow-xs'
-                    : 'text-[#64748b] hover:text-[#0f172a]'
-                }`}
-                title="Vista tarjetas"
-              >
-                Tarjetas
-              </button>
-            </div>
           </div>
+
+          {/* Filtros por etapa: ícono, nombre y número. En celular se desliza de lado. */}
+          <div role="group" aria-label="Filtrar por etapa" className="flex items-center gap-1.5 overflow-x-auto -mx-0.5 px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {([
+              { id: 'in_progress', label: 'Abiertos', count: inProgressCount, Icon: Activity, tone: 'text-[#501f92]', tip: 'Todos los negocios que no se han cerrado: falta el alcance, se está cotizando, esperan respuesta del cliente o están ganados y falta convertirlos en proyecto' },
+              { id: 'scoping', label: 'En alcance', count: scopingCount, Icon: Ruler, tone: 'text-[#501f92]', tip: 'Falta el alcance: nadie lo ha empezado, los responsables lo arman o Comercial cotiza' },
+              { id: 'won', label: 'Ganados', count: wonCount, Icon: Trophy, tone: 'text-[#059669]', tip: 'Ganados: por convertir en proyecto o ya convertidos' },
+              { id: 'lost', label: 'No ganados', count: lostOppsCount, Icon: ThumbsDown, tone: 'text-[#94a3b8]', tip: 'No ganados o archivados' }
+            ] as const).map(({ id, label, count, Icon, tone, tip }) => {
+              // Mientras se busca, ningún filtro se ve elegido: la búsqueda mira todos los negocios
+              const active = !searchQuery.trim() && statusFilter === id;
+              return (
+                <React.Fragment key={id}>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter(id)}
+                  aria-pressed={active}
+                  data-nb-filter={id}
+                  title={tip}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer shrink-0 ${
+                    // Filtro elegido: fondo suave y borde, nunca el morado sólido de los botones de acción (regla global)
+                    active
+                      ? 'bg-[#f5f3ff] border-[#501f92] text-[#501f92] font-bold'
+                      : 'bg-white border-[#e2e8f0] text-[#475569] hover:border-[#501f92]/40 hover:bg-[#faf5ff]'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#501f92]' : tone}`} aria-hidden="true" />
+                  <span>{label}</span>
+                  <span className={`min-w-[1.25rem] px-1.5 py-px rounded-full text-[10.5px] font-bold text-center ${active ? 'bg-[#501f92]/10 text-[#501f92]' : 'bg-[#f1f5f9] text-[#475569]'}`}>
+                    {count}
+                  </span>
+                </button>
+                {/* Raya: «Abiertos» reúne todo lo abierto; a la derecha, etapa por etapa */}
+                {id === 'in_progress' && <span aria-hidden="true" className="shrink-0 w-px h-5 bg-[#cbd5e1] mx-1" />}
+                </React.Fragment>
+              );
+            })}
+          </div>
+          {searchQuery.trim() && (
+            <p className="text-[11px] text-[#64748b]">Buscando en todos los negocios, también los cerrados.</p>
+          )}
         </div>
 
         {/* Opportunities Listing: Table View or Cards View */}
@@ -1700,8 +1906,22 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               No hay negocios con estos criterios
             </h3>
             <p className="text-xs text-[#64748b] max-w-sm mx-auto">
-              Comercial lo trae desde HubSpot con «Nuevo negocio» para iniciar el dimensionamiento técnico.
+              {searchQuery.trim()
+                ? `Ningún negocio coincide con «${searchQuery.trim()}». Prueba con el nombre de la empresa o del contacto.`
+                : statusFilter !== 'in_progress' && opportunities.length > 0
+                ? 'Puede estar en otra etapa o ya cerrado. Para encontrar uno en particular, búscalo arriba.'
+                : 'Comercial lo trae desde HubSpot con «Nuevo negocio» para iniciar el dimensionamiento técnico.'}
             </p>
+            {!searchQuery.trim() && statusFilter !== 'in_progress' && opportunities.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('in_progress')}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-[#cbd5e1] bg-white text-xs font-semibold text-[#501f92] hover:bg-[#faf5ff] hover:border-[#501f92] cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                Ver abiertos
+              </button>
+            )}
           </div>
         ) : viewMode === 'table' ? (
           /* TABLA OPERATIVA COMPACTA (Recomendada para Comercial & Líderes) */
@@ -1732,7 +1952,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 
                     if (opp.status === 'quoting') {
                       statusBadge = {
-                        label: 'En scoping',
+                        label: 'En alcance',
                         bg: 'bg-[#3b82f6]/10 text-[#2563eb] border-[#3b82f6]/20'
                       };
                       nextAction = 'Terminar alcance y notificar a Comercial';
@@ -1756,16 +1976,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       nextAction = 'Esperando respuesta / Ajustes';
                     } else if (isWon) {
                       statusBadge = {
-                        label: 'Ganada',
+                        label: 'Ganado',
                         bg: 'bg-[#10b981]/15 text-[#059669] border-[#10b981]/30'
                       };
                       nextAction = 'Convertir a proyecto';
                     } else if (opp.status === 'lost') {
                       statusBadge = {
-                        label: 'Perdida',
+                        label: 'No ganado',
                         bg: 'bg-[#ef4444]/10 text-[#b91c1c] border-[#ef4444]/20'
                       };
-                      nextAction = 'Cerrada';
+                      nextAction = 'Cerrado';
                     }
 
                     return (
@@ -1928,11 +2148,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       {isWon ? (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#10b981]/15 text-[#10b981] shrink-0 flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Ganada</span>
+                          <span>Ganado</span>
                         </span>
                       ) : (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#501f92]/10 text-[#501f92] shrink-0">
-                          En Scoping
+                          En alcance
                         </span>
                       )}
                     </div>
@@ -1992,6 +2212,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           templates={templates}
           users={users}
           currentUser={currentUser}
+          opportunities={opportunities}
+          onOpenOpportunity={(id) => setSelectedOppId(id)}
           onClose={() => setIsNewOppModalOpen(false)}
           onSaveOpportunity={handleCreatedOpportunity}
         />
@@ -2080,7 +2302,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
             {activeOpp.status === 'won' ? (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#10b981]/15 text-[#059669] flex items-center gap-1 border border-[#10b981]/25">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Ganada · Proyecto en ECO</span>
+                <span>Ganado · Proyecto en ECO</span>
               </span>
             ) : activeOpp.status === 'internal_review' ? (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#f59e0b]/15 text-[#b45309] border border-[#f59e0b]/25">
@@ -2099,7 +2321,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               </span>
             ) : (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#501f92]/10 text-[#501f92] border border-[#501f92]/20">
-                En Scoping
+                En alcance
               </span>
             )}
           </div>
@@ -2200,11 +2422,30 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               </span>
             )}
 
-            {activeOpp.hubspotCompanyId && (
-              <span className="text-[10.5px] font-mono text-[#c2410c] font-semibold bg-[#fff7ed] px-2 py-0.5 rounded border border-[#fed7aa]">
-                HubSpot: {activeOpp.hubspotCompanyId}
-              </span>
-            )}
+            {/* Chip de HubSpot (§37.15): el negocio que ya existía, o la empresa. Antes mostraba el código interno. */}
+            {pendingHubspotDeal ? (
+              <a
+                href={hubspotDealRecordUrl(pendingHubspotDeal.dealId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Ya existía en HubSpot («${pendingHubspotDeal.dealName}», ${pendingHubspotDeal.stage}). Al sincronizar con HubSpot, el primer servicio queda en este.`}
+                className="inline-flex items-center gap-1 text-[10.5px] text-[#c2410c] font-semibold bg-[#fff7ed] px-2 py-0.5 rounded border border-[#fed7aa] hover:border-[#fb923c]"
+              >
+                <span>HubSpot · {pendingHubspotDealShort}</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : activeOpp.hubspotCompanyId ? (
+              <a
+                href={hubspotCompanyUrl(activeOpp.hubspotCompanyId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abrir la empresa en HubSpot"
+                className="inline-flex items-center gap-1 text-[10.5px] text-[#c2410c] font-semibold bg-[#fff7ed] px-2 py-0.5 rounded border border-[#fed7aa] hover:border-[#fb923c]"
+              >
+                <span>HubSpot · {getHubspotCompanyById(activeOpp.hubspotCompanyId)?.name || activeOpp.prospectAccountName || activeOpp.hubspotCompanyId}</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : null}
           </div>
         </div>
 
@@ -2248,7 +2489,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </>
               )}
             </div>
-          ) : canQuote && (hasAnyWonServices || activeOpp.status === 'won') ? (
+          ) : canQuote && (hasAnyWonServices || activeOpp.status === 'won') && activeTab !== 'cotizacion' ? (
+            // En la Cotización el botón está en «Siguiente paso» (§37.8); aquí sale en Resumen y Alcance
             <button
               type="button"
               onClick={() => setIsConvertModalOpen(true)}
@@ -2262,7 +2504,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         </div>
       </div>
 
-      {activeOpp.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId && (() => {
+      {/* Negocio elegido en «Nuevo negocio» (§37.15): sin franja; va en el chip de HubSpot, la Cotización y el servicio */}
+      {activeOpp.hubspotOrphanDeal && !activeOpp.hubspotOrphanDeal.linkedServiceId && activeOpp.hubspotOrphanDeal.source !== 'nuevo_negocio' && (() => {
         const od = activeOpp.hubspotOrphanDeal!;
         const targets = opportunities.filter((o) => o.id !== activeOpp.id && !o.hubspotOrphanDeal && o.status !== 'won' && o.status !== 'lost');
         return (
@@ -2272,7 +2515,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               El negocio «{od.dealName}» se movió directo en HubSpot (etapa actual: <strong>{od.stage}</strong>). Cada cambio de etapa en HubSpot se refleja aquí.
             </p>
             <p>
-              Asigna los responsables y baja el alcance; al crear los negocios desde la Cotización, el primer servicio queda unido a este negocio de HubSpot y no se crea otro.
+              Asigna los responsables y baja el alcance; al sincronizar con HubSpot desde la Cotización, el primer servicio queda unido a este negocio y no se crea otro.
               {isWonHubSpotStage(od.stage) ? ' Como ya está ganado, en ese momento queda ganado en ECO y se puede convertir en proyecto.' : ''}
             </p>
             {onMergeHubspotOrphan && targets.length > 0 && (
@@ -2848,7 +3091,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
             </div>
             {isScopeChangeOpen && (
               <div className="mb-3 p-3 rounded-xl border border-[#fde68a] bg-[#fffbeb] space-y-2 text-xs">
-                <label className="font-bold text-[#92400e] block">¿Qué cambió? Los líderes del alcance lo verán en Mi Día</label>
+                <label className="font-bold text-[#92400e] block">¿Qué cambió? A los responsables del alcance les llega el aviso en la campana y lo ven en Mi Día</label>
                 <textarea
                   rows={2}
                   value={scopeChangeNote}
@@ -2936,6 +3179,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           <BacklogScoper
             quote={activeQuote}
             readOnly={isScopeReadOnly || !canEditOpp} // sin permiso de alcance: solo lectura (1 Dic 2026)
+            scopeOwnerName={activeOpp.leadUserName}
             onRequestEdit={() => onChangeScopeUi(activeQuote.id, { ...scopeState, saved: false })}
             services={scopeState.services}
             onChangeServices={(services) => {
@@ -2997,18 +3241,19 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'cotizacion' && activeQuote && (
         <div className="space-y-6 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl border border-[#e2e8f0] p-6 sm:p-7 shadow-xs space-y-6">
-            {/* Cabecera limpia e integrada: título, tipo de propuesta y controles en una sola línea */}
-            <div className="flex items-center justify-between flex-wrap gap-4 pb-5 border-b border-[#f1f5f9]">
-              <div>
-                <div className="flex items-center gap-2.5">
+          <div className="@container bg-white rounded-2xl border border-[#e2e8f0] p-6 sm:p-7 shadow-xs space-y-6">
+            {/* Cabecera: título a la izquierda y «Editar» arriba a la derecha, sin bajar de línea (15 Dic).
+                En paneles angostos el botón queda solo con el lápiz. */}
+            <div className="flex items-start justify-between gap-3 pb-5 border-b border-[#f1f5f9]">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start @xl:items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-[#501f92]/10 text-[#501f92] flex items-center justify-center shrink-0">
                     <DollarSign className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base font-bold text-[#0f172a]">
-                        Cotización Comercial & Pricing Oficial
+                        Cotización Comercial
                       </h3>
                       {/* Pill de Tipo de Propuesta sin caja contenedora extra */}
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-tight inline-flex items-center gap-1 ${
@@ -3027,38 +3272,81 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                             : 'Proyecto único'}
                         </span>
                       </span>
-                      {/* La etapa de HubSpot solo se muestra si existe un negocio real vinculado */}
-                      {activeOpp.hubspotDealStage && (activeOpp.hubspotDealId || activeQuote.commercialStructure?.some((sv) => sv.hubspotDealId)) ? (
-                        <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]">
-                          HubSpot: {activeOpp.hubspotDealStage === 'closedwon' ? 'Cierre ganado' : activeOpp.hubspotDealStage}
-                        </span>
-                      ) : activeOpp.status === 'won' ? (
+                      {/* Estado de HubSpot junto al título (§37.8). Si el paso es el de HubSpot, va en ese módulo. */}
+                      {hubspotConnected && !hubspotSyncStepShowing && (() => {
+                        const companyLinked = Boolean(activeOpp.hubspotCompanyId);
+                        const hsCompany = getHubspotCompanyById(activeOpp.hubspotCompanyId);
+                        return (
+                <span className="flex items-center gap-1.5 flex-wrap text-[11.5px] text-[#78716c]">
+                  <span className={`w-1.5 h-1.5 rounded-full ${hasAnyHubSpotDeals ? 'bg-[#10b981]' : 'bg-[#ea580c]'}`} />
+                  <strong className="font-semibold text-[#0f172a]">HubSpot</strong>
+                  <InfoTip label="Qué sincroniza HubSpot">Un negocio en HubSpot por cada servicio. La sincronización solo toca datos comerciales: etapa, valor, moneda, nombre, contacto y responsable comercial. Lo operativo de ECO (modalidad, semanas, entregables, horas, enlace de la calculadora y supuestos) nunca lo cambia HubSpot.</InfoTip>
+                  <span>·</span>
+                  {companyLinked ? (
+                    <a
+                      href={hubspotCompanyUrl(activeOpp.hubspotCompanyId as string)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Abrir la empresa en HubSpot"
+                      className="inline-flex items-center gap-0.5 hover:text-[#c2410c] hover:underline"
+                    >
+                      <span>{hsCompany?.name || activeOpp.hubspotCompanyId}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ) : <strong className="text-[#c2410c]">Sin vincular</strong>}
+                  <span>·</span>
+                  <span>{hasAnyHubSpotDeals
+                    ? `${commercialStructureDraft.length - missingHubspotDeals} de ${commercialStructureDraft.length} negocio(s)`
+                    : pendingHubspotDeal
+                      ? <>1 negocio ya existe: <strong className="font-semibold text-[#9a3412]">{pendingHubspotDealShort}</strong></>
+                      : 'Sin negocios'}</span>
+                  {(() => {
+                    const times = commercialStructureDraft.map((sv) => sv.hubspotLastSyncedAt).filter(Boolean) as string[];
+                    const refreshed = hubspotRefreshedAtByOpp[activeOpp.id];
+                    if (refreshed) times.push(refreshed);
+                    const last = times.sort()[times.length - 1];
+                    const label = last ? formatHubspotSyncTime(last) : '';
+                    return hasAnyHubSpotDeals && label ? (
+                      <>
+                        <span>·</span>
+                        <span title="Última sincronización con HubSpot">Sincronizado {label}</span>
+                      </>
+                    ) : null;
+                  })()}
+                  {hasAnyHubSpotDeals && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Solo trae las etapas de HubSpot y envía los valores de la cotización (§37.7)
+                        const n = commercialStructureDraft.filter((sv) => sv.hubspotDealId).length;
+                        setHubspotRefreshedAtByOpp((prev) => ({ ...prev, [activeOpp.id]: new Date().toISOString() }));
+                        setConversionSuccessMessage(`Sincronizado con HubSpot: ${n} negocio(s) leído(s), 0 cambio(s) de etapa. Los valores de la cotización quedaron en HubSpot.`, { timeoutMs: 6000 });
+                      }}
+                      title="Trae las etapas de HubSpot y envía los valores de la cotización"
+                      aria-label="Sincronizar con HubSpot"
+                      className="inline-flex items-center gap-1 ml-1 font-bold text-[#c2410c] hover:underline cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      {/* Mismo nombre que en producción y que el módulo de HubSpot (16 Dic 2026) */}
+                      <span>Sincronizar con HubSpot</span>
+                    </button>
+                  )}
+                </span>
+                        );
+                      })()}
+                      {!hubspotConnected && activeOpp.status === 'won' && (
                         <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#475569] border border-[#e2e8f0]">
-                          Ganada manualmente · conciliar con HubSpot
+                          Ganado manualmente · conciliar con HubSpot
                         </span>
-                      ) : null}
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Selector de Moneda y botón de edición */}
-              <div className="flex items-center gap-2.5 ml-auto">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] text-xs" title="El precio oficial es en COP: con él se mide la rentabilidad. Si un servicio se factura en MXN o USD, se indica en el servicio con su tasa.">
-                  <span className="text-[11px] font-medium text-[#64748b]">Precio oficial:</span>
-                  <span className="font-bold text-xs text-[#501f92]">COP</span>
-                </div>
-
-                {!isEditingQuoteFields && isQuoteDiligenciada && (activeQuote.commercialVersions?.length || 0) > 0 && (
-                  <span
-                    className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-[#f5f3ff] text-[#501f92] border border-[#e9d5ff]"
-                    title={(activeQuote.commercialVersions || [])
-                      .map((v) => `v${v.version} · ${formatDate(v.savedAt)}${v.savedBy ? ` · ${v.savedBy}` : ''}${v.syncedToHubspot ? ' · HubSpot ✓' : ''}`)
-                      .join('\n')}
-                  >
-                    v{activeQuote.commercialVersions?.length}
-                  </span>
-                )}
+              {/* Botón de edición */}
+              <div className="flex items-center justify-end flex-wrap gap-2 shrink-0">
+                {/* Precio oficial COP y versión: ahora en el total y en «Detalles internos» (§37.8) */}
                 {canQuote && !isEditingQuoteFields && isQuoteDiligenciada && (
                   <button
                     type="button"
@@ -3069,10 +3357,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       setConversionSuccessMessage(null);
                       onSetQuoteSaved(activeQuote.id);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#e2e8f0] hover:border-[#501f92] bg-white text-xs font-semibold text-[#501f92] transition-colors cursor-pointer"
+                    aria-label="Editar cotización"
+                    title="Editar cotización"
+                    className="inline-flex items-center gap-1.5 p-2 @xl:px-3 @xl:py-1.5 rounded-lg border border-[#e2e8f0] hover:border-[#501f92] bg-white text-xs font-semibold text-[#501f92] transition-colors cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>Editar cotización</span>
+                    <span className="hidden @xl:inline">Editar</span>
                   </button>
                 )}
                 {isEditingQuoteFields && quoteRevisionSig && (
@@ -3097,74 +3387,176 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               </div>
             </div>
 
-            {!canQuote && (
-              <p role="status" className="p-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] text-xs text-[#475569]">
-                <strong>Solo lectura.</strong> La cotización la llena y la guarda Comercial{activeOpp.commercialOwner ? ` (${activeOpp.commercialOwner})` : ''} o Dirección.
-              </p>
-            )}
+            {/* Sin aviso «Solo lectura» (§37.8): quien no cotiza ve los campos inhabilitados */}
+
+            {/* Siguiente paso (§37.8): una sola barra arriba dice qué toca y trae el único botón principal. */}
+            {(() => {
+              const companyLinked = Boolean(activeOpp.hubspotCompanyId);
+              const needsCreate = !hasAnyHubSpotDeals || missingHubspotDeals > 0;
+              const marginPending = activeQuote.marginApproval?.status === 'pending';
+              const isWon = hasAnyWonServices || activeOpp.status === 'won';
+              const total = hubspotConnected ? 4 : 3;
+              type Step = { n: number; title: string; hint: string; tone?: 'wait' | 'done' | 'lost'; hubspot?: boolean; action?: { label: string; onClick: () => void; disabled?: boolean; title?: string; win?: boolean }; secondary?: { label: string; onClick: () => void } };
+              let step: Step;
+              if (activeOpp.convertedProjectId) {
+                step = { n: total, tone: 'done', title: 'Ya está en operación', hint: 'El proyecto ya se creó. Lo que sigue se maneja en Proyectos.', action: onNavigateToView ? { label: 'Ver proyecto', onClick: () => onNavigateToView('proyectos', activeOpp.convertedProjectId) } : undefined };
+              } else if (activeOpp.status === 'lost') {
+                step = { n: total, tone: 'lost', title: 'No ganado', hint: LOST_REASON_LABEL[activeOpp.lossReason || ''] || activeOpp.lossReason || 'Todos los servicios quedaron en «Cierre perdido».' };
+              } else if (isWon) {
+                step = { n: total, title: '¡Ganado! Conviértelo en proyecto', hint: 'Crea el cliente y el proyecto de cada servicio ganado.', action: canQuote ? { label: 'Convertir a Cliente & Proyecto', onClick: () => setIsConvertModalOpen(true) } : undefined };
+              } else if (isEditingQuoteFields || !isQuoteDiligenciada || quoteOutdated) {
+                step = { n: 1, title: 'Por cotizar', hint: canQuote ? 'Valor, Sheet y margen; luego «Guardar cotización».' : `La llena Comercial${activeOpp.commercialOwner ? ` (${activeOpp.commercialOwner})` : ''}.` };
+              } else if (marginPending) {
+                const reasons = activeQuote.marginApproval?.reasons?.length ? activeQuote.marginApproval.reasons : ['margen'];
+                const why = [
+                  reasons.includes('margen') ? `margen de ${activeQuote.marginPercent} %` : '',
+                  reasons.includes('comercial') ? (activeQuote.marginApproval?.note || 'pedida por Comercial') : ''
+                ].filter(Boolean).join(' · ');
+                step = {
+                  n: 1, tone: 'wait', title: 'Esperando aprobación de Dirección',
+                  hint: `Necesita aprobación (${why}). Ya le llegó el aviso. Hasta que la apruebe no se puede ganar.`,
+                  action: canApproveMargin ? { label: 'Aprobar cotización', onClick: () => {
+                    handleUpdateQuote({ ...activeQuote, marginApproval: { ...activeQuote.marginApproval!, status: 'approved', approvedAt: new Date().toISOString(), approvedBy: currentUser?.name } });
+                    onMarginApprovalEvent?.({ kind: 'approved', opportunity: activeOpp, marginPercent: activeQuote.marginPercent ?? 0, reasons: reasons as ('margen' | 'comercial')[], note: activeQuote.marginApproval?.note, requestedBy: activeQuote.marginApproval?.requestedBy, approvedBy: currentUser?.name });
+                  } } : undefined
+                };
+              } else if (hubspotConnected && needsCreate) {
+                // Un solo módulo de HubSpot, como en producción (16 Dic 2026): «Sincronizar con HubSpot» crea los
+                // negocios que faltan (uno por servicio) o usa el que ya existe (§37.15). El texto dice qué va a pasar.
+                const newToCreate = missingHubspotDeals - (pendingHubspotDealServiceId ? 1 : 0);
+                const plural = (n: number) => (n === 1 ? '1 negocio' : `${n} negocios`);
+                const hint = !companyLinked
+                  ? 'Primero vincula la empresa de HubSpot, aquí abajo.'
+                  : pendingHubspotDealServiceId
+                    ? newToCreate > 0
+                      ? `El primer servicio usa «${pendingHubspotDealShort}», que ya existe en HubSpot. Para los demás se ${newToCreate === 1 ? 'crea' : 'crean'} ${plural(newToCreate)}.`
+                      : `Se usa «${pendingHubspotDealShort}», que ya existe en HubSpot, y queda con el valor de la cotización. No se crea otro.`
+                    : hasAnyHubSpotDeals
+                      ? `${commercialStructureDraft.length - missingHubspotDeals} de ${commercialStructureDraft.length} negocios. Falta${missingHubspotDeals === 1 ? '' : 'n'} ${plural(missingHubspotDeals)}: al sincronizar se ${missingHubspotDeals === 1 ? 'crea' : 'crean'}.`
+                      : `Sin negocios todavía. Al sincronizar se ${missingHubspotDeals === 1 ? 'crea' : 'crean'} ${plural(missingHubspotDeals)} en «${HUBSPOT_INITIAL_STAGE}», con el valor de la cotización.`;
+                step = {
+                  n: 2, hubspot: true, title: 'HubSpot · un negocio por servicio', hint,
+                  action: canQuote ? { label: 'Sincronizar con HubSpot', onClick: () => setIsHubspotCreateDealsOpen(true), disabled: !companyLinked, title: companyLinked ? undefined : 'Vincula la empresa de HubSpot' } : undefined
+                };
+              } else if (hubspotConnected) {
+                // «Ganado» / «No ganado» en la barra (§37.8, 15 Dic): la acción principal no depende del desplegable.
+                // El desplegable de cada servicio queda para etapas intermedias (propuesta enviada, negociación…).
+                step = canQuote ? {
+                  n: 3, tone: 'wait', title: '¿El cliente respondió?',
+                  hint: 'Márcalo aquí. Para otras etapas, usa el desplegable de cada servicio.',
+                  action: { label: 'Ganado 🏆', win: true, onClick: () => {
+                    setSelectedWonServiceIds(commercialStructureDraft.filter((sv) => sv.hubspotDealStage !== 'Cierre perdido').map((sv) => sv.serviceId));
+                    setUnselectedAction('lost');
+                    setIsMarkWonModalOpen(true);
+                  } },
+                  secondary: { label: 'No ganado', onClick: () => setIsLostModalOpen(true) }
+                } : { n: 3, tone: 'wait', title: 'Esperando respuesta del cliente', hint: `Lo marca Comercial${activeOpp.commercialOwner ? ` (${activeOpp.commercialOwner})` : ''} cuando el cliente responda.` };
+              } else {
+                step = {
+                  n: 2, tone: 'wait', title: 'Cuando el cliente acepte, márcalo como ganado', hint: 'Sin HubSpot: eliges qué servicios se ganaron.',
+                  action: canQuote ? { label: 'Marcar como ganado 🏆', onClick: () => {
+                    setSelectedWonServiceIds(commercialStructureDraft.filter((sv) => sv.hubspotDealStage !== 'Cierre perdido').map((sv) => sv.serviceId));
+                    setUnselectedAction('lost');
+                    setIsMarkWonModalOpen(true);
+                  } } : undefined
+                };
+              }
+              const dot = step.tone === 'done' ? 'bg-[#10b981]' : step.tone === 'lost' ? 'bg-[#ef4444]' : step.tone === 'wait' ? 'bg-[#f59e0b]' : 'bg-[#94a3b8]';
+              // Quien llena la cotización ya tiene los campos y «Guardar cotización» a la vista: no hace falta la barra (§37.8)
+              if (step.title === 'Por cotizar' && canQuote) return null;
+              if (step.hubspot) {
+                const hsCompany = getHubspotCompanyById(activeOpp.hubspotCompanyId);
+                return (
+                  <section aria-label="HubSpot" className="rounded-2xl border border-[#fed7aa] bg-[#fff7ed]/70 px-4 py-3 flex items-center justify-between gap-x-4 gap-y-2.5 flex-wrap">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#ff5c35] mt-1.5 shrink-0" aria-hidden="true" />
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="flex items-center gap-1.5 text-sm font-bold text-[#0f172a]">
+                          <span>{step.title}</span>
+                          <InfoTip label="Qué sincroniza HubSpot">Un negocio en HubSpot por cada servicio. La sincronización solo toca datos comerciales: etapa, valor, moneda, nombre, contacto y responsable comercial. Lo operativo de ECO (modalidad, semanas, entregables, horas, enlace de la calculadora y supuestos) nunca lo cambia HubSpot.</InfoTip>
+                        </p>
+                        <p className="text-xs text-[#78716c]">
+                          <span>Empresa vinculada: </span>
+                          {activeOpp.hubspotCompanyId ? (
+                            <a href={hubspotCompanyUrl(activeOpp.hubspotCompanyId)} target="_blank" rel="noopener noreferrer" title="Abrir la empresa en HubSpot" className="inline-flex items-center gap-0.5 font-semibold text-[#c2410c] hover:underline">
+                              <span>{hsCompany?.name || activeOpp.prospectAccountName || 'abrir en HubSpot'}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : <strong className="text-[#c2410c]">sin vincular</strong>}
+                          {activeOpp.contactName ? <span> · contacto {activeOpp.contactName}</span> : null}
+                        </p>
+                        <p className="text-xs text-[#475569]">{step.hint}</p>
+                      </div>
+                    </div>
+                    {step.action && (
+                      <button
+                        type="button"
+                        onClick={step.action.onClick}
+                        disabled={step.action.disabled}
+                        title={step.action.title}
+                        className="ml-auto inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold border border-[#fdba74] bg-white text-[#c2410c] hover:bg-[#fff7ed] hover:border-[#fb923c] shadow-xs disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{step.action.label}</span>
+                      </button>
+                    )}
+                  </section>
+                );
+              }
+              // Sin botón para esta persona: barra discreta. Con botón: se destaca (§37.8)
+              return (
+                <section
+                  aria-label="Siguiente paso"
+                  className={`rounded-xl border px-4 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap ${step.action ? 'py-3 border-[#d8c8f5] bg-[#faf8ff]' : 'py-2.5 border-[#e2e8f0] bg-[#f8fafc]'}`}
+                >
+                  <p className="flex items-start gap-2 text-xs text-[#64748b] min-w-0">
+                    {!step.action && <span className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${dot}`} />}
+                    <span>
+                      <strong className={step.action ? 'block text-sm font-bold text-[#0f172a]' : 'font-semibold text-[#334155]'}>{step.title}{step.action ? '' : '.'}</strong>{' '}
+                      <span className={step.action ? 'text-[#475569]' : ''}>{step.hint}</span>
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-2 flex-wrap ml-auto">
+                    {step.secondary && (
+                      <button
+                        type="button"
+                        onClick={step.secondary.onClick}
+                        className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[#e2e8f0] bg-white text-[#475569] hover:border-[#dc2626] hover:text-[#dc2626] cursor-pointer shrink-0"
+                      >
+                        {step.secondary.label}
+                      </button>
+                    )}
+                    {step.action && (
+                      <button
+                        type="button"
+                        onClick={step.action.onClick}
+                        disabled={step.action.disabled}
+                        title={step.action.title}
+                        className={`px-4 py-2.5 rounded-xl text-xs font-bold shadow-xs disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0 ${
+                          // «Ganado» en el verde lima de Uhura (#d4ff4a, design system), con letra morado oscuro (16 Dic, Pao)
+                          step.action.win ? 'bg-[#d4ff4a] hover:bg-[#c5f03a] text-[#140b24] focus-visible:ring-2 focus-visible:ring-[#501f92]' : 'bg-[#501f92] hover:bg-[#3d1572] text-white'
+                        }`}
+                      >
+                        {step.action.label}
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* HubSpot arriba, como en producción (4 Dic 2026): empresa vinculada, un negocio por servicio y un solo botón.
                 «Crear negocios» siempre se ve; se habilita al guardar la cotización y vincular la empresa. */}
             {hubspotConnected && (() => {
               const company = getHubspotCompanyById(activeOpp.hubspotCompanyId);
               const companyLinked = Boolean(activeOpp.hubspotCompanyId);
-              const needsCreate = !hasAnyHubSpotDeals || missingHubspotDeals > 0;
-              const blockReason = !canQuote
-                ? 'Los negocios los crea Comercial.'
-                : !companyLinked
-                ? 'Vincula la empresa de HubSpot.'
-                : !isQuoteDiligenciada
-                ? 'Guarda la cotización para crear los negocios.'
-                : '';
               const matches = hubspotCompanyQuery.trim().length >= 2 ? searchHubspotCompanies(hubspotCompanyQuery).slice(0, 5) : [];
               return (
-                <section aria-label="HubSpot" className="rounded-2xl border border-[#fed7aa] bg-[#fff7ed]/60 p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="space-y-0.5">
-                      <h4 className="font-bold text-sm text-[#0f172a] flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${hasAnyHubSpotDeals ? 'bg-[#10b981]' : 'bg-[#ea580c]'}`} />
-                        HubSpot · un negocio por servicio
-                        <InfoTip label="Qué sincroniza HubSpot">La sincronización solo toca datos comerciales del negocio: etapa, valor, moneda, nombre, contacto y responsable comercial. Lo operativo de ECO (modalidad, semanas, entregables, horas, enlace de la calculadora y supuestos) nunca lo cambia HubSpot.</InfoTip>
-                      </h4>
-                      <p className="text-xs text-[#78716c]">
-                        {companyLinked
-                          ? <>Empresa: <strong className="text-[#0f172a]">{company?.name || activeOpp.hubspotCompanyId}</strong></>
-                          : <strong className="text-[#c2410c]">Sin vincular a una empresa de HubSpot</strong>}
-                        {' · '}
-                        {hasAnyHubSpotDeals
-                          ? `${commercialStructureDraft.length - missingHubspotDeals} de ${commercialStructureDraft.length} negocio(s) creados · Pipeline de ventas`
-                          : 'Aún no hay negocios'}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1">
-                      {needsCreate ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(blockReason)}
-                          onClick={() => setIsHubspotCreateDealsOpen(true)}
-                          title={blockReason || 'Crea un negocio en HubSpot por cada servicio, en «Elaboración de propuesta y cotización»'}
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#ea580c] hover:bg-[#c2410c] text-white disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          <span>{hasAnyHubSpotDeals ? `Crear negocio${missingHubspotDeals === 1 ? '' : 's'} faltante${missingHubspotDeals === 1 ? '' : 's'}` : 'Crear negocios en HubSpot'}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold bg-white/20">{hasAnyHubSpotDeals ? missingHubspotDeals : commercialStructureDraft.length}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setIsHubspotSyncOpen(true)}
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#ea580c] hover:bg-[#c2410c] text-white cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Sincronizar con HubSpot</span>
-                        </button>
-                      )}
-                      {needsCreate && blockReason && <span className="text-[11px] text-[#9a3412]">{blockReason}</span>}
-                    </div>
-                  </div>
-
+                <section aria-label="HubSpot" className="contents">
+                  {/* La línea de HubSpot está en «Siguiente paso» (§37.8); aquí solo queda vincular la empresa */}
                   {!companyLinked && canQuote && (
                     <div className="rounded-xl border border-[#fed7aa] bg-white p-3 space-y-2">
-                      <p className="text-xs text-[#475569]">Este negocio se creó a mano. Vincúlalo a su empresa en HubSpot para poder crear los negocios.</p>
+                      <p className="text-xs text-[#475569]">Este negocio se creó a mano. Vincúlalo a su empresa en HubSpot para poder sincronizar.</p>
                       <input
                         aria-label="Buscar empresa en HubSpot"
                         value={hubspotCompanyQuery}
@@ -3193,18 +3585,6 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     </div>
                   )}
 
-                  {commercialStructureDraft.length > 0 && (
-                    <ul className="divide-y divide-[#fde7d4] rounded-xl border border-[#fde7d4] bg-white">
-                      {commercialStructureDraft.map((sv) => (
-                        <li key={sv.serviceId} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#0f172a]">{sv.serviceName}</span>
-                          {sv.hubspotDealId
-                            ? <span className="px-2 py-0.5 rounded-full bg-[#ffedd5] text-[#9a3412] font-semibold">{sv.hubspotDealStage || HUBSPOT_INITIAL_STAGE}</span>
-                            : <span className="text-[#94a3b8] italic">Sin negocio en HubSpot</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </section>
               );
             })()}
@@ -3214,14 +3594,14 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h4 className="font-bold text-sm text-[#0f172a] flex items-center gap-2">
-                    <span>Estructura comercial por servicio</span>
+                    <span>Servicios</span>
                     <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">
                       {commercialStructureDraft.length} {commercialStructureDraft.length === 1 ? 'servicio' : 'servicios'}
                     </span>
                   </h4>
-                  <p className="text-xs text-[#64748b]">
-                    Define la modalidad comercial y los valores para cada servicio del alcance técnico.
-                  </p>
+                  {!(isEditingQuoteFields || !isQuoteDiligenciada) && (
+                    <p className="text-xs text-[#64748b]">Valor y etapa de cada servicio. La etapa se cambia aquí.</p>
+                  )}
                 </div>
               </div>
 
@@ -3250,99 +3630,13 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   <span>No hay servicios definidos en el alcance. Configúralos en la pestaña "Alcance" primero.</span>
                 </div>
               ) : (
-                <fieldset disabled={!canQuote} aria-label="Servicios de la cotización" className="space-y-3 min-w-0 border-0 p-0 m-0">
+                <fieldset disabled={!canQuote} aria-label="Servicios de la cotización" className="@container space-y-3 min-w-0 border-0 p-0 m-0">
                   {commercialStructureDraft.map((item, idx) => {
                     const isFixed = item.modality === 'fixed_project';
                     const isFee = item.modality === 'fee_monthly';
 
-                    // Subcomponente de etapa bidireccional
-                    const renderTwoWayStage = () => {
-                      if (!hubspotConnected) return null;
-                      if (!item.hubspotDealId) {
-                        return (
-                          <span className="text-[10px] text-[#94a3b8] italic px-1.5 py-0.5 rounded bg-[#f8fafc]">
-                            Sin negocio en HubSpot
-                          </span>
-                        );
-                      }
-
-                      if (item.hubspotSyncStatus === 'syncing') {
-                        return (
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] animate-pulse">
-                            <RefreshCw className="w-3 h-3 animate-spin text-[#1d4ed8]" />
-                            <span>Sincronizando con HubSpot...</span>
-                          </span>
-                        );
-                      }
-
-                      if (item.hubspotSyncStatus === 'error') {
-                        return (
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#fef2f2] text-[#b91c1c] border border-[#fecaca]">
-                            <AlertCircle className="w-3 h-3 text-red-500" />
-                            <span>Error de sincronización</span>
-                            <button
-                              type="button"
-                              onClick={() => handleRetrySync(item.serviceId)}
-                              className="underline font-bold text-red-700 hover:text-red-900 cursor-pointer ml-0.5"
-                            >
-                              Reintentar
-                            </button>
-                          </span>
-                        );
-                      }
-
-                      if (item.hubspotSyncStatus === 'synced') {
-                        return (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
-                            <CheckCircle2 className="w-3 h-3 text-[#10b981]" />
-                            <span>Sincronizado</span>
-                          </span>
-                        );
-                      }
-
-                      if (hasCommercialPermissions) {
-                        return (
-                          <div className="flex items-center gap-1">
-                            <select
-                              value={item.hubspotDealStage || 'Elaboración de propuesta y cotización'}
-                              onChange={(e) => handleUpdateStageFromOrbit(item.serviceId, e.target.value as HubSpotDealStage)}
-                              className={`text-[10.5px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer focus:ring-1 focus:ring-[#ea580c] ${
-                                item.hubspotDealStage === 'Cierre ganado'
-                                  ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                                  : item.hubspotDealStage === 'Información enviada para facturación'
-                                  ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
-                                  : item.hubspotDealStage === 'Cierre perdido'
-                                  ? 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]'
-                                  : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-                              }`}
-                              title="Cambiar etapa en ECO y sincronizar con HubSpot"
-                            >
-                              {HUBSPOT_STAGES.map(({ stage }) => (
-                                <option key={stage} value={stage}>{stage}{stage === 'Cierre ganado' ? ' 🏆' : stage === 'Información enviada para facturación' ? ' 📄' : stage === 'Cierre perdido' ? ' ❌' : ''}</option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1 ${
-                            item.hubspotDealStage === 'Cierre ganado'
-                              ? 'bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]'
-                              : item.hubspotDealStage === 'Información enviada para facturación'
-                              ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
-                              : item.hubspotDealStage === 'Cierre perdido'
-                              ? 'bg-[#fff1f2] text-[#be123c] border border-[#fecdd3]'
-                              : 'bg-[#fffbeb] text-[#b45309] border border-[#fde68a]'
-                          }`}
-                          title="Solo usuarios con permisos comerciales pueden cambiar la etapa"
-                        >
-                          <Lock className="w-2.5 h-2.5 text-current/60" />
-                          <span>{item.hubspotDealStage || 'Elaboración de propuesta y cotización'}</span>
-                        </span>
-                      );
-                    };
+                    // La etapa se cambia solo en la tarjeta de HubSpot (§37.7); aquí solo se ve
+                    const renderTwoWayStage = () => renderStageControl(item, false);
 
                     const isClosedLost = item.hubspotDealStage === 'Cierre perdido';
 
@@ -3351,13 +3645,13 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       return (
                         <div
                           key={item.serviceId || idx}
-                          className={`p-4 rounded-xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs ${
+                          className={`p-4 rounded-xl border transition-all flex flex-col @2xl:flex-row @2xl:items-center justify-between gap-3 text-xs ${
                             isClosedLost
                               ? 'border-dashed border-[#cbd5e1] bg-[#f8fafc]/90 opacity-70 hover:opacity-100'
                               : 'border-[#e2e8f0] bg-white hover:border-[#cbd5e1]'
                           }`}
                         >
-                          <div className="space-y-1">
+                          <div className="space-y-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className={`font-bold text-sm ${isClosedLost ? 'text-[#64748b] line-through' : 'text-[#0f172a]'}`}>
                                 {item.serviceName}
@@ -3367,33 +3661,34 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                   Cierre perdido / Descartado
                                 </span>
                               )}
-                              <span className="text-[11px] px-2 py-0.5 rounded-lg bg-[#f8fafc] text-[#64748b] border border-[#f1f5f9]">
-                                {item.weeksRef || 0} {item.weeksRef === 1 ? 'semana' : 'semanas'}
-                              </span>
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg ${
-                                  isFixed
-                                    ? 'bg-[#501f92]/10 text-[#501f92]'
-                                    : 'bg-[#059669]/10 text-[#047857]'
-                                }`}
-                              >
-                                {isFixed ? 'Proyecto único' : 'Fee mensual'}
-                              </span>
-                              {item.hubspotDealId && (
-                                <span className="text-[10px] font-mono px-2 py-0.5 rounded-lg bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa] font-semibold flex items-center gap-1">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#ea580c] inline-block" />
-                                  <span>Deal: {item.hubspotDealId}</span>
+                              {/* Modalidad solo si la propuesta mezcla proyecto y fee; semanas y código de HubSpot salen del renglón (§37.8) */}
+                              {derivedProposalType === 'mixed' && (
+                                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg ${isFixed ? 'bg-[#501f92]/10 text-[#501f92]' : 'bg-[#059669]/10 text-[#047857]'}`}>
+                                  {isFixed ? 'Proyecto único' : 'Fee mensual'}
                                 </span>
                               )}
-                              {renderTwoWayStage()}
+                              {renderStageControl(item, true)}
+                              {hubspotConnected && item.hubspotDealId && (
+                                <a
+                                  href={hubspotDealRecordUrl(item.hubspotDealId)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`Abrir el negocio ${item.hubspotDealId} en HubSpot`}
+                                  aria-label={`Abrir en HubSpot el negocio de ${item.serviceName}`}
+                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] hover:underline"
+                                >
+                                  <span>Ver en HubSpot</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-5 flex-wrap">
+                          <div className="flex items-start @2xl:items-center gap-x-5 gap-y-2 flex-wrap">
                             {isFixed ? (
-                              <div className="text-right">
+                              <div className="text-left @2xl:text-right">
                                 <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Valor del servicio</span>
-                                <span className={`text-sm font-black ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#0f172a]'}`}>
+                                <span className={`text-sm font-black whitespace-nowrap ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#0f172a]'}`}>
                                   {formatCurrency(item.totalValue || 0, quoteCurrencyDraft)}
                                 </span>
                                 {isClosedLost && (
@@ -3401,22 +3696,22 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                 )}
                               </div>
                             ) : (
-                              <div className="flex items-center gap-4 text-right">
+                              <div className="flex items-start gap-x-4 gap-y-2 flex-wrap text-left @2xl:text-right">
                                 <div>
                                   <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Valor mensual</span>
-                                  <span className={`text-sm font-black ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#059669]'}`}>
+                                  <span className={`text-sm font-black whitespace-nowrap ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#059669]'}`}>
                                     {formatCurrency(item.monthlyValue || 0, quoteCurrencyDraft)} / mes
                                   </span>
                                 </div>
-                                <div className="border-l border-[#f1f5f9] pl-4">
+                                <div className="@md:border-l border-[#f1f5f9] @md:pl-4">
                                   <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Vigencia</span>
                                   <span className={`text-xs font-bold ${isClosedLost ? 'text-[#94a3b8]' : 'text-[#0f172a]'}`}>
                                     {item.monthsDuration || 0} meses
                                   </span>
                                 </div>
-                                <div className="border-l border-[#f1f5f9] pl-4">
+                                <div className="@md:border-l border-[#f1f5f9] @md:pl-4">
                                   <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Total estimado</span>
-                                  <span className={`text-xs font-extrabold ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#501f92]'}`}>
+                                  <span className={`text-xs font-extrabold whitespace-nowrap ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#501f92]'}`}>
                                     {formatCurrency((item.monthlyValue || 0) * (item.monthsDuration || 0), quoteCurrencyDraft)}
                                   </span>
                                   {isClosedLost && (
@@ -3426,7 +3721,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                               </div>
                             )}
                             {item.billingCurrency && item.billingCurrency !== 'COP' && (
-                              <div className="text-right" title="Informativo: la rentabilidad se mide en COP. La tasa quedó fija al cotizar.">
+                              <div className="text-left @2xl:text-right" title="Informativo: la rentabilidad se mide en COP. La tasa quedó fija al cotizar.">
                                 <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Se factura en {item.billingCurrency}</span>
                                 <span className="text-xs font-bold text-[#0f172a]">
                                   {item.billingCurrency} {(item.billingValue || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 })}{isFixed ? '' : ' / mes'}
@@ -3515,7 +3810,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                   prev.map((s) => (s.serviceId === item.serviceId ? { ...s, totalValue: val } : s))
                                 )
                               }
-                              className={`w-full p-2.5 rounded-xl border font-bold text-sm text-[#0f172a] focus:ring-2 focus:ring-[#501f92] focus:border-[#501f92] bg-white transition-all ${hasAttemptedSaveQuote && !(item.totalValue && item.totalValue > 0) ? 'border-[#dc2626] ring-1 ring-[#fecaca]' : 'border-[#cbd5e1]'}`}
+                              data-quote-field
+                                aria-invalid={hasAttemptedSaveQuote && !(item.totalValue && item.totalValue > 0)}
+                                className={`w-full p-2.5 rounded-xl border font-bold text-sm text-[#0f172a] focus:ring-2 focus:ring-[#501f92] focus:border-[#501f92] bg-white transition-all ${hasAttemptedSaveQuote && !(item.totalValue && item.totalValue > 0) ? 'border-[#dc2626] ring-1 ring-[#fecaca]' : 'border-[#cbd5e1]'}`}
                             />
                           </div>
                         ) : isFee ? (
@@ -3532,6 +3829,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                     prev.map((s) => (s.serviceId === item.serviceId ? { ...s, monthlyValue: val } : s))
                                   )
                                 }
+                                data-quote-field
+                                aria-invalid={hasAttemptedSaveQuote && !(item.monthlyValue && item.monthlyValue > 0)}
                                 className={`w-full p-2.5 rounded-xl border font-bold text-sm text-[#059669] focus:ring-2 focus:ring-[#059669] focus:border-[#059669] bg-white transition-all ${hasAttemptedSaveQuote && !(item.monthlyValue && item.monthlyValue > 0) ? 'border-[#dc2626] ring-1 ring-[#fecaca]' : 'border-[#cbd5e1]'}`}
                               />
                             </div>
@@ -3552,6 +3851,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                     prev.map((s) => (s.serviceId === item.serviceId ? { ...s, monthsDuration: val } : s))
                                   );
                                 }}
+                                data-quote-field
+                                aria-invalid={hasAttemptedSaveQuote && !(item.monthsDuration && item.monthsDuration > 0)}
                                 className={`w-full p-2.5 rounded-xl border font-bold text-sm text-[#0f172a] focus:ring-2 focus:ring-[#501f92] focus:border-[#501f92] bg-white transition-all ${hasAttemptedSaveQuote && !(item.monthsDuration && item.monthsDuration > 0) ? 'border-[#dc2626] ring-1 ring-[#fecaca]' : 'border-[#cbd5e1]'}`}
                               />
                             </div>
@@ -3592,27 +3893,42 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               )}
             </div>
 
-            {/* Resumen Comercial: Strip ejecutivo horizontal sin cajas anidadas */}
-            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 sm:p-5">
-              <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#e2e8f0] gap-4 sm:gap-6">
+            {/* Total en una línea si no hay fee (§37.8); con fee, las tres cifras */}
+            {commercialTotals.totalMonthlyFee === 0 ? (
+              <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3 flex items-center justify-between flex-wrap gap-2">
+                <span className="text-xs font-bold text-[#475569]">Total de la cotización</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-xl font-black text-[#0f172a]">{formatCurrency(commercialTotals.totalOneOff, quoteCurrencyDraft)}</span>
+                  <span className="text-[11px] text-[#64748b]" title="El precio oficial es en COP: con él se mide la rentabilidad. Si un servicio se factura en MXN o USD, se indica en el servicio con su tasa.">COP, sin IVA</span>
+                </span>
+                {commercialTotals.lostCount > 0 && (
+                  <span className="w-full text-[11px] font-semibold text-[#b91c1c]">
+                    {commercialTotals.lostCount} {commercialTotals.lostCount === 1 ? 'servicio perdido' : 'servicios perdidos'}: {formatCurrency(commercialTotals.lostTotalValue, quoteCurrencyDraft)} fuera del total.
+                  </span>
+                )}
+              </div>
+            ) : (
+            /* Se adapta al ancho real del panel, no al de la pantalla (tablet y celular, 15 Dic) */
+            <div className="@container rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 sm:p-5">
+              <div className="grid grid-cols-1 @xl:grid-cols-3 divide-y @xl:divide-y-0 @xl:divide-x divide-[#e2e8f0] @xl:gap-6">
                 {/* 1. Total proyectos únicos */}
-                <div className="sm:pr-4 space-y-1">
+                <div className="pb-4 @xl:pb-0 @xl:pr-4 space-y-1 min-w-0">
                   <span className="text-[10.5px] uppercase font-bold text-[#64748b] tracking-wider block">
                     Total proyectos únicos
                   </span>
-                  <div className="text-xl font-black text-[#0f172a]">
+                  <div className="text-lg @3xl:text-xl font-black text-[#0f172a] whitespace-nowrap">
                     {formatCurrency(commercialTotals.totalOneOff, quoteCurrencyDraft)}
                   </div>
                   <p className="text-[11px] text-[#64748b]">Suma de servicios de ejecución puntual</p>
                 </div>
 
                 {/* 2. Fee mensual total */}
-                <div className="pt-4 sm:pt-0 sm:px-6 space-y-1">
+                <div className="py-4 @xl:py-0 @xl:px-4 @3xl:px-6 space-y-1 min-w-0">
                   <span className="text-[10.5px] uppercase font-bold text-[#047857] tracking-wider block">
                     Fee mensual total
                   </span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl font-black text-[#059669]">
+                  <div className="flex items-baseline gap-x-1 flex-wrap">
+                    <span className="text-lg @3xl:text-xl font-black text-[#059669] whitespace-nowrap">
                       {formatCurrency(commercialTotals.totalMonthlyFee, quoteCurrencyDraft)}
                     </span>
                     <span className="text-xs font-bold text-[#059669]">/ mes</span>
@@ -3621,11 +3937,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </div>
 
                 {/* 3. Valor estimado del contrato */}
-                <div className="pt-4 sm:pt-0 sm:pl-6 space-y-1">
+                <div className="pt-4 @xl:pt-0 @xl:pl-4 @3xl:pl-6 space-y-1 min-w-0">
                   <span className="text-[10.5px] uppercase font-bold text-[#501f92] tracking-wider block">
                     Valor estimado del contrato
                   </span>
-                  <div className="text-xl font-black text-[#501f92]">
+                  <div className="text-lg @3xl:text-xl font-black text-[#501f92] whitespace-nowrap">
                     {formatCurrency(commercialTotals.estimatedContractValue, quoteCurrencyDraft)}
                   </div>
                   <p className="text-[11px] text-[#64748b]">Proyectos únicos + (Fee × vigencia)</p>
@@ -3646,9 +3962,35 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 </div>
               )}
             </div>
+            )}
 
-            {/* Planilla de Finanzas / Calculadora Google Sheet y Notas: Integradas directamente sin bordes anidados */}
-            <div className="space-y-4 pt-2">
+            {/* Detalles internos (§37.8): Sheet, margen y notas se llenan antes de guardar (abiertos al editar); después quedan plegados. */}
+            <details
+              key={isEditingQuoteFields || !isQuoteDiligenciada ? 'abierto' : 'plegado'}
+              open={isEditingQuoteFields || !isQuoteDiligenciada}
+              className="group rounded-xl border border-[#e2e8f0] bg-white"
+            >
+              <summary className="list-none cursor-pointer px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#334155]">Detalles internos</span>
+                <span className="ml-auto flex items-center gap-3">
+                  {isQuoteDiligenciada && !isEditingQuoteFields && isValidFinanceSheetUrl(quoteSheetUrlDraft) && (
+                    <a
+                      href={quoteSheetUrlDraft}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 font-semibold text-[#501f92] hover:underline"
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      <span>Abrir planilla</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                <span className="text-[#501f92] font-semibold group-open:hidden">Ver</span>
+                <span className="text-[#501f92] font-semibold hidden group-open:inline">Ocultar</span>
+                </span>
+              </summary>
+            <fieldset disabled={!canQuote} className="space-y-4 px-4 pb-4 min-w-0 border-0 m-0">
               {/* Sheet y margen en la misma fila (4 Dic 2026); en celular, uno debajo del otro */}
               <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_13rem] gap-4 items-start">
               <div className="space-y-1.5 min-w-0">
@@ -3665,7 +4007,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-[#501f92] hover:underline"
                     >
-                      <span>Abrir Sheet en Google Drive</span>
+                      <span>Abrir planilla en Google Sheets</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
@@ -3675,6 +4017,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   <div className="space-y-1">
                     <input
                       type="url"
+                      data-quote-field
+                      aria-invalid={hasAttemptedSaveQuote && (!quoteSheetUrlDraft.trim() || !isValidFinanceSheetUrl(quoteSheetUrlDraft))}
                       value={quoteSheetUrlDraft}
                       onChange={(e) => {
                         setQuoteSheetUrlDraft(e.target.value);
@@ -3707,7 +4051,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   <InfoTip label="Margen operativo">El margen operativo que da la calculadora oficial para esta cotización. El margen esperado del proyecto se evalúa después en Dirección y Finanzas. Si queda por debajo del 25 %, a Dirección le llega un aviso y debe aprobarlo antes de marcar el negocio como ganado.</InfoTip>
                 </label>
                 {isEditingQuoteFields ? (
-                  <input id="nb-margen" type="number" step="0.1" value={quoteMarginDraft} onChange={(e) => setQuoteMarginDraft(e.target.value)} placeholder="Ej.: 32" className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-xs font-mono text-[#0f172a] focus:ring-2 focus:ring-[#501f92] bg-white" />
+                  <>
+                    <input id="nb-margen" data-quote-field aria-invalid={hasAttemptedSaveQuote && quoteMarginMissing} type="number" step="0.1" value={quoteMarginDraft} onChange={(e) => setQuoteMarginDraft(e.target.value)} placeholder="Ej.: 32" className={`w-full p-2.5 rounded-xl text-xs font-mono text-[#0f172a] focus:ring-2 focus:ring-[#501f92] bg-white ${hasAttemptedSaveQuote && quoteMarginMissing ? 'border-2 border-red-500 ring-2 ring-red-400/50' : 'border border-[#cbd5e1]'}`} />
+                    {hasAttemptedSaveQuote && quoteMarginMissing && (
+                      <p className="text-[11px] text-red-600 font-bold flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                        <span>Falta el margen de la calculadora.</span>
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <p className="text-xs font-mono text-[#0f172a]">{activeQuote?.marginPercent !== undefined ? `${activeQuote.marginPercent} %` : '—'}</p>
                 )}
@@ -3726,6 +4078,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     <input
                       type="text"
                       aria-label="Motivo de la aprobación"
+                      data-quote-field
+                      aria-invalid={hasAttemptedSaveQuote && !approvalNoteDraft.trim()}
                       value={approvalNoteDraft}
                       onChange={(e) => setApprovalNoteDraft(e.target.value)}
                       placeholder="Motivo (obligatorio). Ej.: descuento del 15 % por volumen"
@@ -3737,26 +4091,6 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 <p className="text-[11px] text-[#475569]"><strong>Requiere aprobación de Dirección:</strong> {activeQuote.marginApproval.note}</p>
               ) : null}
 
-              {activeQuote?.marginApproval?.status === 'pending' && (() => {
-                const reasons = activeQuote.marginApproval.reasons?.length ? activeQuote.marginApproval.reasons : ['margen'];
-                const why = [
-                  reasons.includes('margen') ? `margen de ${activeQuote.marginPercent} %` : '',
-                  reasons.includes('comercial') ? (activeQuote.marginApproval.note || 'pedida por Comercial') : ''
-                ].filter(Boolean).join(' · ');
-                return (
-                  <div className="p-3 rounded-xl border border-[#fde68a] bg-[#fffbeb] text-xs flex flex-wrap items-center justify-between gap-2" role="status">
-                    <span className="text-[#92400e]"><strong>Necesita aprobación de Dirección ({why}).</strong> Ya le llegó el aviso a Dirección. Hasta que la apruebe no se puede marcar el negocio como ganado.</span>
-                    {canApproveMargin && (
-                      <button type="button" onClick={() => {
-                        handleUpdateQuote({ ...activeQuote, marginApproval: { ...activeQuote.marginApproval!, status: 'approved', approvedAt: new Date().toISOString(), approvedBy: currentUser?.name } });
-                        onMarginApprovalEvent?.({ kind: 'approved', opportunity: activeOpp, marginPercent: activeQuote.marginPercent ?? 0, reasons: reasons as ('margen' | 'comercial')[], note: activeQuote.marginApproval?.note, requestedBy: activeQuote.marginApproval?.requestedBy, approvedBy: currentUser?.name });
-                      }} className="h-8 px-3 rounded-lg bg-[#501f92] text-white font-semibold cursor-pointer">
-                        Aprobar cotización
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
               {activeQuote?.marginApproval?.status === 'approved' && (
                 <p className="text-[11px] text-[#047857] font-semibold">Cotización aprobada por {activeQuote.marginApproval.approvedBy || 'Dirección'} (margen operativo {activeQuote.marginPercent} %).</p>
               )}
@@ -3790,7 +4124,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 services={currentScopeServices.map((sv) => ({ id: sv.id, name: sv.name }))}
                 onChange={(items) => handleUpdateQuote({ ...activeQuote, externalResources: items })}
               />
-            </div>
+            </fieldset>
+            </details>
 
             {/* Footer con CTA Guardar cambios a la derecha como primer botón */}
             <div className="pt-3 border-t border-[#f1f5f9] flex items-center justify-between flex-wrap gap-2">
@@ -3798,10 +4133,21 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 {isQuoteSavedFeedback && (
                   <span className="text-[#059669] font-bold flex items-center gap-1">
                     <CheckCircle2 className="w-4 h-4 text-[#10b981]" />
-                    <span>{hubspotConnected && !hasAnyHubSpotDeals
-                      ? 'Cotización guardada. Siguiente paso: crear los negocios en HubSpot.'
-                      : 'Cotización guardada. Ya puedes marcarla como ganada 🏆.'}</span>
+                    <span>Cotización guardada. El siguiente paso está arriba.</span>
                   </span>
+                )}
+                {!isQuoteSavedFeedback && hasAttemptedSaveQuote && quoteSaveErrors.length > 0 && canQuote && (isEditingQuoteFields || quoteOutdated) && (
+                  <div role="alert" className="text-red-600 flex items-start gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-px" />
+                    <div>
+                      <strong className="font-bold">No se guardó. {quoteSaveErrors.length === 1 ? quoteSaveErrors[0] : `Faltan ${quoteSaveErrors.length} datos (en rojo):`}</strong>
+                      {quoteSaveErrors.length > 1 && (
+                        <ul className="mt-0.5 list-disc pl-4 space-y-0.5">
+                          {quoteSaveErrors.map((err) => <li key={err}>{err}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -3834,58 +4180,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   </button>
                 )}
 
-                {/* Acciones de HubSpot y Conversión (habilitadas cuando la cotización está guardada) */}
-                {!isEditingQuoteFields && isQuoteDiligenciada && (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {/* HubSpot: un solo botón (ronda 2). Antes de crear los negocios → «Crear negocios en HubSpot»;
-                        después → «Sincronizar con HubSpot». Solo si se agregó un servicio sin negocio aparece
-                        «Crear negocio faltante» junto a sincronizar. */}
-                    {/* Crear negocios / Sincronizar con HubSpot: en la tarjeta de HubSpot, arriba */}
-                    {/* Botón 3: Aprobación Comercial Manual (cuando HubSpot no responde o es negocio manual) */}
-                    {/* Con HubSpot: primero se crean los negocios y después se marca ganada. Sin HubSpot: aprobación manual (§12.4) */}
-                    {canQuote && activeQuote?.marginApproval?.status !== 'pending' && !hasAnyWonServices && activeOpp.status !== 'won' && (!hubspotConnected || hasAnyHubSpotDeals) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const defaultWon = commercialStructureDraft
-                            .filter((s) => s.hubspotDealStage !== 'Cierre perdido')
-                            .map((s) => s.serviceId);
-                          setSelectedWonServiceIds(defaultWon);
-                          setUnselectedAction('lost');
-                          setIsMarkWonModalOpen(true);
-                        }}
-                        className="px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 active:scale-95 bg-[#059669] hover:bg-[#047857] text-white"
-                        title="Seleccionar y confirmar qué servicios de la cotización quedaron ganados"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#d4ff4a]" />
-                        <span>Marcar como ganada 🏆</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {canQuote && (hasAnyWonServices || activeOpp.status === 'won') && !activeOpp.convertedProjectId && (
-                  <button
-                    type="button"
-                    onClick={() => setIsConvertModalOpen(true)}
-                    className="px-4 py-2.5 rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer bg-[#501f92] hover:bg-[#3d1572] text-white animate-pulse"
-                    title="Convertir servicios ganados en proyectos operativos independientes"
-                  >
-                    <FolderPlus className="w-4 h-4 text-[#d4ff4a]" />
-                    <span>Convertir a Cliente y Proyectos →</span>
-                  </button>
-                )}
-
-                {activeOpp.convertedProjectId && onNavigateToView && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateToView('proyectos', activeOpp.convertedProjectId)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#0f172a] border border-[#cbd5e1]"
-                  >
-                    <FolderPlus className="w-4 h-4 text-[#10b981]" />
-                    <span>Ver Proyecto en Operación ➔</span>
-                  </button>
-                )}
+                {/* Ganar, convertir y ver proyecto: en «Siguiente paso», arriba (§37.8) */}
               </div>
             </div>
           </div>
@@ -3901,6 +4196,8 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         templates={templates}
         users={users}
         currentUser={currentUser}
+        opportunities={opportunities}
+        onOpenOpportunity={(id) => setSelectedOppId(id)}
         onClose={() => setIsNewOppModalOpen(false)}
         onSaveOpportunity={handleCreatedOpportunity}
       />
@@ -4283,21 +4580,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
           activeQuote={activeQuote}
           commercialServices={commercialStructureDraft}
           currency={quoteCurrencyDraft}
+          allOpportunities={opportunities}
           onClose={() => setIsHubspotCreateDealsOpen(false)}
           onConfirmCreateDeals={handleConfirmCreateDeals}
-        />
-      )}
-
-      {/* Modal Sincronizar Etapas desde HubSpot */}
-      {activeQuote && (
-        <HubSpotSyncModal
-          isOpen={isHubspotSyncOpen}
-          services={commercialStructureDraft}
-          clientName={activeOpp.prospectAccountName || 'Cliente'}
-          currency={quoteCurrencyDraft}
-          onClose={() => setIsHubspotSyncOpen(false)}
-          onApplySync={handleApplyHubspotSync}
-          auditTrail={syncAuditTrail}
         />
       )}
 
@@ -4490,7 +4775,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               <div className="flex items-center gap-2 text-[#dc2626]">
                 <ThumbsDown className="w-5 h-5" />
                 <h3 className="text-sm font-bold text-[#0f172a]">
-                  Marcar como No Ganada
+                  Marcar como no ganado
                 </h3>
               </div>
               <button
@@ -4505,6 +4790,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
             <p className="text-xs text-[#64748b] leading-relaxed">
               Registra el motivo por el cual el cliente no aprobó la propuesta. El negocio quedará archivado en New Business y se podrá reactivar en el futuro si el cliente retoma el proyecto.
             </p>
+            {hubspotConnected && hasAnyHubSpotDeals && (
+              <p className="text-[11px] text-[#9a3412] bg-[#fff7ed] border border-[#ffedd5] rounded-xl px-3 py-2">
+                Todos los servicios pasan a «Cierre perdido» en HubSpot. Si solo se perdió una parte, usa «Ganado» y desmarca los que no se ganaron.
+              </p>
+            )}
 
             <div className="space-y-3 text-xs">
               <div className="space-y-1">
@@ -4550,6 +4840,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  // Con negocios en HubSpot, «No ganado» pasa todos los servicios a «Cierre perdido» (§37.8)
+                  if (hubspotConnected && hasAnyHubSpotDeals) {
+                    handleApplyHubspotSync(
+                      commercialStructureDraft.map((sv) => ({ ...sv, hubspotDealStage: 'Cierre perdido' as HubSpotDealStage, approved: false })),
+                      'ECO', undefined, { reason: lostReason, notes: lostNotes }
+                    );
+                    setIsLostModalOpen(false);
+                    return;
+                  }
                   const updated: NewBusinessOpportunity = {
                     ...activeOpp,
                     status: 'lost',
@@ -4567,7 +4866,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 }}
                 className="px-4 py-2 text-xs font-bold text-white bg-[#dc2626] hover:bg-[#b91c1c] rounded-xl shadow-xs transition-colors cursor-pointer"
               >
-                Confirmar No Ganada
+                Confirmar no ganado
               </button>
             </div>
           </div>
@@ -4659,7 +4958,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     onClick={() => setQaOverrideCommercialPermissions(true)}
                     className={`p-2 rounded-lg font-bold text-xs text-center border cursor-pointer transition-all ${
                       hasCommercialPermissions && qaOverrideCommercialPermissions === true
-                        ? 'bg-[#501f92] text-white border-[#501f92]'
+                        ? 'bg-[#f5f3ff] text-[#501f92] border-[#501f92]'
                         : 'bg-white text-[#334155] border-[#cbd5e1] hover:bg-[#f1f5f9]'
                     }`}
                   >

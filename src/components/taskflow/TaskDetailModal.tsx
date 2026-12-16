@@ -597,6 +597,13 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     ];
 
     // Sincronizar registros de tiempo existentes
+    const ownerIds = new Set([task.assignee?.id, ...(task.assigneeAllocations || []).map((a) => a.userId)].filter(Boolean) as string[]);
+    const ownerNames = new Set([task.assignee?.name, ...(task.assigneeAllocations || []).map((a) => a.userName)].filter(Boolean).map((n) => String(n).trim().toLowerCase()));
+    const isOtherLogger = (tl: { userId?: string; userName?: string }) => {
+      if (tl.userId && ownerIds.size > 0) return !ownerIds.has(tl.userId);
+      if (tl.userName && ownerNames.size > 0) return !ownerNames.has(tl.userName.trim().toLowerCase());
+      return false;
+    };
     if (task.timeLogs && task.timeLogs.length > 0) {
       task.timeLogs.forEach((tl) => {
         const hours = (tl.durationSeconds / 3600).toFixed(1);
@@ -611,7 +618,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             actorInitials: tl.userName ? tl.userName.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase() : 'CO',
             actorAvatarBg: '#501f92',
             timestamp: tl.date || '',
-            description: `Registró ${hours}h de ejecución${tl.note ? `: "${tl.note}"` : ''}`
+            // Si registra alguien que no es el colaborador, queda dicho en la actividad (§37.10)
+            description: `Registró ${hours}h de ejecución${tl.note ? `: "${tl.note}"` : ''}${isOtherLogger(tl) ? ' · no es el colaborador asignado' : ''}`
           });
         }
       });
@@ -4126,7 +4134,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           onClick={() => { setReworkOrigin('client'); setReworkCause('client_feedback'); }}
                           className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             reworkOrigin === 'client'
-                              ? 'bg-[#501f92] text-white shadow-xs'
+                              ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                               : 'bg-white text-[#64748b] border border-[#e2e8f0] hover:bg-[#f1f5f9]'
                           }`}
                         >
@@ -4137,7 +4145,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           onClick={() => { setReworkOrigin('internal'); setReworkCause('internal_error'); }}
                           className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             reworkOrigin === 'internal'
-                              ? 'bg-[#501f92] text-white shadow-xs'
+                              ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                               : 'bg-white text-[#64748b] border border-[#e2e8f0] hover:bg-[#f1f5f9]'
                           }`}
                         >

@@ -501,6 +501,7 @@ Para no bloquear New Business cuando la app privada de HubSpot esté caída o si
 
 ### 13.4 Prorrateo Multi-Colaborador (`assigneeAllocations`) y Regla `0h` para `Seguidores` / `Project Lead`
 > **Actualizado 18 Nov 2026 (§31):** una tarea tiene **un solo colaborador**; el trabajo en paralelo se hace con «Duplicar tarea» (horas a la mitad). El reparto entre varios colaboradores queda solo para tareas legadas.
+> **Excepción, 14 Dic 2026 (§37.2):** en un proyecto interno se eligen varios participantes y se crea **una tarea por persona**, cada una con todas las horas. Sigue siendo una tarea = un colaborador.
 * **Prorrateo de Bolsa en Tareas con Múltiples Ejecutores:**
   * Cuando una tarea tiene `N > 1` colaboradores (`Colaboradores`), el backend **no debe** sumar el 100% de `budgeted_hours` a cada colaborador.
   * Debe utilizar `assignee_allocations` (horas específicas asignadas a cada ejecutor sobre la bolsa de la tarea) o, en su defecto, prorratear `budgeted_hours / N` entre los colaboradores activos.
@@ -1064,6 +1065,9 @@ Salen de la presentación de ECO a Dirección y RR. HH. y de la prueba con «PRU
 | Comité operativo, weekly general, 1:1, dailies | Proyecto interno **«Rituales del equipo»** (una tarea recurrente por ritual) |
 | Reuniones con leads o prospectos, aun sin HubSpot o si resultan «lead basura» | **«New Business · Prospección»** (tarea general); cuando ya existe la oportunidad, su tarea de scoping |
 | Innovación, ECO, formación, retos al equipo | **«Innovación y retos»** |
+
+> **14 Dic 2026 (§37.2):** una reunión de equipo o una capacitación conjunta se crea una sola vez con todos los participantes (o «Todo el equipo»). No es una ausencia: es tiempo de trabajo que se registra.
+
 | Administrativo, Finanzas, RR. HH. | Su proyecto interno |
 | Seguimientos y weeklies **de un cliente** | El proyecto de ese cliente (regla de Dirección), en la tarea «Gestión y seguimiento con el cliente» |
 
@@ -1331,8 +1335,8 @@ Verificado con casos de cálculo: landing de 2 y 3 semanas, sitio web de 8 seman
   * mientras el proyecto está en curso: tarjeta «Carga del equipo» en el Resumen del proyecto.
 * **Regla de carga:**
   * Carga del día = horas de las tareas abiertas de la persona en **todos** sus proyectos.
-  * Cada tarea llena lo planeable del día (80 % de la jornada: 6,4 h con 40 h/semana; §34.29) desde su día de trabajo hasta su fecha límite (`allocateTaskHours`).
-  * Una tarea está en sobrecarga si, en los días que ocupa (desde hoy), la persona pasa su jornada en más de 0,5 h.
+  * ~~Cada tarea llena lo planeable del día desde su día de trabajo hasta su fecha límite.~~ **Reemplazado (27 Nov 2026 y §37.5):** las tareas de la persona se ubican juntas en su agenda (`personalAgenda.ts`): primero la más prioritaria y la de entrega más cercana, cada una en los primeros días con espacio (80 % de la jornada: 6,4 h con 40 h/semana; §34.29) antes de su fecha límite. Ninguna tarea se evalúa sola.
+  * Una tarea está en sobrecarga solo si **no le cabe antes de su fecha límite** con esa agenda. Que los primeros días de la ventana estén llenos no es sobrecarga.
 * **A quién sugiere:** personas activas con el rol cotizado de la tarea (o un rol afín) que tengan, en la ventana de la tarea (hoy o día de trabajo → fecha límite), horas libres ≥ horas de la tarea.
   * Gana quien tiene el rol como propio; después, el rol afín; dentro de cada grupo, quien tenga más horas libres.
   * **Ausencias** (vacaciones, incapacidades, permisos de Google Calendar) restan sus horas de la capacidad del día: no se sugiere a alguien de vacaciones en esa ventana.
@@ -2349,7 +2353,7 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 | Proyectos | Buscar y filtrar · Nuevo proyecto · Cada tarjeta es un proyecto |
 | Tareas | Mis tareas, Siguiendo y Equipo · Nueva tarea · Buscar · Estados y proyecto · Tu lista, en orden |
 | Capacidad | Qué estás mirando · Los números clave · La carga en detalle · Dónde se va tu tiempo · Horas sin asignar |
-| New Business | Nuevo negocio · Cómo va el embudo · Buscar y filtrar · Los negocios |
+| New Business | Nuevo negocio · Filtrar y buscar (barra única de §37.19) · Los negocios |
 | Clientes | La cartera en cifras · Nueva cuenta · Buscar y filtrar · Las cuentas |
 | Servicios | ¿Cómo funciona? · Buscar y filtrar · Las plantillas |
 | Dirección y Finanzas | La meta del año · Mes a mes · El mes y el año · Alegra · Margen por proyecto · Clientes más activos · Semáforo de consumo |
@@ -2459,3 +2463,495 @@ Producción usa sus propios permisos por nivel: la lista sale de lo que cada per
 **Probado en el prototipo (14 Dic 2026):** con Paola (líder) la foto mostró «0 de 8 guías». Después de terminar Mi Día, mostró «1 de 8» y el último paso decía «los otros 7 módulos». Después de terminar Tareas desde «Te faltan», mostró «2 de 8». Como administrador del sistema, en Equipo & Accesos salió Paola «Pendiente · 2 de 8 guías», un colaborador «0 de 5» y Luisa (nivel «Relación con clientes») «0 de 9», porque ese nivel ve otros módulos. Una prueba de la regla con los tres niveles confirmó que con una guía pendiente la inducción no se completa, con todas sí, y que quien ya la tenía completa sigue así.
 
 **Referencia en el prototipo:** `onboarding/tourSteps.ts` (`requiredGuides`, `inductionProgress`, texto del último paso), `TaskFlowPrototype.tsx` (`completeGuide`, `openPendingGuide`), `TaskflowHeader.tsx` (recuadro «Tu inducción»), `UsersView.tsx` (columna Inducción), `types.ts` (`guidesCompleted`).
+
+## 37. Ronda del 14 Dic 2026 (rama `uhura/ronda-2026-12-14`)
+
+### 37.1 Fotos en el Radar del equipo (Mi Día)
+
+* **Antes:** el Radar del equipo (ausencias en curso y próximas, y próximos cumpleaños) mostraba un cuadro con las iniciales, aunque la persona tuviera foto. En Equipo & Accesos sí salían las fotos.
+* **Ahora:** cada tarjeta muestra **la foto de la persona**, con el mismo componente de avatar del resto de ECO. Si no tiene foto, o la foto no carga, salen sus iniciales.
+* Aplica a las tarjetas de ausencias (las que vienen de Google Calendar o del perfil) y a las de cumpleaños.
+* **Backend:** el endpoint del Radar devuelve `avatar_url` de cada persona (el mismo campo del directorio). No hay datos nuevos.
+* **Quién aparece en el Radar:** solo el equipo de Uhura. No salen los usuarios de prueba (`qa_…`, `QA_E2E_…`, «QA Indunnova …», «admin») ni las personas de Indunova. La misma regla aplica a las listas del equipo: «¿A quién corresponde?» en Integraciones › Google Calendar, Capacidad, La Colonia y el conteo de la bienvenida. Hoy esas listas incluyen usuarios de prueba y personas de Indunova. Por ejemplo, Andrea Velásquez sale dos veces, una con el nombre mal escrito.
+* Prototipo: `MiDiaView.tsx` (Radar del equipo, `UserAvatar`).
+
+### 37.2 Tareas con varios participantes en proyectos internos
+
+**Para qué:** una capacitación, una reunión de equipo (por ejemplo, la de fin de año) o una sesión de innovación la hacen varias personas a la vez. Antes había que crear la tarea y duplicarla persona por persona.
+
+**Cómo funciona:**
+
+* En «Nueva tarea», si el proyecto es **interno** (cliente interno de Uhura o proyecto marcado «no se cobra»), el campo «Colaborador» se convierte en **«Participantes»**. Se eligen varias personas, o se pulsa **«Todo el equipo»**. El mismo botón pasa a «Quitar a todos».
+* Al crearla, ECO crea **una tarea por participante**, cada una con **todas las horas** (el campo pasa a llamarse «Horas por persona»). Ejemplo: reunión de 3 h con 18 personas = 18 tareas de 3 h, no una de 3 h repartida.
+* Cada persona la ve en Mi Día y en Mis tareas, **registra su propio tiempo** y la termina por su cuenta. Capacidad le cuenta esas horas, así que ECO no le agenda otro trabajo encima.
+* Con varios participantes, el rol es opcional: cada tarea toma el rol de su persona.
+* En un proyecto de cliente no cambia nada: **una tarea = un colaborador** (§13.4 y §31). Si se cambia de un proyecto interno a uno de cliente con varias personas elegidas, queda solo la primera.
+
+**Reglas:**
+
+* Una reunión de equipo o una capacitación **no es una ausencia**. Es tiempo de trabajo, y se registra en el proyecto interno («Rituales del equipo» o «Innovación y retos», §31.3). En Integraciones › Google Calendar, ese evento se **ignora**: asociarlo a alguien le descontaría el día como ausencia. Así el tiempo de gestión queda medido para la revisión del 80 % de marzo de 2027.
+* Un día en que **nadie trabaja** (día libre de la empresa) no va aquí: va en Sistema › Festivos.
+* «Todo el equipo» = las personas activas que pueden ejecutar tareas. No incluye usuarios de prueba ni personas de Indunova (§37.1).
+
+**Backend:**
+
+* `tasks.participant_group_id` (texto, opcional): el mismo valor en todas las tareas creadas juntas. Sirve para verlas como un grupo, por ejemplo «18 participantes · 12 registraron horas». Cada tarea sigue teniendo un solo `assignee`.
+* Crear las N tareas en una sola operación (todo o nada), con el mismo entregable y el mismo ciclo. Si el entregable es nuevo, se crea una sola vez.
+* Un aviso de asignación por persona: sigue la regla de avisos en cola fuera del horario laboral (ticket #209).
+
+**Prototipo:** `NewTaskModal.tsx` (participantes, «Todo el equipo», una tarea por persona), `TaskFlowPrototype.tsx` (`handleAddTask` acepta varias tareas y crea el entregable una sola vez), `types.ts` (`TaskItem.participantGroupId`).
+
+### 37.3 Ganar un negocio: un solo paso, en los dos sentidos, y un solo aviso
+
+Hallazgo del 15 Dic 2026 (Cata y Pao, Yamaha «Portada informe de gestión 2026»): «Marcar como ganada 🏆» celebró en ECO pero **no movió el negocio en HubSpot**. Hubo que cambiar también la etapa en «Sincronizar con HubSpot», y el correo «Ganamos…» llegó dos veces (16:37 y 16:38).
+
+* **Desde ECO, un solo paso.** Si el negocio ya tiene negocios en HubSpot, «Marcar como ganada» **mueve en HubSpot** cada servicio elegido a «Cierre ganado», y los no elegidos a «Cierre perdido» si se marcó esa opción. Es la misma llamada que hace «Sincronizar con HubSpot» al elegir «Cierre ganado». No hace falta volver a cambiar la etapa. Si HubSpot falla, el negocio queda ganado en ECO y la tarjeta de HubSpot muestra «No se pudo enviar a HubSpot · Reintentar».
+* **Desde HubSpot, sin tocar ECO.** Si Comercial lo marca «Cierre ganado» en HubSpot, ECO lo refleja solo (webhook o lectura al abrir el negocio, §35.13). Tampoco hace falta hacerlo dos veces.
+* **Un solo aviso.** La celebración, la notificación y el correo «Ganamos…» salen **la primera vez** que el negocio pasa a ganado, venga de donde venga. Si después se sincroniza otra vez la misma etapa, o llega el webhook de un cambio que hizo ECO, no se repiten. Backend: `won_notified_at` en el negocio; si ya tiene valor, no se vuelve a avisar.
+* Precisa §12.4 punto 4 («lo normal es que ganada llegue al sincronizar»): con HubSpot conectado, cualquiera de los dos caminos sirve y el otro sistema queda igual.
+* Prototipo: `newbusiness/NewBusinessView.tsx` («Marcar como ganada» deja cada servicio en «Cierre ganado» con origen ECO; al sincronizar, si el negocio ya estaba ganado, no se celebra otra vez).
+
+> **Actualizado por §37.7 (15 Dic 2026):** con HubSpot conectado ya no hay botón «Marcar como ganada». Se gana eligiendo «Cierre ganado» en el desplegable de etapa de la tarjeta de HubSpot. Lo de «un solo paso» y «un solo aviso» sigue igual.
+
+### 37.4 «Responsable de cliente» en Nuevo proyecto: Comercial y Relación con clientes
+
+* **Producción hoy:** el desplegable solo muestra «QA Indunnova client_relationship». Como Luisa Urazán (la única con ese nivel) ya no está, no aparece ni Cata.
+* **Debe ser:** personas activas con nivel `commercial` o `client_relationship` (§1 y §8.2), sin usuarios de prueba ni de Indunova (§37.1). Si el cliente ya tiene responsable, viene puesto y se conserva aunque tenga otro nivel. Si no tiene, sugerir al comercial del cliente (§34, «Responsable de cliente nunca vacío»).
+* Prototipo: `NewProjectModal.tsx` (antes mostraba a todo el equipo; ahora solo esos dos niveles).
+
+### 37.5 Aviso «Agenda llena» falso en tareas con fecha límite lejana
+
+* **Producción hoy:** en el fee «FEE CREATIVIDAD 2027» (Cristar), una tarea de 8 h para Sara Rivera con inicio el 1 Ene y fecha límite el 31 Ene muestra «Agenda llena: Sara Rivera ya tiene ocupado el 80 % del 4, 5, 6 y 7 ene» y «Nadie más del rol tiene espacio». Sara no tenía más trabajo en enero que otra tarea del mismo fee.
+* **Debe ser (regla vigente, `schedule/personalAgenda.ts` y `CapacityAssignWarning.tsx`):** la fecha límite es el límite, no el día de trabajo. Si la tarea le cabe en **cualquier** día con espacio entre el inicio y la fecha límite (hasta el 80 % de cada día y contando todos sus proyectos), **no hay aviso**. Solo se avisa si no cabe antes de la fecha límite, si la persona está ausente toda la ventana o si una tarea más prioritaria deja a otra sin alcanzar su entrega. La sugerencia de otras personas solo sale cuando no cabe.
+* El aviso dice cuántas horas faltan y antes de qué fecha («Le faltan 3 h para terminarla antes del 31 ene»), no la lista de días ocupados.
+* **La tarjeta «Carga del equipo» del Resumen del proyecto usa la misma regla (15 Dic 2026).** En producción, el mismo fee muestra «13 sin espacio»: una alerta por tarea (Sara Rivera: 30 h, 8 h y 6 h; Esmeralda Duque: 1, 6, 16, 8 y 6 h…), todas con ventana del 1 al 31 de enero. Sara tiene 44 h de Cristar en un mes con unas 120 h planeables: no está llena. Con la regla vigente la tarjeta sale **vacía** (comprobado en el prototipo con esas mismas tareas: 0 alertas; la agenda de Sara ocupa del 4 al 12 de enero y le quedan libres el resto de días).
+* Causa probable: producción evalúa cada tarea por separado contra los primeros días de su ventana, como decía un texto viejo de este documento (§ «Sugerir a otra persona del mismo rol», ya corregido). Debe calcular la agenda de la persona con todas sus tareas y avisar solo de las que no caben antes de su fecha límite.
+
+### 37.6 Alcance vacío para quien no lo arma
+
+* **Regla vigente (1 Dic 2026, `auth/permissions.ts` › `canEditOpportunityScoping`):** el alcance lo editan Comercial, el administrador del sistema y el **líder que es responsable de alcance de ese negocio**. Un líder que no es el responsable lo ve en solo lectura, sin «Importar alcance» ni «Crear alcance».
+* **Antes:** si el alcance todavía estaba vacío, quien no tenía permiso veía la pantalla vacía («0 h · Sin servicios incorporados») sin saber por qué.
+* **Ahora:** ve «Todavía no hay alcance. Lo arma {responsable de alcance}. Aquí lo verás cuando lo guarde». También ve que Comercial puede cambiar el responsable con «Reasignar».
+* Prototipo: `newbusiness/BacklogScoper.tsx` (`scopeOwnerName`), `newbusiness/NewBusinessView.tsx`.
+
+### 37.7 Un solo lugar para la etapa de HubSpot
+
+Hallazgo del 15 Dic 2026 (Pao): en la Cotización había **tres** lugares para cambiar la etapa del negocio en HubSpot. Por eso Cata hizo lo mismo dos veces y llegó doble correo (§37.3):
+1. la ventana de «Sincronizar con HubSpot», con un desplegable por servicio;
+2. el desplegable de cada servicio en «Estructura comercial por servicio»;
+3. el botón verde «Marcar como ganada 🏆».
+
+**Decisión de Pao (opción B):** queda **un solo desplegable de etapa por servicio, en la tarjeta de HubSpot** (arriba en la Cotización). Reemplaza la ventana de etapas de §35.
+
+> **Ajuste del mismo día (§37.8):** el desplegable sigue siendo único, pero queda **en el renglón de cada servicio**, en la lista «Servicios». La tarjeta de HubSpot pasó a ser una sola línea.
+
+| Dónde | Antes | Ahora |
+|---|---|---|
+| Tarjeta de HubSpot | Etiqueta con la etapa | **Desplegable de etapa** de cada servicio (solo Comercial y Dirección; los demás ven la etiqueta) |
+| «Sincronizar con HubSpot» | Abría una ventana para cambiar etapas | **Solo trae y envía**: lee las etapas de HubSpot y envía los valores de la cotización. Muestra cuántos negocios leyó y cuántas etapas cambiaron. No cambia etapas |
+| «Estructura comercial por servicio» | Desplegable de etapa | **Solo la etiqueta**, con candado y la ayuda «La etapa se cambia en la tarjeta de HubSpot, arriba» |
+| «Marcar como ganada 🏆» | Botón verde abajo | **Ya no sale si HubSpot está conectado.** Sigue igual en el modo manual sin HubSpot (§12.4) |
+
+**Reglas del desplegable:**
+* **Etapas intermedias** (presentación, ajustes, negociación…): se envían directo a HubSpot, sin ventana.
+* **«Cierre ganado»** cuando el negocio todavía no está ganado: abre la ventana «Confirmar servicios ganados». Ya viene marcado el servicio elegido y los que ya estaban ganados. Por defecto, los no elegidos se dejan en su etapa. Al confirmar, en un solo paso:
+  * los servicios elegidos pasan a «Cierre ganado» en ECO **y** en HubSpot;
+  * salen una celebración, una notificación y un correo (§37.3);
+  * se habilita «Convertir a Cliente & Proyecto».
+  * Si se cancela, no cambia nada.
+* **«Cierre ganado» en otro servicio** de un negocio que ya está ganado: se envía directo, sin ventana y sin celebrar otra vez.
+* **«Información enviada para facturación»** cuenta como ganado (igual que hoy).
+* **«Cierre perdido»:** se envía directo. Si todos los servicios quedan perdidos, el negocio queda «No ganado» (§35.13).
+* **Margen sin aprobar:** si la aprobación de Dirección está pendiente, no deja elegir «Cierre ganado» ni «Información enviada para facturación». Avisa: «Falta la aprobación de Dirección…».
+* Desde HubSpot sigue igual: si Comercial cambia la etapa allá, ECO lo refleja solo (§35.13), sin avisos dobles.
+
+**Backend:**
+* Un solo endpoint para cambiar la etapa de un servicio. Con «Cierre ganado» recibe la lista de servicios ganados y lo que se hace con los demás.
+* Guarda la auditoría (origen ECO, quién y cuándo) y marca `won_notified_at` la primera vez.
+* El botón «Sincronizar» solo lee y envía: nunca cambia etapas.
+
+Prototipo:
+* `newbusiness/NewBusinessView.tsx`: `handleStageChange` y `renderStageControl`. El desplegable está en la tarjeta de HubSpot y la ventana `HubSpotSyncModal` ya no se usa.
+* `auth/DevQaRoleSimulator.tsx`: texto de ayuda.
+
+### 37.8 Cotización más simple: siguiente paso, servicios y detalles internos
+
+Hallazgo del 15 Dic 2026 (Pao): la pestaña Cotización tenía demasiados botones y datos repetidos. No quedaba claro qué hacer en cada momento:
+* el servicio aparecía dos veces (tarjeta de HubSpot y «Estructura comercial»);
+* había tres cajas de totales con la misma cifra;
+* se veían códigos técnicos («Deal: hs-deal-…», «v1», «Precio oficial COP»);
+* los botones estaban repartidos arriba y abajo.
+
+**Ahora la pestaña tiene tres bloques:**
+
+**1. «Siguiente paso»**, arriba. Dice qué toca ahora y trae **el único botón principal**. Es discreto: **solo se destaca (tarjeta con botón) cuando la persona que lo ve tiene algo que pulsar.** Si no, es una línea gris con un punto de color: «**Por cotizar.** Valor, Sheet y margen; luego «Guardar cotización»». No se muestra «Paso N de M».
+
+| Cómo va el negocio | Paso | Qué dice | Botón |
+|---|---|---|---|
+| Sin guardar, editando o desactualizada frente al alcance | 1 | «Por cotizar» (línea discreta) | (el de guardar está abajo, junto a los campos) |
+| Margen o aprobación pendiente | 1 | «Esperando aprobación de Dirección» y el porqué | «Aprobar cotización», solo para quien puede aprobar |
+| Guardada, sin negocios en HubSpot | 2 | **Reemplazado el 16 Dic (§37.15):** un solo módulo «HubSpot · un negocio por servicio» que dice qué va a pasar. Si la empresa no está vinculada, pide vincularla primero | «⟳ Sincronizar con HubSpot» |
+| Con negocios creados | 3 | «Esperando respuesta del cliente: cambia la etapa de cada servicio» | — |
+| Sin HubSpot (modo manual) | 2 | «Cuando el cliente acepte, márcala como ganada» | «Marcar como ganada 🏆» |
+| Ganada | 4 | «¡Ganada! Conviértela en proyecto» | «Convertir a Cliente & Proyecto» |
+| Convertida | 4 | «Ya está en operación» | «Ver proyecto» |
+| No ganada | — | «No ganado» y el motivo | — |
+
+La columna «Paso» es solo para backend: no se muestra. Quien no es Comercial ni Dirección ve la línea discreta, sin botón.
+
+**2. «Servicios».** Una sola lista con el nombre, el valor y el **desplegable de etapa** de cada servicio (§37.7):
+* El estado de HubSpot va **junto al título «Cotización Comercial»** (antes «Cotización Comercial & Pricing Oficial»): punto de color, «HubSpot» ⓘ, empresa, «N de N negocios» y «⟳ Sincronizar con HubSpot». **Cambió el 16 Dic (§37.15):** mientras falten negocios en HubSpot, en vez de esa línea va un solo módulo de HubSpot con el botón «Sincronizar con HubSpot»; la línea vuelve cuando todos los servicios tienen su negocio.
+* La modalidad solo se muestra si la propuesta mezcla proyecto y fee.
+* Las semanas y el código del negocio de HubSpot salen del renglón.
+* **Total:** si no hay fee, una sola línea: «Total de la cotización $X · COP, sin IVA». Con fee siguen las tres cifras (proyectos, fee mensual, valor del contrato). El «Total con IVA 19 %» del Resumen no cambia.
+
+**3. «Detalles internos»:** Sheet de Finanzas, margen, «Requiere aprobación», notas y costos externos.
+* **Abierto y obligatorio mientras se llena o se edita la cotización.** Comercial llena el Sheet y el margen antes de guardar, según el uso de Cata.
+* **Plegado después de guardar.** El título dice solo «Detalles internos». Se abre con «Ver».
+* Quien no puede cotizar ve estos campos inhabilitados.
+
+**Además:**
+* **No hay aviso «Solo lectura».** Comercial y Dirección editan todo. Los líderes y los demás niveles ven los campos inhabilitados, y la línea de «Siguiente paso» dice quién la llena («La llena Comercial (Catalina Tejada)»).
+* El botón «Convertir a Cliente & Proyecto» de la cabecera no sale en la pestaña Cotización, porque ya está en «Siguiente paso». Sigue saliendo en Resumen y Alcance.
+* El mensaje al guardar dice «El siguiente paso está arriba».
+* En «Costos externos y licencias», la explicación pasa a un tooltip ⓘ junto al título, en Alcance («Proveedores o freelance…») y en Cotización («Los agrega el líder en Alcance…»).
+* Menos texto (15 Dic, pedido de Pao):
+  * Quien puede cotizar no ve la barra «Por cotizar»: ya tiene los campos y «Guardar cotización» a la vista. Quien no puede cotizar sigue viendo «Por cotizar. La llena Comercial (nombre).».
+  * En edición, «Servicios» va sin subtítulo. En lectura queda «Valor y etapa de cada servicio. La etapa se cambia aquí.».
+  * ~~El paso «Crea los negocios en HubSpot» va sin ayuda debajo~~ Reemplazado por el módulo de HubSpot (§37.15), que sí dice qué va a pasar.
+  * En el modal «Crear negocios en HubSpot», el aviso de privacidad ya no es una caja fija: es un tooltip ⓘ «Privacidad y separación de datos» junto a «Datos comerciales comunes en HubSpot». La regla no cambia: a HubSpot solo van nombre, empresa, contacto, valor, moneda, pipeline y etapa.
+* **Enlaces que se rescatan de producción** (15 Dic, aprobado por Pao): (1) el nombre de la empresa, junto a «HubSpot» en el título, abre la empresa en HubSpot; (2) cada servicio con negocio creado muestra «Ver en HubSpot ↗», que abre ese negocio; (3) la línea de HubSpot dice «Sincronizado hoy, 8:57 p. m.» (o «15 Dic, 8:57 p. m.» si no es de hoy) con la última sincronización, y «Sincronizar con HubSpot» la renueva (16 Dic: se llama igual que en producción, antes «Actualizar»); (4) con la cotización guardada, «Detalles internos» muestra «Abrir planilla ↗» sin tener que abrirlo. Los enlaces usan el portal de HubSpot de la conexión (en el prototipo es un marcador). No se rescatan los fondos de color grandes ni la etapa repetida en pastilla y desplegable. Con «Editar cotización» pasa lo mismo que en la cabecera: va arriba a la derecha, en la línea del título; en panel angosto queda solo el lápiz.
+* **Tablet y celular** (15 Dic): los totales y las filas de servicios se acomodan al ancho real del panel, no al de la pantalla. Panel angosto (menos de ~576 px, celular o tablet con menú abierto): los tres totales van uno debajo del otro. Más ancho: tres columnas. Las cifras no se parten («$ 32.456.723» siempre en una línea; «/ mes» puede bajar). En la fila del servicio, valor, vigencia y total estimado van a la izquierda y bajan de línea si no caben.
+* **«Ganado» y «No ganado» en la barra** (15 Dic, pedido de Pao: el desplegable de etapa no se entendía como el siguiente paso):
+  * Cuando ya existen los negocios en HubSpot, quien puede cotizar ve «¿El cliente respondió?» con dos botones: **«Ganado 🏆»** y **«No ganado»**.
+  * «Ganado» va en el **verde lima de Uhura** (`#d4ff4a`, token `uhura.lime` del design system; al pasar el mouse `#c5f03a`) con letra morado oscuro (`#140b24`). «No ganado» queda blanco con borde (16 Dic, pedido por Pao).
+  * «Ganado» abre «Confirmar servicios ganados»: todos los servicios vienen marcados y los que se desmarquen pasan a «Cierre perdido». Mismo flujo que §37.7 (un solo festejo y un solo aviso).
+  * «No ganado» pide el motivo y las notas, pasa **todos** los servicios a «Cierre perdido» en HubSpot y deja el negocio en «No ganado» con ese motivo. Si solo se perdió una parte, se usa «Ganado» y se desmarcan los perdidos; el modal lo dice.
+  * Quien no puede cotizar ve «Esperando respuesta del cliente. Lo marca Comercial (nombre)…».
+  * El desplegable de cada servicio sigue, para etapas intermedias (propuesta enviada, negociación). «Cierre ganado» desde ahí sigue abriendo la misma confirmación.
+  * Backend: «No ganado» es un solo cambio de etapa para todos los negocios del grupo, con `loss_reason` y `loss_notes` en la oportunidad; se registra en el historial de sincronización como cambio hecho desde ECO.
+
+**Backend:** no cambia el modelo. El paso se calcula con el estado del negocio, `margin_approval.status`, los negocios de HubSpot creados y si hay servicios ganados o un proyecto convertido. Producción debe mostrar **un solo botón principal** según esa tabla.
+
+Prototipo: `newbusiness/NewBusinessView.tsx` (pestaña Cotización: «Siguiente paso», tarjeta de HubSpot en una línea, renglón del servicio, total y `<details>` de detalles internos).
+
+### 37.9 «Nueva tarea» desde Proyecto › Tareas: Project Lead y Seguidores (15 Dic 2026)
+Producción ya tiene Project Lead y Seguidores en esta ventana; el prototipo no los mostraba (ponía al líder del proyecto sin que se viera y no dejaba agregar seguidores). Se alinea el prototipo y se fija cómo deben verse.
+
+* **Equipo, en dos líneas** (igual que §34.14): arriba **Project Lead** y **Seguidores**; abajo **Colaborador** y **Rol cotizado**.
+* **Project Lead \*:** viene lleno con el **líder del proyecto**, con nombre real y cargo («Paola Monsalve · Product Lead»). Se puede cambiar. Es obligatorio: si falta, «Falta el Project Lead». Ayuda ⓘ: aprueba o devuelve la tarea cuando se entrega.
+* **Seguidores (opcional):** un desplegable «Elige quién la sigue…» y cada persona elegida queda debajo como etiqueta con su foto y una ✕ para quitarla. Luego dice «+ Agregar otro seguidor…». No se ofrecen el Project Lead ni el colaborador de la tarea. Ayuda ⓘ: quedan enterados, sin urgencia (no suman horas, no reciben recordatorios de vencimiento, no la entregan; §13.4).
+* Al editar una tarea se cargan su Project Lead y sus seguidores.
+
+**Backend:** sin cambios de modelo (`project_lead`, `followers`). Producción: ajustar estilos a los del prototipo (desplegables, etiquetas con foto y orden de los campos).
+
+Prototipo: `projects/ProjectTasksTab.tsx` (formulario de tarea del proyecto).
+
+### 37.10 Bolsa de horas por rol al crear tareas, Matriz por rol y salud (15 Dic 2026)
+Decidido por Pao el 15 Dic. Caso: Comercial crea el proyecto con la bolsa general y las horas aprobadas de cada rol (p. ej. Content Creator 30 h, Diseñador gráfico 40 h). Luego Comercial o el líder (p. ej. Diego, con el enlace del proyecto) baja el alcance a tareas y necesita saber cuánto le queda de cada rol.
+
+**1. Medidor en «Nueva tarea» (Proyecto › Tareas)**
+* Debajo de Colaborador y Rol cotizado hay un medidor siempre visible que se actualiza mientras se escriben las horas: «Diseñador gráfico · 20 h de 40 h usadas en el proyecto · te quedan 20 h», con una barra.
+* Colores: **verde** si hay espacio; **ámbar** si con esta tarea se llega al 90 % o más («Con esta tarea: 36 h de 40 h»); **rojo suave** si se pasa («Esta tarea pasa la bolsa del rol por 2 h (42 h de 40 h). Puedes crearla igual»).
+* Rol sin horas aprobadas: rojo suave, «Este rol no tiene horas aprobadas: las N h de esta tarea quedan por fuera de la bolsa. Puedes crearla igual».
+* Proyecto sin horas por rol: nota gris, «Este proyecto no tiene horas aprobadas por rol, así que no hay bolsa con qué comparar». No se pinta nada en rojo.
+* **Nunca bloquea:** «Crear tarea» sigue activo. Reemplaza el aviso anterior («Aviso de presupuesto del rol»), que solo salía cuando ya se había pasado.
+* En el desplegable de rol, cada opción dice «N h aprobadas» (en fee, «al mes») o «sin horas aprobadas».
+
+**2. Qué bolsa se mide**
+* La del **proyecto por rol**: la suma de las horas aprobadas de ese rol en todos los entregables. Ya no se mide por entregable.
+* Planeado = suma de las horas estimadas de las tareas del rol (sin contar la tarea que se edita).
+
+**3. Fee mensual: la bolsa por rol es POR MES**
+* Cada ciclo arranca de cero. En el fee solo cuentan las tareas del ciclo de la tarea (por su `cycle_key` o, si no lo tiene, por su fecha de inicio frente al día de inicio del contrato).
+* **Cada mes se vuelven a crear las mismas actividades del alcance inicial** (la plantilla del primer ciclo; ya existe en `generateCycleTasks`). Las tareas creadas en el mes descuentan de la bolsa de ese mes, no de la del contrato.
+* El medidor dice «… usadas este mes (Diciembre 2026)».
+
+**4. Exceso: solo en la salud del proyecto, sin notificaciones**
+* No se avisa a nadie al crear la tarea.
+* Motor de salud: nueva regla **G-A9 (Atención)**, «Horas X % · Avance Y % · Digital Designer pasa su bolsa por 4 h (46 h de 42 h)» o «… tiene N h en tareas sin horas aprobadas». Solo aplica si ninguna otra regla se activó. Si ya hay otro motivo, el exceso va como motivo secundario. En fee se mide el ciclo actual.
+* En la lista de Proyectos, el proyecto pasa a amarillo («En riesgo / atención») con la nota del rol.
+
+**5. Matriz Horas por Rol**
+* «Horas cotizadas» ahora es la **bolsa aprobada** del rol. Antes era la suma de las tareas, y por eso nunca mostraba exceso.
+* Columna nueva **«Horas planeadas»** (suma de las tareas del rol), en rojo si pasa la bolsa.
+* Aparecen todos los roles con bolsa, aunque no tengan tareas.
+* Rol con tareas u horas pero sin bolsa: etiqueta «Sin horas aprobadas» y estado «Fuera de la bolsa».
+* Estado nuevo **«Planeado de más»** (ámbar): las tareas pasan la bolsa aunque todavía no se hayan ejecutado esas horas.
+* Si registra horas otra persona: sigue la regla del 19 Nov. Las horas cuentan para el rol cotizado de la tarea y para quien las registró.
+  * La persona sale como «no asignado».
+  * Si no es de ese rol (ni de un rol afín), sale «Cubre el rol · su rol: Developer». Si ese rol suyo no tiene horas aprobadas en el proyecto, se agrega «(sin horas aprobadas)».
+* Fee: la Matriz muestra el mes en curso («Mes: Diciembre 2026»). Si ese mes aún no tiene tareas (contrato por renovar), muestra el último mes con tareas.
+* Sin bolsa por rol en el proyecto, las cotizadas se toman de lo planeado (comportamiento anterior).
+
+**6. Actividad de la tarea**
+* Si registra horas alguien que no es el colaborador de la tarea, la línea dice «Registró 2,0 h de ejecución · no es el colaborador asignado».
+
+**Backend**
+* Sin cambios de modelo: se usan `deliverable.role_budgets`, `task.budgeted_role`, `task.cycle_key` y los registros de tiempo.
+* Hay que exponer por proyecto (y en fee, por ciclo) el planeado y la bolsa de cada rol, para el medidor y la Matriz.
+* La regla G-A9 se suma al motor de salud.
+* El umbral del ámbar (90 %) es un valor de configuración.
+
+Prototipo: `tasks/roleBag.ts` (reglas), `projects/ProjectTasksTab.tsx` (medidor), `ProjectsView.tsx` (Matriz y salud en la lista), `health/projectHealthEngine.ts` (G-A9), `TaskDetailModal.tsx` (actividad).
+
+### 37.11 Carpeta de Drive: del negocio al proyecto y al cliente (15 Dic 2026)
+Pedido por Pao el 15 Dic. La carpeta de Drive que se pide al crear el negocio en New Business es donde vive todo. Al principio sirve para bajar el alcance; después, para que Comercial deje los insumos del cliente y el equipo guarde los entregables. Por eso viaja con el proyecto.
+
+**Al crear el negocio (New Business › Nuevo negocio)**
+* «Carpeta Google Drive \*» pasa a ser **obligatoria** (decidido por Pao el 15 Dic). Sin un enlace https completo, «Crear negocio» queda desactivado. Si el enlace está incompleto, dice «Pega el enlace completo de la carpeta (empieza por https://)».
+* La ayuda del campo explica que, si se gana, la carpeta pasa al proyecto y al cliente.
+
+**Al ganar (Convertir a Cliente & Proyecto)**
+* Cada proyecto que nace del negocio hereda `drive_folder_url` del negocio (ya existía en el modelo; ahora se muestra).
+* El cliente guarda la carpeta si no tenía una (`client.drive_folder_url`). Si ya tenía, se conserva la suya.
+* El historial de proyectos del cliente guarda la carpeta de cada proyecto.
+
+**Proyecto creado a mano (Nuevo proyecto, paso 1)**
+* Campo nuevo **«Carpeta de Drive \*»**, obligatorio. En proyectos internos (no facturables) es opcional.
+* Si el cliente ya tiene carpeta, viene propuesta y se puede cambiar por la del proyecto.
+* Sin un enlace válido (https://…) no deja seguir: «Falta: el enlace de la carpeta de Drive».
+
+**Dónde se ve**
+* **Proyecto:** botón **«Ver carpeta»** en la cabecera, junto a «Cronograma cliente». Si el proyecto no tiene carpeta (proyectos viejos o negocios sin enlace), quien puede editar el proyecto ve **«Agregar carpeta»** y pega el enlace ahí mismo.
+* **Cliente:** botón **«Ver carpeta»** en la cabecera, con la carpeta del cliente (o la del proyecto más reciente que tenga). En la tabla de proyectos, columna Documentos, cada proyecto con carpeta muestra **«Carpeta»**.
+
+**Backend**
+* Campo nuevo `client.drive_folder_url` (texto, opcional).
+* `project.drive_folder_url` ya existe: se copia del negocio al convertir, se pide en «Nuevo proyecto» y se edita desde el proyecto.
+* Validación: URL https. No se valida que sea de Drive, por si el cliente usa otra carpeta compartida.
+
+Prototipo: `newbusiness/NewOpportunityModal.tsx` (obligatoria al crear el negocio), `NewProjectModal.tsx` (campo), `TaskFlowPrototype.tsx` (conversión y proyecto manual), `ProjectsView.tsx` («Ver carpeta» / «Agregar carpeta»), `ClientDetailView.tsx` (cliente y tabla), `types.ts`.
+
+### 37.12 «Nuevo proyecto» manual: alcance opcional, horas vendidas y horas por rol (15 Dic 2026)
+> **Actualizado por §37.14:** el alcance y el líder ya no están en este modal; cada líder arma sus entregables en Proyecto › Tareas. Lo demás de esta sección sigue vigente.
+
+Pedido por Pao el 15 Dic. Comercial crea el proyecto a mano con lo que sabe: el cliente, las horas vendidas y, si las tiene, las horas por rol. El alcance (entregables y tareas) lo puede armar después el líder.
+
+**Paso 2 · Alcance**
+* Tarjeta nueva **«Horas aprobadas»**, arriba del alcance:
+  * **«Horas vendidas \*»** (en fee: «Horas vendidas al mes»). Obligatoria, salvo en proyectos internos. Es la bolsa del proyecto («Presupuesto · Bolsa cotizada»). Producción ya la pide como «Horas vendidas»; aquí se conserva.
+  * **«Horas por rol (opcional)»:** filas con rol (catálogo oficial de roles) y horas, «+ Agregar rol» y quitar. Debajo: «Repartidas 40 de 60 h · sin repartir 20 h». Si la suma pasa las vendidas, sale en rojo y no deja seguir. Tampoco deja un rol repetido.
+  * Si se armó alcance: «Usar las del alcance (N h)» llena las horas vendidas y «Tomar las del alcance» llena las horas por rol con lo que suman sus tareas.
+* **El alcance es opcional.** El texto dice «Alcance (opcional)… Si no lo tienes, sigue: el líder lo arma después en el proyecto». Si se arma, siguen las reglas de antes: cada tarea con su rol y cada servicio con sus semanas.
+
+**Paso 3 · Fechas**
+* Proyecto único sin alcance: **«Semanas de producción \*»** se escribe a mano («Sin alcance: escríbelas tú») y la entrega sale de esas semanas en días hábiles desde el inicio. Se recalcula en «Iniciar proyecto» cuando ya hay alcance.
+* El resumen muestra «Horas vendidas: 60 h · 2 roles» y «Alcance: Por definir: lo arma el líder en el proyecto».
+
+**Después de crearlo**
+* El proyecto nace «Por iniciar», con su bolsa de horas, sin entregables ni tareas.
+* La **bolsa por rol** de §37.10 (medidor al crear tareas, Matriz por rol y salud) usa las horas por rol del proyecto. Probado: «Digital Designer · 0 h de 40 h usadas en el proyecto · te quedan 40 h», en verde, y la Matriz con Digital Designer 40 h y Front-End Dev 20 h.
+* **Qué manda:** si el proyecto tiene horas por rol propias, esas son la bolsa (en fee, por mes) y no se suman las de los entregables. Si no tiene, la bolsa es la suma de los entregables, como en §37.10.
+* Corrección de paso: cuando el proyecto no tiene entregables, el medidor ya no usa los roles de relleno del entregable «Ejecución General».
+
+**Backend**
+* `projects.role_budgets` (lista de `{role_name, quoted_hours}`, opcional). En fee, horas por mes.
+* `projects.sold_hours` y `projects.budgeted_hours` = horas vendidas. Sin horas vendidas (internos), las del alcance.
+* Crear el proyecto sin entregables ni tareas es válido.
+
+Prototipo: `NewProjectModal.tsx` (pasos 2 y 3), `tasks/roleBag.ts` (`quotedHoursByRole` con la bolsa del proyecto), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx`, `TaskFlowPrototype.tsx` (`handleAddProject`), `types.ts` (`ProjectSummaryItem.roleBudgets`).
+
+### 37.13 Fee mensual: actividades «Todo el mes» repartidas parejo (15 Dic 2026)
+Decidido por Pao el 15 Dic (opción B). En un fee, la mayoría de actividades se trabajan a diario (publicar, gestionar comentarios, pauta). Ponerlas todas al inicio del mes no es real y llena la primera semana de cada persona.
+
+**Dos formas de trabajar una tarea del fee**
+* **«Todo el mes»:** la agenda reparte sus horas **parejo** en los días hábiles entre el inicio y la fecha límite. Ejemplo: 30 h del 1 al 31 de enero ≈ 1,6 h por día hábil.
+* **«Con fecha»:** algo que se entrega en una fecha (un informe, una campaña). Va como cualquier tarea: en los primeros días con espacio antes de su fecha límite.
+
+**Dónde se marca**
+* Las actividades del alcance del fee nacen en **«Todo el mes»**: al ganar el negocio, al crear el proyecto a mano y en cada ciclo nuevo, que copia la marca.
+* En «Nueva tarea» y «Editar tarea» de un proyecto fee: «¿Cómo se trabaja en el mes?» con dos opciones, «Todo el mes · se reparte parejo por día hábil» y «Con fecha · se entrega en la fecha límite». Una tarea nueva arranca en «Con fecha».
+* Al elegir «Todo el mes», la fecha límite pasa al último día hábil del mes y se muestra «≈ 2,5 h por día durante 12 días hábiles, hasta fin de mes».
+* **Ajuste del 16 Dic (pedido por Pao):** «¿Cómo se trabaja en el mes?» va **antes** de horas y fechas, porque decide la fecha límite.
+  * «Todo el mes»: la fecha límite queda **fija** en el último día hábil del mes (gris, con la etiqueta «· fin de mes»). Si cambia el inicio, sigue al fin del mes de ese inicio.
+  * «Con fecha»: la fecha límite se elige. Al pasar de «Todo el mes» a «Con fecha» vuelve a la de siempre: 5 días hábiles después del inicio.
+  * La diferencia en la agenda: con 20 h del 16 al 31 de diciembre, «Todo el mes» pone ≈ 1,8 h cada día hábil; «Con fecha» las pone en los primeros días con espacio antes de la fecha límite.
+* No se marca en la cotización: es una decisión de operación del líder.
+
+**Regla de la agenda** (`schedule/personalAgenda.ts`, regla 7)
+1. Primero la prioridad, como siempre (Urgente → Alta → Media → Baja).
+2. A igual prioridad, las tareas «Todo el mes» reservan su parte de cada día antes que las tareas con fecha. Las tareas con fecha llenan lo que queda hasta el 80 % del día.
+3. La parte de cada día = horas que faltan ÷ días hábiles que quedan. Si un día no tiene espacio, esa parte pasa a los días siguientes. Lo que no quepa en ningún día es «no cabe» y se avisa, como hoy.
+4. La sobrecarga de la tarjeta «Carga del equipo» se mide en los días en que la agenda ubica cada tarea, no en los primeros días de su ventana (§37.5).
+
+**Comprobado en el prototipo con el fee de Cristar**
+* Sara Rivera (Publicación 30 h, Gestión de comentarios 6 h y Informe mensual 8 h con fecha, del 1 al 31 de enero): Publicación queda en 1,6 h por día y el informe se ubica en los primeros días con espacio. 0 alertas.
+* Si le entra a Sara otra tarea de 20 h del 4 al 8 de enero, cabe: las tareas «Todo el mes» conservan su parte de cada día y la otra tarea llena el resto. 0 alertas y nada queda «no cabe».
+
+**Backend**
+* Campo nuevo `tasks.spread_evenly` (booleano). `true` en las actividades del alcance de un fee; cada ciclo nuevo lo copia.
+* La agenda (`GET /api/agenda`, `GET /api/capacity/check`, `GET /api/projects/:id/load-suggestions`) aplica la regla 7.
+* Mi Día muestra de la tarea «Todo el mes» solo la parte de hoy.
+
+Prototipo: `schedule/personalAgenda.ts`, `schedule/teamLoadAdvisor.ts`, `CapacityAssignWarning.tsx`, `CapacityView.tsx`, `projects/ProjectTasksTab.tsx`, `NewProjectModal.tsx`, `TaskFlowPrototype.tsx` (conversión del fee), `types.ts` (`TaskItem.spreadEvenly`).
+
+### 37.14 Proyecto manual sin alcance ni líder único: cada líder arma sus entregables en Proyecto › Tareas (16 Dic 2026)
+Decidido por Pao el 15 y 16 Dic: «Nuevo proyecto» ya no pide el alcance ni el líder del proyecto. Comercial crea el proyecto con lo que sabe, y cada líder arma sus entregables dentro del proyecto. Un proyecto o un fee puede tener varios líderes (por ejemplo, Esme en un entregable y Diego en otro).
+
+**«Nuevo proyecto» en 2 pasos**
+* «1. Proyecto»: cliente, razón social, nombre, responsable de cliente (opcional), tipo, «Interno · no facturable», carpeta de Drive y brief. **Ya no está «Líder del proyecto».**
+  * Dos columnas parejas: Cliente | Razón social; Nombre | Responsable de cliente; Tipo de proyecto | Carpeta de Drive; y Brief a todo el ancho.
+  * «¿Qué tipo de proyecto es?» es un control de dos partes («Proyecto único» | «Fee mensual») de la altura de un campo. «Interno · no facturable» va en la misma línea del título, a la derecha.
+  * Las descripciones de «Proyecto único», «Fee mensual» e «Interno · no facturable» van en un tooltip (ícono «i»). Títulos, opciones y campos usan el mismo tamaño de letra.
+* «2. Horas y fechas»: tarjeta «Horas aprobadas» (horas vendidas a la izquierda y horas por rol a la derecha, en dos columnas alineadas), valor, fechas y resumen. Las semanas de producción se escriben a mano y la entrega sale de ellas.
+* **«Siguiente» y «Crear proyecto» quedan inactivos** (gris) hasta llenar lo obligatorio. Debajo, en gris, dice qué falta: «Para seguir falta: el nombre del proyecto, el enlace de la carpeta de Drive».
+* El resumen dice «Alcance: Lo arma cada líder en Proyecto › Tareas (catálogo o a la medida)».
+* El proyecto nace «Por iniciar», **sin entregables ni tareas**. Antes, la pestaña Tareas mostraba un entregable falso «Ejecución General» con horas inventadas (Cot: 50 h); ya no existe.
+
+**Líderes del proyecto**
+* El líder de cada tarea es su **Project Lead** (§37.9). Al crear una tarea en un proyecto sin líder, viene quien la crea; al importar del catálogo, quien importa. Se puede cambiar en cada tarea.
+* El encabezado del proyecto muestra «Líderes: Esme, Diego» (los Project Lead de sus tareas, sin repetir). Sin tareas: «Líderes: los define cada entregable».
+* Los proyectos que nacen en New Business y los que ya tienen líder siguen igual.
+
+**Proyecto › Tareas, sin ventana intermedia y con el mismo inicio de New Business**
+* Proyecto vacío: la misma tarjeta de «Alcance» de New Business: «¿Cómo quieres iniciar el alcance?» con **«Importar alcance»** y **«Crear alcance»**.
+  * «Importar alcance» muestra ahí mismo el desplegable del catálogo con «Importar» (se activa al elegir un servicio) y «Cancelar». Sus entregables y tareas entran directo al proyecto, con la bolsa por rol de cada entregable y la persona sugerida por capacidad. Luego el líder los pule: renombra, borra, cambia horas o persona.
+  * «Crear alcance» abre «Nuevo entregable»; las tareas se crean con «+ Tarea» en cada entregable.
+* Proyecto con entregables: botón **«Importar alcance»** en la barra. Abre el mismo desplegable en una franja arriba de los entregables.
+* **Barra de Tareas más limpia (16 Dic, pedido por Pao):** en una sola línea, también en celular.
+  * Búsqueda «Buscar tarea, rol o persona…».
+  * Vistas solo con íconos: «Por entregable», «Kanban» y «Lista». Al pasar el mouse, un tooltip oscuro dice «Vista por entregable», «Vista kanban» o «Vista lista».
+  * «Importar alcance» como ícono de libro, con tooltip «Importar alcance» (o «Cerrar importar alcance» si la franja está abierta).
+  * Una sola acción principal: **«+ Entregable»**. En celular queda solo el «+».
+  * «Bloqueadas» ya no está siempre: aparece solo cuando hay tareas bloqueadas, como ícono de alerta con su número.
+* Botón «Iniciar proyecto» del encabezado: ícono de play blanco en un círculo suave (antes verde) y ayuda en español: «Fija la fecha de arranque y programa las fechas de las tareas del equipo».
+* **Agrega, nunca borra:** se puede importar varias veces.
+* «Nuevo entregable»: «Agrupa tareas. Sus horas son las de las tareas que le crees con «+ Tarea»». La descripción es opcional y se ve en las tarjetas de entregables del Resumen del proyecto.
+* Fechas de las tareas importadas:
+  * Proyecto «Por iniciar»: sin fechas; «Iniciar proyecto» las programa.
+  * Proyecto único ya iniciado: desde hoy (o el inicio, si es futuro) hasta la entrega. Para ubicarlas en sus fases, el líder usa «Ajustar».
+  * Fee: en el mes que se está viendo, como «Todo el mes» (§37.13).
+* Quien no puede crear tareas ve «Lo arma el líder de cada entregable».
+* «Insumos del cliente» no aparece en proyectos internos (no hay cliente que entregue). «Se habilita cuando termine…» aparece en «Nueva tarea» cuando el proyecto ya tiene otra tarea abierta. Ninguna de las dos se quitó.
+
+**Bolsa por rol en «Nueva tarea»**
+* Amarillo cuando la tarea llega al 80 % o más de la bolsa del rol. Si la llena, dice: «Con esta tarea: 20 h de 20 h. Usa toda la bolsa del rol este mes (Diciembre 2026): otra tarea de este rol la pasaría. Es una guía; puedes crearla igual.» Si no la llena: «Quedan X h para otras tareas de este rol».
+* Las horas no aceptan ceros a la izquierda («020» queda «20»).
+
+**Las horas vendidas de Comercial mandan**
+* Si Comercial escribió las horas vendidas al crear el proyecto, el Presupuesto es ese número, aunque lo importado sume otra cosa. Ejemplo: 40 h vendidas y una landing de 27 h dan «Presupuesto 40 h · 27 h asignadas · 13 h disp.».
+* Las horas por rol del proyecto siguen mandando sobre las de los entregables (§37.10, §37.12).
+
+**Para backend**
+* `projects.lead_id` pasa a ser **opcional** en proyectos creados a mano. Quién ve y gestiona el proyecto sale de los Project Lead de sus tareas (`tasks.project_lead_id`), además de Comercial, el responsable de cliente y los niveles que ya lo ven todo. ⚠ Revisar con Indunova qué permisos de producción dependen hoy del líder del proyecto (iniciar proyecto, revisor por defecto, correos de seguimiento).
+* Campo nuevo `projects.sold_hours_fixed` (booleano): `true` cuando Comercial escribió las horas vendidas. Con `true`, `budgeted_hours` = `sold_hours` y no se recalcula con la suma de los entregables.
+* Endpoint para importar un servicio del catálogo a un proyecto existente (por ejemplo `POST /api/projects/:id/import-template` con `template_id`): crea sus entregables (con bolsa por rol) y tareas (rol, horas, persona sugerida, Project Lead = quien importa), sin borrar lo que hay, y devuelve el proyecto. Permiso: el de crear tareas (`can(user, 'create', 'tareas')`).
+* Un proyecto sin entregables no muestra ninguno por defecto.
+* Producción hoy tiene el alcance y el líder dentro de «Nuevo proyecto»: el alcance pasa a la pestaña Tareas y el líder sale del modal.
+
+Prototipo: `NewProjectModal.tsx`, `projects/ProjectScopeImporter.tsx` (nuevo: `scopeFromTemplate` y `ProjectCatalogImportBar`), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx` (encabezado, Presupuesto y catálogo), `TaskFlowPrototype.tsx`, `types.ts` (`ProjectSummaryItem.soldHoursFixed`).
+
+### 37.15 Negocio que Comercial ya creó en HubSpot: elegirlo en «Nuevo negocio» y no pedir «Unir» (16 Dic 2026)
+Caso real (reunión de Pao con Cata, 16 Dic): Lu creó en HubSpot el negocio de 3T Medical antes que en ECO y lo dejó sin valores. Al crear el negocio en ECO, Comercial vinculó la empresa, y en la Cotización igual le tocó «Unir negocio existente» pegando el número. Lo normal sigue igual: Cata crea el negocio cuando le pasan el alcance, y ECO lo crea en HubSpot desde la Cotización. Esto es para cuando alguien se adelanta en HubSpot.
+
+**Tres capas, de la primera a la última**
+1. **Llega solo (ya existe, §35.13).** Un negocio creado directamente en HubSpot debería aparecer en New Business como «De HubSpot · sin alcance en ECO». Revisado en producción (Pao, 16 Dic): hay un solo 3T Medical y ya quedó unido a su negocio de HubSpot. No hay duplicado.
+2. **«Nuevo negocio» pregunta (nuevo).** Al elegir la empresa de HubSpot, ECO muestra sus negocios **abiertos** (sin «Cierre ganado», «Cierre perdido» ni «Información enviada para facturación»):
+   * Título: «Danone S.A. ya tiene un negocio abierto en HubSpot» (o «… 2 negocios abiertos …»), con un tooltip que explica por qué.
+   * Cada negocio: «Usar «Danone - Ecommerce Bonafont»» con su etapa, valor («sin valor» si no tiene), responsable y fecha de creación.
+   * Última opción: «Es otro negocio · ECO lo crea en HubSpot cuando la cotización esté lista».
+   * **Elegir una opción es obligatorio** cuando hay negocios abiertos libres. Mientras no se elija, «Crear negocio» queda inactivo y abajo dice «Elige si es uno de los negocios que ya están en HubSpot».
+   * **Nombre del negocio automático:** lo pone ECO («Propuesta Danone S.A.» o el nombre del negocio de HubSpot elegido) y cambia si se cambia la empresa o el negocio, hasta que la persona lo escriba a mano. Antes, al cambiar de empresa se quedaba el de la primera («Danone S.A. · Propuesta GeoTours Colombia»).
+   * Al elegir uno, el nombre del negocio toma el de HubSpot (si no lo habían cambiado) y aparece: «Al crear los negocios desde la Cotización, el primer servicio queda en «…». No se crea otro.».
+   * Un negocio de HubSpot que ya está en un negocio de ECO sale en gris, «Ya está en ECO», con **«Abrir»**: cierra la ventana y abre ese negocio, para no duplicarlo.
+   * Si la empresa no tiene negocios abiertos, la ventana queda como antes.
+3. **La Cotización no pide «Unir» (nuevo).**
+   * **Sin franja de aviso** (revisado con Pao el 16 Dic: el naranja de alerta, a todo el ancho y en todas las pestañas, parecía un problema y le hablaba también a quien arma el alcance). El dato va donde ya vive HubSpot:
+     * Encabezado del negocio: el chip «HubSpot · Ecommerce Bonafont ↗» (nombre sin la empresa delante; abre el negocio en HubSpot). Al pasar el mouse: «Ya existía en HubSpot («…», etapa). Al crear los negocios, el primer servicio queda en este.». Sin negocio pendiente, el chip muestra la empresa («HubSpot · Danone S.A. ↗») y no el código interno (antes «HubSpot: hs-comp-danone»).
+     * Cotización, línea de HubSpot junto al título: «1 negocio ya existe: Ecommerce Bonafont» en vez de «Sin negocios».
+     * Servicio que lo va a usar (el primero sin negocio y no perdido): «Usará: Ecommerce Bonafont» en vez de «Sin negocio en HubSpot».
+     * La franja naranja queda solo para los que llegaron solos desde HubSpot (§35.13), porque ahí sí hay algo que resolver (unirlo o completarlo).
+   * **Un solo módulo de HubSpot en la Cotización** (16 Dic, Pao: «hoy se ve como dos módulos y debe ser uno solo, que se entienda que se sincroniza o se crea en HubSpot»):
+     * Mientras falten negocios en HubSpot, la línea «HubSpot · empresa · Sin negocios» bajo el título y la barra «Crea los negocios en HubSpot» se reemplazan por **un solo módulo**, igual al de producción: punto naranja, «HubSpot · un negocio por servicio», «Empresa vinculada: GeoTours Colombia ↗ · contacto …» y el botón con ícono de sincronizar **«⟳ Sincronizar con HubSpot»**.
+     * El texto dice qué va a pasar: «Sin negocios todavía. Al sincronizar se crea 1 negocio en «Elaboración de propuesta y cotización», con el valor de la cotización.» / «1 de 2 negocios. Falta 1 negocio: al sincronizar se crea.» / si ya existe: «Se usa «Ecommerce Bonafont», que ya existe en HubSpot, y queda con el valor de la cotización. No se crea otro.» (con más servicios: «El primer servicio usa «…». Para los demás se crean 2 negocios.»). Sin empresa vinculada, el botón se apaga y dice «Primero vincula la empresa de HubSpot».
+     * Cuando todos los servicios tienen su negocio, el módulo se quita y vuelve la línea corta bajo el título («HubSpot · 1 de 1 negocio(s) · Sincronizado … · ⟳ Sincronizar con HubSpot»).
+     * **Una sola palabra: «sincronizar».** El botón se llama «Sincronizar con HubSpot» antes y después de crear los negocios, como en producción. En producción hace las dos cosas: crea los que faltan y trae las etapas de los que existen. La ventana también se llama «Sincronizar con HubSpot» y todos los textos dicen «al sincronizar con HubSpot» (antes «al crear los negocios»).
+     * La ventana que abre se llama «Sincronizar con HubSpot», la lista «Servicios para HubSpot», cada tarjeta muestra el nombre que el negocio tiene en HubSpot y el botón dice «Confirmar: usar el negocio existente →».
+     * Al confirmar: «✅ Se usó el negocio que ya existía, ahora con el valor de la cotización. El negocio queda «Cotizado».» (o «Se creó 1 negocio en HubSpot (1 por servicio) y se usó el negocio que ya existía…»). Nunca dice «se crearon» de uno que ya estaba.
+   * Ventana «Crear negocios en HubSpot»: si la empresa tiene negocios abiertos libres, arriba dice «Danone S.A. ya tiene 2 negocios en HubSpot. En cada servicio elige si usa uno de esos o se crea uno nuevo.», y cada servicio trae **«Negocio en HubSpot: [Crear uno nuevo ▾]»** con la lista de esos negocios. **Reemplaza pegar el número a mano** («Unir negocio existente»).
+   * El negocio elegido en «Nuevo negocio» (o el que llegó solo, §35.13) viene marcado en el primer servicio, «(el de este negocio)». Se puede cambiar a otro servicio o a «Crear uno nuevo».
+   * Un negocio de HubSpot se ofrece a un solo servicio: si ya lo eligió otro servicio de la ventana, o está unido a otro negocio de ECO, no aparece (regla 1:1:1, §12.1).
+   * Cada servicio dice «Usa el que ya existe» o «Se creará en HubSpot», y el botón «Confirmar: 1 nuevo(s) y 1 que ya existe(n) →».
+   * Al confirmar, el negocio que ya existía queda en «Elaboración de propuesta y cotización» si venía de una etapa anterior (Cita programada, Reunión presentación…); si ya iba más adelante, conserva su etapa. ECO le escribe el valor del servicio, como a los nuevos. Si ya estaba ganado, el servicio queda ganado.
+
+**Pendiente de decisión ⚠ (Cata / Ana)**
+* Si el negocio de HubSpot ya está unido a otro negocio de ECO, hoy no se ofrece. Queda pendiente si se agrega «moverlo aquí» (ligado a la pregunta de varias cotizaciones por negocio, reunión del 16 Dic).
+
+**Para backend**
+* Endpoint para listar los negocios de una empresa en HubSpot (por ejemplo `GET /api/hubspot/companies/:id/deals?open=true`), con nombre, etapa, valor, responsable y fecha de creación. Sale de las asociaciones empresa–negocio de HubSpot. Marca los que ya están unidos en ECO (a un negocio por `hubspot_orphan_deal.deal_id` o a un servicio por `hubspot_deal_id`) con el id del negocio de ECO.
+* `hubspot_orphan_deal.source` (nuevo): `'webhook'` (llegó solo, §35.13) o `'nuevo_negocio'` (elegido al crear). Con `'nuevo_negocio'` no se muestra como huérfano ni se ofrece «Únelo con un negocio de ECO».
+* Crear negocio en ECO con un negocio de HubSpot elegido: se guarda igual que el que llega por webhook (§35.13), con `source = 'nuevo_negocio'`. Si después HubSpot cambia la etapa, el webhook lo encuentra por `deal_id` y lo actualiza; no crea otro.
+* «Crear negocios»: por cada servicio, `deal_id` opcional. Con `deal_id`, ECO **actualiza** ese negocio (valor, nombre del servicio si aplica, etapa mínima «Elaboración de propuesta y cotización») en vez de crearlo. Rechazar si ese `deal_id` ya está unido a otro servicio.
+* Producción hoy: «Unir negocio existente» por servicio pide pegar el número (#207). Se reemplaza por la lista.
+
+Prototipo: `newbusiness/NewOpportunityModal.tsx` (bloque «… ya tiene un negocio abierto en HubSpot»), `newbusiness/HubSpotCreateDealsModal.tsx` («Negocio en HubSpot» por servicio; la ventana se monta al abrirla), `newbusiness/NewBusinessView.tsx` (chip de HubSpot, línea de la Cotización, «Usará:» y unión del servicio elegido), `newbusiness/hubspotSimulatedData.ts` (`HUBSPOT_SIMULATED_DEALS`, `getOpenHubspotDealsForCompany`, `stageAtLeastInitial`), `types.ts` (`HubSpotOrphanDeal.source`). Para probar: «Nuevo negocio» › Danone S.A. (tiene «Ecommerce Bonafont» sin valor y «Pauta Q1 2027»).
+
+### 37.16 «Guardar cotización» dice qué falta (16 Dic 2026)
+Pedido por Pao: al pulsar «Guardar cotización» sin el margen operativo no pasaba nada a la vista. El aviso salía arriba de la página, fuera de la pantalla. Regla general: **siempre que falte algo, el sistema lo dice junto al botón y señala el campo.**
+* Junto al botón, en rojo: «No se guardó. Falta el margen operativo (%) de la calculadora.». Si falta más de un dato: «No se guardó. Faltan 3 datos (en rojo):» y la lista.
+* Cada campo que falta queda en rojo con su mensaje debajo (margen: «Falta el margen de la calculadora.»; ya existía para valor, meses y enlace de la calculadora).
+* La pantalla se mueve hasta el primer campo que falta y lo deja listo para escribir (sin animación si la persona pidió reducir movimiento).
+* El aviso se actualiza mientras se corrige y desaparece cuando ya no falta nada.
+* Se revisa todo de una vez: valor, modalidad y meses de cada servicio, moneda, enlace de la calculadora, margen y, si se marcó «Requiere aprobación de Dirección», el motivo. Antes se revisaba por partes y solo se veía el primer faltante.
+* **Para producción:** aplicar el mismo patrón a los demás formularios con «Guardar» o «Crear» (campos con `aria-invalid`, mensaje junto al botón con `role="alert"`). En «Nuevo negocio» y «Nuevo proyecto» el botón queda inactivo y abajo dice qué falta (§37.14, §37.15).
+
+Prototipo: `newbusiness/NewBusinessView.tsx` (`quoteSaveErrors`, `handleSaveQuote`, campo `nb-margen` y pie de la cotización).
+
+### 37.17 Varios responsables del alcance: cualquiera lo arma (16 Dic 2026)
+
+**Qué pasaba en el prototipo:** si un negocio tenía dos responsables del alcance (por ejemplo «Ana María Giraldo, Paola Monsalve»), ninguno de los dos podía armar el alcance. La regla comparaba el nombre de la persona con el texto completo de los dos nombres, y nunca coincidía. Solo funcionaba con un responsable.
+
+**Regla:** todos los responsables del alcance tienen la misma responsabilidad (`leadUserIds`), así que **cualquiera de ellos puede armar y editar el alcance**. Un líder que no es responsable no puede. Si el negocio no tiene responsable, puede cualquier líder. Comercial puede siempre, como antes.
+
+* **Producción ya funciona bien** (confirmado por Pao el 16 Dic): permite varios responsables y todos pueden armar el alcance. El error era solo del prototipo. **No va ticket.**
+
+Prototipo: `auth/permissions.ts` (`canEditOpportunityScoping`).
+
+### 37.18 «Pedir ajuste de alcance» avisa en la campana (16 Dic 2026)
+
+**Qué pasaba en el prototipo:** cuando Comercial pedía un ajuste de alcance, el aviso amarillo salía en Alcance técnico y la tarea volvía a Mi Día, pero a los responsables del alcance no les llegaba nada a la campana (lo notó Pao cuando Cata pidió un ajuste).
+
+**Regla:** al pulsar «Avisar a los líderes», a **cada responsable del alcance** (todos los de `leadUserIds`, menos quien lo pide) le llega un aviso en la campana:
+
+| Campo | Texto |
+|---|---|
+| Título | «Catalina Tejada pide ajustar el alcance de {negocio}» |
+| Detalle | «{nota de Comercial}». Edita los servicios y vuelve a «Marcar alcance listo» para avisar a Comercial. |
+| Al hacer clic | Abre el negocio en la pestaña **Alcance** |
+
+* La ventana para pedir el ajuste y el mensaje de confirmación dicen que el aviso llega a la campana y a Mi Día.
+* **Ya se le había pedido a Indunova** en §31 y §31.3 (19 Nov: «Pedir ajuste de alcance → notificación obligatoria a todos los líderes del alcance») y en §34.1 (solo Comercial lo pide). El prototipo no tenía el aviso; ahora sí.
+* **Producción hoy:** «Pedir ajuste de alcance» no existe (Pao, 16 Dic). **Va en el ticket de mejora** completo: botón, nota obligatoria, el alcance vuelve a «en elaboración», tarea en Mi Día y este aviso.
+
+**Y al revés: «Marcar alcance listo» avisa a Comercial** (16 Dic, Pao: «¿y cuando vuelva a marcarse listo, avisa a Comercial?»). Antes solo salía el mensaje verde en pantalla de quien lo marcaba.
+
+| Cuándo | Título | Detalle |
+|---|---|---|
+| Primera vez | «Alcance listo para cotizar: {negocio}» | «Paola Monsalve marcó el alcance listo (42 h). Ya puedes cotizar.» |
+| Otra vez (tras un ajuste o un cambio) | «Alcance actualizado: {negocio}» | «Paola Monsalve volvió a marcar el alcance listo (se agregó X · se quitó Y · 42 h → 50 h). Revisa y ajusta la cotización.» Si no cambió nada: «… sin cambios en los servicios». |
+
+* Le llega al responsable comercial del negocio (si hay varios, a todos). Si no tiene, a todo Comercial. Quien marca listo no recibe su propio aviso.
+* **Producción ya avisa a Comercial la primera vez** (§33, «la notificación le llegó a Comercial»). Lo nuevo es el aviso «Alcance actualizado» cuando se vuelve a marcar listo, con lo que cambió; va junto con «Pedir ajuste de alcance».
+* Al hacer clic abre la **Cotización** del negocio.
+
+Prototipo: `sections/TaskFlowPrototype.tsx` (`onUpdateOpportunity` de New Business), `types.ts` (`OperationalAlert.opportunityTab`), `newbusiness/NewBusinessView.tsx` (`handleRequestScopeChange`).
+
+### 37.19 Lista de New Business: una sola barra con filtros por etapa e íconos (16 Dic 2026)
+
+Pedido por Pao: «así como prototipamos la visual de Proyectos (la barra de Tareas, §37.14), mejora esta con íconos».
+
+| Antes | Ahora |
+|---|---|
+| Dos módulos: una línea de conteos («0 por dimensionar · 0 en scoping…») y otra con búsqueda, filtros «Todas / En Scoping / Ganadas» y «Tabla / Tarjetas» en texto | **Una sola barra:** búsqueda «Buscar empresa, negocio o contacto…», vistas como íconos (tabla y tarjetas, con tooltip) y debajo **cuatro filtros con ícono y número**: **Abiertos |** En alcance · Ganados · No ganados. Una raya separa «Abiertos» (reúne todo lo abierto) de los demás, para que no parezca una etapa más. Los conteos ya son los filtros. Simplificado con Pao el 16 Dic: se quitaron «Por dimensionar» (quedó dentro de «En alcance»; la columna Estado dice cuál es), «Esperando respuesta» (se ve en «Abiertos») y «Todos» (lo reemplaza la búsqueda). |
+| Se veían todos los negocios | **Por defecto, «Abiertos»** (Pao: «si no, vamos a ver una lista muy grande»): todo lo que aún pide algo (falta el alcance, se cotiza, espera respuesta del cliente o está ganado y falta convertirlo en proyecto). Los no ganados, archivados y ganados ya convertidos se ven con su filtro. **La búsqueda mira todos los negocios**, también los cerrados, sin importar el filtro (mientras se busca, ningún filtro se ve elegido y dice «Buscando en todos los negocios, también los cerrados»). Si un filtro no tiene resultados, dice «Puede estar en otra etapa o ya cerrado. Para encontrar uno en particular, búscalo arriba» y trae «Ver abiertos». |
+| «Todas / En Scoping / Ganadas» («En Scoping» mostraba todo lo no ganado) | Cada filtro es exacto: Abiertos = todo menos `lost`, `archived` y ganados ya convertidos en proyecto; En alcance (antes «En scoping») = `discovery` + `quoting` + `internal_review`; Ganados = `won` + `partial_won`; No ganados = `lost` + `archived`. Cada uno se explica al pasar el mouse. |
+| Filtro elegido en morado sólido, igual a un botón | **Regla global:** el filtro elegido va con fondo suave, texto y borde morado, nunca como botón de acción (`ai-context.md` › Filtros). Se aplicó también a los filtros de estado de tareas, «Principal» de contactos e impuestos del cliente, origen del retrabajo, costos externos y el perfil del equipo. |
+| «Ganada», «Perdida», «¡Ganada! Conviértela», «Marcar como No Ganada» (restos de «oportunidad») | Todo en masculino, porque es «negocio» (#209): «Ganado», «No ganado», «¡Ganado! Conviértelo en proyecto», «Marcar como ganado 🏆», «Marcar como no ganado». |
+| «QA · Webhook HubSpot» y «¿Cómo funciona?» como botones con texto | Íconos con tooltip junto a «+ Nuevo negocio». El de QA es solo del prototipo. |
+| «Plazo del alcance: ~36 h hábiles» en la línea de conteos | Junto a la descripción, bajo el título. |
+| «¿Cómo funciona?» con términos técnicos (`QuoteProposal`, «SOW & Gates») | Cuatro pasos en palabras simples: negocio y brief, alcance, cotización y HubSpot, ganado y proyecto. |
+
+* En celular los filtros se deslizan de lado.
+
+Prototipo: `newbusiness/NewBusinessView.tsx` (lista de negocios, `statusFilter`, `isOppInProgress`); regla de filtros en `ai-context.md`, aplicada en `BoardView.tsx`, `CreateClientModal.tsx`, `EditClientModal.tsx`, `TaskDetailModal.tsx`, `copilot/TeamHumanProfileModal.tsx` y `newbusiness/ExternalResourcesEditor.tsx`.

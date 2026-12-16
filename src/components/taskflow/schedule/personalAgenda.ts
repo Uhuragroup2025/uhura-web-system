@@ -19,6 +19,11 @@
  *      quedan donde estaban (desde su inicio), como historia.
  *   6. Si entra una tarea Urgente o Alta, las de menor prioridad con margen se corren a los días
  *      siguientes de su ventana, solas. Si alguna ya no alcanza, aparece en el aviso.
+ *   7. «Todo el mes» (fee, 15 Dic 2026, §37.13; decidido por Pao): las actividades continuas del fee
+ *      (publicar, gestionar comentarios…) se reparten PAREJO en los días hábiles de su ventana:
+ *      30 h en 19 días ≈ 1,6 h al día. A igual prioridad se ubican antes que las tareas con fecha, que
+ *      llenan lo que queda. Si un día no tiene espacio, su parte pasa a los días siguientes; lo que no
+ *      quepa en ningún día es «no cabe» (regla 3).
  *
  * BACKEND (Indunova): mismo cálculo en `GET /api/agenda?userId&from&to` y en
  * `GET /api/capacity/check` (aviso al asignar). Se recalcula al crear, mover, reasignar o terminar una
@@ -41,6 +46,8 @@ export interface AgendaTask {
   done?: boolean;
   /** Terminadas: horas registradas por día. Si las hay, la tarea se pinta donde se trabajó de verdad. */
   actualByDay?: Map<string, number>;
+  /** «Todo el mes» (regla 7): se reparte parejo en su ventana en vez de llenar los primeros días. */
+  spread?: boolean;
 }
 
 export interface AgendaLate {
@@ -99,6 +106,7 @@ export function planPersonAgenda(
     .filter((x) => x.start && x.due)
     .sort((a, b) =>
       priorityRank(a.t.priority) - priorityRank(b.t.priority) ||
+      Number(Boolean(b.t.spread)) - Number(Boolean(a.t.spread)) || // regla 7: lo continuo reserva su parte del día primero
       a.due.localeCompare(b.due) ||
       a.start.localeCompare(b.start) ||
       (a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0) // orden simple: una tarea nueva («~nueva») queda al final de sus iguales
@@ -115,7 +123,17 @@ export function planPersonAgenda(
     const startsAfterDue = from > due;
     const to = overdue || startsAfterDue ? from : due;
     const days = businessDaysInRange(from, to);
-    // Regla 2: hasta el 85 % de la jornada de cada día
+    // Regla 7: parejo en la ventana. La parte de cada día se recalcula con lo que falta y los días que quedan
+    if (t.spread && days.length > 1) {
+      days.forEach((d, i) => {
+        if (remaining <= 0) return;
+        const share = remaining / (days.length - i);
+        const room = Math.max(0, opts.capacityOf(d) * AGENDA_FILL_RATIO - (byDay.get(d) || 0));
+        const take = Math.min(share, room);
+        if (take > 0.001) { add(t.id, d, take); remaining -= take; }
+      });
+    }
+    // Regla 2: hasta el 80 % de la jornada de cada día (en «todo el mes», solo lo que no cupo parejo)
     days.forEach((d) => {
       if (remaining <= 0) return;
       const room = Math.max(0, opts.capacityOf(d) * AGENDA_FILL_RATIO - (byDay.get(d) || 0));

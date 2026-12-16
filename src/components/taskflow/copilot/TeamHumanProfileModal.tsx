@@ -499,7 +499,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                       onClick={() => setTimeScope('all')}
                       className={`px-2 py-0.5 rounded-lg font-semibold text-[10px] cursor-pointer transition-colors ${
                         timeScope === 'all'
-                          ? 'bg-[#501f92] text-white shadow-2xs'
+                          ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                           : 'bg-[#f8fafc] text-[#64748b] hover:bg-[#e2e8f0]'
                       }`}
                     >
@@ -510,7 +510,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                       onClick={() => setTimeScope('upcoming')}
                       className={`px-2 py-0.5 rounded-lg font-semibold text-[10px] cursor-pointer transition-colors ${
                         timeScope === 'upcoming'
-                          ? 'bg-[#501f92] text-white shadow-2xs'
+                          ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                           : 'bg-[#f8fafc] text-[#64748b] hover:bg-[#e2e8f0]'
                       }`}
                     >

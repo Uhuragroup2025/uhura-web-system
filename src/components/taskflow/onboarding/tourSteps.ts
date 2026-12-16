@@ -369,16 +369,10 @@ const MODULE_GUIDES = {
         body: 'Busca la empresa en HubSpot y trae el negocio. Si no aparece, «Crear sin HubSpot» lo crea a mano.'
       },
       {
-        id: 'pipeline',
-        target: 'nb-pipeline',
-        title: 'Cómo va el embudo',
-        body: 'Cuántos negocios hay por dimensionar, en scoping, esperando respuesta del cliente y ganados. El alcance se entrega en unas 36 horas hábiles.'
-      },
-      {
         id: 'filtros',
         target: 'nb-filtros',
-        title: 'Buscar y filtrar',
-        body: 'Busca por empresa, propuesta o contacto. Elige entre Todas, En Scoping o Ganadas, y míralos en tabla o en tarjetas.'
+        title: 'Filtrar y buscar',
+        body: 'Abiertos muestra los negocios en curso. En alcance, Ganados y No ganados filtran por etapa, con cuántos hay en cada uno. La búsqueda mira todos los negocios, también los cerrados. Míralos en tabla o en tarjetas.'
       },
       {
         id: 'lista',

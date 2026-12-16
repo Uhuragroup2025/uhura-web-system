@@ -1715,6 +1715,9 @@ export const TaskFlowPrototype: React.FC = () => {
       startDate: projectData.startDate,
       endDate: projectData.endDate,
       brief: projectData.brief,
+      driveFolderUrl: projectData.driveFolderUrl || null,
+      roleBudgets: projectData.roleBudgets,
+      soldHoursFixed: projectData.soldHoursFixed,
       deliverables: (projectData.deliverables || []).map((d) => ({
         ...d,
         id: d.id.startsWith('del-new-') ? `del-${newProjectId}-${d.id.slice('del-new-'.length)}` : d.id,
@@ -1782,10 +1785,12 @@ export const TaskFlowPrototype: React.FC = () => {
             quotedValueCOP: formattedValue || '$0',
             realMarginPercent: 42.0,
             trafficLight: 'verde' as const,
-            tag: projectData.projectType === 'fee_monthly' ? 'Fee mensual' : projectData.projectType === 'fixed_project' ? 'Proyecto único' : 'Interno'
+            tag: projectData.projectType === 'fee_monthly' ? 'Fee mensual' : projectData.projectType === 'fixed_project' ? 'Proyecto único' : 'Interno',
+            driveFolderUrl: projectData.driveFolderUrl || null
           };
           return {
             ...cli,
+            driveFolderUrl: cli.driveFolderUrl || projectData.driveFolderUrl || null,
             projectsCount: (cli.projectsCount || 0) + 1,
             activeProjectsCount: (cli.activeProjectsCount || 0) + 1,
             projectsHistory: [newHistoryItem, ...(cli.projectsHistory || [])]
@@ -2088,6 +2093,7 @@ export const TaskFlowPrototype: React.FC = () => {
         projectsToCreate.push(newPrj);
 
         historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
           id: prjId,
           name: projItem.projectName,
           brand: resolvedClientName,
@@ -2127,6 +2133,7 @@ export const TaskFlowPrototype: React.FC = () => {
               completed: false,
               budgetedRole: bItem.roleName,
               budgetedRoleId: bItem.roleId,
+              spreadEvenly: projItem.projectType === 'fee_monthly' || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
               assigneeIds: activityUser ? [activityUser.id] : [],
               assignee: activityUser ? {
                 id: activityUser.id,
@@ -2300,6 +2307,7 @@ export const TaskFlowPrototype: React.FC = () => {
       projectsToCreate.push(newPrjFixed, newPrjFee);
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: fixedProjectId,
         name: fixedName,
         brand: resolvedClientName,
@@ -2311,6 +2319,7 @@ export const TaskFlowPrototype: React.FC = () => {
       });
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: feeProjectId,
         name: feeName,
         brand: resolvedClientName,
@@ -2392,6 +2401,7 @@ export const TaskFlowPrototype: React.FC = () => {
             completed: false,
             budgetedRole: bItem.roleName,
             budgetedRoleId: bItem.roleId,
+            spreadEvenly: true || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
             assigneeIds: activityUser ? [activityUser.id] : [],
             assignee: activityUser ? {
               id: activityUser.id,
@@ -2486,6 +2496,7 @@ export const TaskFlowPrototype: React.FC = () => {
       projectsToCreate.push(newPrj);
 
       historyItemsToCreate.push({
+        driveFolderUrl: opp.driveFolderUrl || null,
         id: newProjectId,
         name: payload.projectName,
         brand: resolvedClientName,
@@ -2523,6 +2534,7 @@ export const TaskFlowPrototype: React.FC = () => {
             completed: false,
             budgetedRole: bItem.roleName,
             budgetedRoleId: bItem.roleId,
+            spreadEvenly: payload.projectType === 'fee_monthly' || undefined, // Fee: las actividades del alcance nacen «Todo el mes» (§37.13)
             assigneeIds: activityUser ? [activityUser.id] : [],
             assignee: activityUser ? {
               id: activityUser.id,
@@ -2580,6 +2592,7 @@ export const TaskFlowPrototype: React.FC = () => {
         status: 'active',
         type: isMixed ? 'Proyecto único' : (payload.projectType === 'fee_monthly' ? 'Fee mensual' : 'Proyecto único'),
         hubspotCompanyId: opp.hubspotCompanyId || undefined,
+        driveFolderUrl: opp.driveFolderUrl || null,
         accountManagerId: defaultAccountManager?.id,
         accountManagerName: defaultAccountManager?.name,
         projectsCount: projectsToCreate.length,
@@ -2640,6 +2653,7 @@ export const TaskFlowPrototype: React.FC = () => {
               return {
                 ...c,
                 hubspotCompanyId: c.hubspotCompanyId || opp.hubspotCompanyId || undefined,
+                driveFolderUrl: c.driveFolderUrl || opp.driveFolderUrl || null,
                 accountManagerId: c.accountManagerName ? c.accountManagerId : defaultAccountManager?.id,
                 accountManagerName: c.accountManagerName || defaultAccountManager?.name,
                 taxEntities: updatedTaxEntities,
@@ -3034,7 +3048,16 @@ export const TaskFlowPrototype: React.FC = () => {
   // Nuevo proyecto solo con `proyectos:create` (líder, system_admin); Comercial crea proyectos al convertir un negocio
   const canCreateProjects = !currentUser || can(currentUser, 'create', 'proyectos');
 
-  const handleAddTask = (newTask: TaskItem) => {
+  // Varias tareas de una vez (§37.2): en un proyecto interno, una tarea por participante. El entregable nuevo
+  // se crea una sola vez y todas quedan en el mismo entregable y el mismo mes.
+  const handleAddTask = (input: TaskItem | TaskItem[]) => {
+    const list = Array.isArray(input) ? input : [input];
+    if (list.length === 0) return;
+    const first = addOneTask(list[0]);
+    list.slice(1).forEach((t) => addOneTask({ ...t, projectId: first.projectId, deliverableId: first.deliverableId, cycleKey: first.cycleKey }));
+  };
+
+  const addOneTask = (newTask: TaskItem): TaskItem => {
     // Queda quién la creó: puede eliminarla mientras no tenga horas ni esté entregada (26 Nov 2026)
     let stamped: TaskItem = newTask.createdByUserId ? newTask : { ...newTask, createdByUserId: currentUser?.id, createdByName: currentUser?.name };
     // Vincular al proyecto y a su entregable (27 Nov 2026). «Nueva tarea» guardaba solo el nombre del entregable
@@ -3075,6 +3098,7 @@ export const TaskFlowPrototype: React.FC = () => {
     }
     setTasks((prev) => [stamped, ...prev]);
     notifyAssignment(stamped, [stamped.assignee, ...(stamped.collaborators || [])].filter(Boolean) as { id?: string; name?: string }[]);
+    return stamped;
   };
 
   // Add user
@@ -3570,7 +3594,7 @@ export const TaskFlowPrototype: React.FC = () => {
                   const alert = activeAlerts.find((a) => a.id === alertId);
                   if (!alert?.opportunityId) { handleSelectView('dashboard'); return; }
                   handleSelectView('new-business');
-                  setNewBusinessFocus({ id: alert.opportunityId, tab: 'cotizacion', nonce: Date.now() });
+                  setNewBusinessFocus({ id: alert.opportunityId, tab: alert.opportunityTab || 'cotizacion', nonce: Date.now() });
                 }}
                 onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
                 onStartTour={startTour}
@@ -3703,6 +3727,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 2. PROYECTOS & JERARQUÍA */}
                 {currentView === 'proyectos' && (
                   <ProjectsView
+                    productTemplates={productTemplates}
                     tasks={tasks}
                     onUpdateAllTasks={handleProjectTasksUpdate}
                     clients={clients}
@@ -3903,6 +3928,80 @@ export const TaskFlowPrototype: React.FC = () => {
                         if (scopeOpen && isDone) return { ...t, status: 'todo', completed: false };
                         return t;
                       }));
+                      // Aviso en la campana cuando Comercial pide un ajuste de alcance (16 Dic 2026, Pao: «Cata pidió
+                      // un ajuste y no me llegó notificación»). Le llega a cada responsable del alcance y abre Alcance.
+                      const prevOpp = opportunities.find((o) => o.id === updatedOpp.id);
+                      const req = updatedOpp.scopeChangeRequest;
+                      if (req && req.requestedAt !== prevOpp?.scopeChangeRequest?.requestedAt) {
+                        const leaders = (updatedOpp.leadUserIds?.length ? updatedOpp.leadUserIds : [updatedOpp.leadUserId])
+                          .filter((id): id is string => Boolean(id) && id !== currentUser?.id);
+                        if (leaders.length) {
+                          const clientName = updatedOpp.prospectAccountName || clients.find((c) => c.id === updatedOpp.clientId)?.name || 'ECO';
+                          setActiveAlerts((prevAlerts) => [
+                            {
+                              id: `alt-scope-change-${updatedOpp.id}-${Date.now()}`,
+                              type: 'REVISIÓN',
+                              title: `${req.requestedByName} pide ajustar el alcance de ${updatedOpp.title}`,
+                              client: clientName,
+                              description: `«${req.note}». Edita los servicios y vuelve a «Marcar alcance listo» para avisar a Comercial.`,
+                              impactLevel: 'alto',
+                              severity: 'high',
+                              read: false,
+                              timeAgo: 'Ahora',
+                              date: 'Hoy',
+                              recipientUserIds: leaders,
+                              opportunityId: updatedOpp.id,
+                              opportunityTab: 'scoping'
+                            },
+                            ...prevAlerts
+                          ]);
+                        }
+                      }
+                      // Aviso a Comercial cuando el alcance se marca listo: la primera vez («ya puedes cotizar») y cada
+                      // vez que se vuelve a marcar tras un ajuste o un cambio (16 Dic 2026, Pao). Abre la Cotización.
+                      const markedReady = Boolean(updatedOpp.scopeReadySignature) && (
+                        updatedOpp.scopeReadySignature !== prevOpp?.scopeReadySignature ||
+                        (Boolean(prevOpp?.scopeChangeRequest) && !updatedOpp.scopeChangeRequest)
+                      );
+                      if (markedReady) {
+                        const ownerNames = (updatedOpp.commercialOwner || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean);
+                        const named = users.filter((u) => ownerNames.includes(u.name.toLowerCase())).map((u) => u.id);
+                        const recipients = (named.length ? named : users.filter((u) => u.accessLevel === 'commercial').map((u) => u.id))
+                          .filter((id) => id !== currentUser?.id);
+                        if (recipients.length) {
+                          const clientName = updatedOpp.prospectAccountName || clients.find((c) => c.id === updatedOpp.clientId)?.name || 'ECO';
+                          const again = Boolean(prevOpp?.scopeReadySignature);
+                          const notice = updatedOpp.scopeUpdateNotice;
+                          const hours = Math.round(updatedOpp.scopeReadyHours || 0);
+                          const changes = again && notice && notice.at !== prevOpp?.scopeUpdateNotice?.at
+                            ? [
+                                notice.added.length ? `se agregó ${notice.added.join(', ')}` : '',
+                                notice.removed.length ? `se quitó ${notice.removed.join(', ')}` : '',
+                                notice.hoursBefore != null ? `${Math.round(notice.hoursBefore)} h → ${Math.round(notice.hoursAfter || 0)} h` : ''
+                              ].filter(Boolean).join(' · ')
+                            : '';
+                          setActiveAlerts((prevAlerts) => [
+                            {
+                              id: `alt-scope-ready-${updatedOpp.id}-${Date.now()}`,
+                              type: 'COTIZAR',
+                              title: again ? `Alcance actualizado: ${updatedOpp.title}` : `Alcance listo para cotizar: ${updatedOpp.title}`,
+                              client: clientName,
+                              description: again
+                                ? `${currentUser?.name || 'El líder'} volvió a marcar el alcance listo${changes ? ` (${changes})` : ' sin cambios en los servicios'}. Revisa y ajusta la cotización.`
+                                : `${currentUser?.name || 'El líder'} marcó el alcance listo (${hours} h). Ya puedes cotizar.`,
+                              impactLevel: 'medio',
+                              severity: 'info',
+                              read: false,
+                              timeAgo: 'Ahora',
+                              date: 'Hoy',
+                              recipientUserIds: recipients,
+                              opportunityId: updatedOpp.id,
+                              opportunityTab: 'cotizacion'
+                            },
+                            ...prevAlerts
+                          ]);
+                        }
+                      }
                       setOpportunities((prev) =>
                         prev.map((o) => (o.id === updatedOpp.id ? updatedOpp : o))
                       );

@@ -242,6 +242,13 @@ disabled:      opacity(0.4), no transform
 - Máximo 1 botón `primary` por sección visual
 - No usar `glass` variant sobre fondos blancos
 
+### Filtros, pestañas y opciones elegidas (regla global, 16 Dic 2026)
+
+El estado **elegido** de un filtro, una pestaña, un selector segmentado o una opción **nunca** usa el morado sólido de un botón `primary`: si no, se confunde con una acción.
+- Elegido: fondo suave `#f5f3ff`, texto `#501f92` y borde o anillo de 1 px `#501f92` (en ECO: `bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]`). Si es solo ícono, puede ser fondo blanco con sombra sobre un carril gris (`bg-[#f1f5f9]`).
+- Sin elegir: fondo blanco o transparente, texto gris `#475569`/`#64748b`.
+- El morado sólido `#501f92` con texto blanco queda **solo** para botones de acción (crear, guardar, confirmar).
+
 ---
 
 ### Badge

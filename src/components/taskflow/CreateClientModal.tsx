@@ -356,7 +356,7 @@ export const CreateClientModal: React.FC<CreateClientModalProps> = ({
                           onClick={() => handleTogglePrimaryTax(idx)}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                             tax.isPrimary
-                              ? 'bg-[#501f92] text-white'
+                              ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                               : 'bg-white text-[#64748b] border border-[#cbd5e1] hover:text-[#501f92]'
                           }`}
                           title="Máximo una entidad principal. Si se desmarca, se tolera ninguna."
@@ -466,7 +466,7 @@ export const CreateClientModal: React.FC<CreateClientModalProps> = ({
                         onClick={() => handleTogglePrimaryContact(idx)}
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
                           contact.isPrimary
-                            ? 'bg-[#501f92] text-white'
+                            ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                             : 'bg-white text-[#64748b] border border-[#cbd5e1] hover:text-[#501f92]'
                         }`}
                         title="Máximo un contacto principal. Si se desmarca, se tolera ninguno."
