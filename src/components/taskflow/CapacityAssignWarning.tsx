@@ -21,19 +21,21 @@ export const CapacityAssignWarning: React.FC<{
   hours: number;
   /** Prioridad de la tarea: una urgente o alta pasa delante de las demás de la persona. */
   priority?: string;
+  /** Fee «Todo el mes» (§37.13): se reparte parejo en la ventana. */
+  spread?: boolean;
   tasks: TaskItem[];
   users: UserItem[];
   absences?: TeamAbsenceEvent[];
   /** La tarea que se está editando (no se cuenta dos veces). */
   excludeTaskId?: string;
   onPick: (user: UserItem) => void;
-}> = ({ personName, role, start, due, hours, priority, tasks, users, absences, excludeTaskId, onPick }) => {
+}> = ({ personName, role, start, due, hours, priority, spread, tasks, users, absences, excludeTaskId, onPick }) => {
   const check = useMemo(() => {
     // Sin fecha de entrega no hay contra qué medir: no se avisa todavía
     if (!personName || personName === '-' || !(hours > 0) || !/^\d{4}-\d{2}-\d{2}/.test(due || '')) return null;
     const ctx = buildLoadContext({ allTasks: tasks, users, absences, excludeTaskIds: excludeTaskId ? new Set([excludeTaskId]) : undefined });
-    return checkAssignment(ctx, { users, personName, role, start: (start || '').slice(0, 10), due: (due || '').slice(0, 10), hours, priority });
-  }, [personName, role, start, due, hours, priority, tasks, users, absences, excludeTaskId]);
+    return checkAssignment(ctx, { users, personName, role, start: (start || '').slice(0, 10), due: (due || '').slice(0, 10), hours, priority, spread });
+  }, [personName, role, start, due, hours, priority, spread, tasks, users, absences, excludeTaskId]);
 
   if (!check || (check.fits && check.displaced.length === 0 && !check.absent)) return null;
   const first = personName!.replace(/\s*\(.*?\)/, '').split(' ')[0];

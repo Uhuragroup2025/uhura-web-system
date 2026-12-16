@@ -1387,9 +1387,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                       </div>
 
                       <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[#0284c7] text-white font-bold flex items-center justify-center shrink-0 shadow-2xs">
-                          {vac.user?.initials || vac.userName.split(' ').map((n) => n[0]).join('').slice(0, 2)}
-                        </div>
+                        {/* Foto de la persona, como en Equipo & Accesos; sin foto, sus iniciales (§37.1). */}
+                        <UserAvatar user={vac.user} name={vac.userName} size="lg" className="shrink-0 shadow-2xs" />
                         <div className="min-w-0 flex-1">
                           <h4 className="text-xs font-bold text-[#0f172a] truncate">
                             {vac.userName}
@@ -1452,9 +1451,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                     className="p-3 rounded-2xl bg-[#fff1f2] border border-[#ffe4e6] flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#db2777] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                        {item.user.initials || 'CV'}
-                      </div>
+                      <UserAvatar user={item.user} size="md" className="shrink-0" />
                       <div className="min-w-0">
                         <p className="font-bold text-[#0f172a] truncate">
                           {item.user.name}

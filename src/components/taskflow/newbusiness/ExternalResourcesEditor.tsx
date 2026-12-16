@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Trash2, Truck, KeyRound } from 'lucide-react';
 import type { ExternalResourceItem } from '../types';
 import { MoneyInput, formatMoneyText } from '../ui/MoneyInput';
+import { InfoTip } from '../ui/InfoTip';
 
 interface ExternalResourcesEditorProps {
   items: ExternalResourceItem[];
@@ -110,14 +111,15 @@ export const ExternalResourcesEditor: React.FC<ExternalResourcesEditorProps> = (
       <div className="flex items-center justify-between gap-2">
         <label className="font-bold text-[#334155] text-xs flex items-center gap-1.5">
           <Truck className="w-3.5 h-3.5 text-[#501f92]" /> Costos externos y licencias
+          <InfoTip label="Costos externos y licencias">
+            {summaryForQuote
+              ? 'Los agrega el líder en Alcance. Súmalos en la calculadora: son costo del proyecto, no horas del equipo.'
+              : 'Proveedores o freelance para necesidades puntuales y licencias que se imputan al proyecto (ej. Claude, un plugin, hosting). Comercial los ve en Cotización para sumarlos a la calculadora. No consumen capacidad del equipo.'}
+          </InfoTip>
         </label>
         {items.length > 0 && <span className="text-[11px] font-bold text-[#0f172a]">Total: {fmt(total, currency)}</span>}
       </div>
-      <p className="text-[10.5px] text-[#64748b]">
-        {summaryForQuote
-          ? 'Los agrega el líder en Alcance. Súmalos en la calculadora: son costo del proyecto, no horas del equipo.'
-          : 'Proveedores o freelance para necesidades puntuales y licencias que se imputan al proyecto (ej. Claude, un plugin, hosting). Comercial los ve en Cotización para sumarlos a la calculadora. No consumen capacidad del equipo.'}
-      </p>
+      {/* La explicación va en el tooltip del título, en Alcance y en Cotización (§37.8) */}
 
       {items.length > 0 && (
         <ul className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0]">

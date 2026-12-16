@@ -7,6 +7,7 @@ import {
   ProjectReworkRound,
   normalizeProjectType
 } from '../types';
+import { roleBagOverruns } from '../tasks/roleBag';
 
 /**
  * Tabla simplificada de festivos oficiales colombianos para cómputo de días hábiles.
@@ -373,6 +374,25 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
       status = 'attention';
       triggeredGuardrail = 'G-A5';
       primaryReason = `Horas ${hoursPct}% · Avance ${progressPct}% · Alerta preventiva de presupuesto de horas`;
+    }
+  }
+
+  // PASO 2b (§37.10): roles que pasan su bolsa de horas (en fee, la del mes). No se notifica a nadie:
+  // queda visible aquí. Si ya hay otro motivo, va como motivo secundario.
+  const overruns = roleBagOverruns(project, tasks, nowStr);
+  if (overruns.length > 0) {
+    const top = overruns[0];
+    const fmt = (h: number) => `${Math.round(h * 10) / 10} h`;
+    const roleText = top.unquoted
+      ? `${top.roleName} tiene ${fmt(top.plannedHours)} en tareas sin horas aprobadas`
+      : `${top.roleName} pasa su bolsa por ${fmt(top.exceededHours)} (${fmt(top.plannedHours)} de ${fmt(top.quotedHours)})`;
+    const more = overruns.length > 1 ? ` y ${overruns.length - 1} rol(es) más` : '';
+    if (!triggeredGuardrail) {
+      status = 'attention';
+      triggeredGuardrail = 'G-A9';
+      primaryReason = `Horas ${hoursPct}% · Avance ${progressPct}% · ${roleText}${more}`;
+    } else if (!secondaryReason) {
+      secondaryReason = `${roleText}${more}`;
     }
   }
 

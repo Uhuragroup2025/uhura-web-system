@@ -30,7 +30,8 @@ import {
   Check,
   FileText,
   Star,
-  Tag
+  Tag,
+  FolderOpen
 } from 'lucide-react';
 import { can } from './auth/permissions';
 import { useAlegra, invoicesForClient, sumCop, receivableCop, invoicedCop, formatCop, formatMillions, ECO_BILLING_LIVE_FROM } from './billing/alegraBilling';
@@ -80,6 +81,8 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   // Métricas con datos reales (clientMetrics.ts): nunca se inventan valores.
   const metrics = useMemo(() => computeClientMetrics(client, projects), [client, projects]);
   const effectiveProjects = metrics.rows;
+  // Carpeta de Drive del cliente (§37.11): la suya o, si no tiene, la del proyecto más reciente con carpeta
+  const clientFolderUrl = client.driveFolderUrl || projects.find((p) => p.driveFolderUrl)?.driveFolderUrl || null;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -182,6 +185,18 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
 
         {/* Action Buttons Toolbar */}
         <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+          {clientFolderUrl && (
+            <a
+              href={clientFolderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#faf5ff] border border-[#cbd5e1] hover:border-[#501f92] text-[#501f92] text-xs font-bold transition-all"
+              title="Carpeta de Drive del cliente: insumos y entregables"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span>Ver carpeta</span>
+            </a>
+          )}
           {/* NUEVO PROYECTO (Primary CTA) */}
           {canNewProject && <button
             onClick={onOpenNewProject}
@@ -675,10 +690,24 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
                         const hasSow = Boolean(onViewProjectSow && sowProjectIds.includes(prj.id));
                         const approval = full?.clientScheduleApproval;
                         const kicked = Boolean(full?.isKickedOff);
-                        if (internal) return <span className="text-[11px] text-[#94a3b8] italic" title="Proyecto interno: sin SOW ni cronograma de cliente">—</span>;
                         const chip = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap';
+                        const folderUrl = full?.driveFolderUrl || prj.driveFolderUrl;
+                        const folderChip = folderUrl ? (
+                          <a
+                            href={folderUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(event) => event.stopPropagation()}
+                            className={`${chip} bg-white hover:bg-[#faf5ff] border-[#e2e8f0] text-[#501f92]`}
+                            title="Carpeta de Drive del proyecto"
+                          >
+                            <FolderOpen className="w-3 h-3" /> Carpeta
+                          </a>
+                        ) : null;
+                        if (internal) return folderChip || <span className="text-[11px] text-[#94a3b8] italic" title="Proyecto interno: sin SOW ni cronograma de cliente">—</span>;
                         return (
                           <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                            {folderChip}
                             {hasSow ? (
                               <button
                                 type="button"
