@@ -6,7 +6,7 @@
 > **Fecha de Actualización:** 07 de noviembre de 2026 (Cronograma calculado al «Iniciar proyecto», rondas de ajuste editables, equipo derivado de tareas, visibilidad de tareas §15.1, arranque en producción §19, Google Chat §18, Google Calendar §20, mascota §21, acceso desde el perfil §16.1.1). Anterior: 04 de noviembre de 2026 (arquitectura 1:1:1 por servicio, ticket #132 y modo desacoplado manual)
 > Este documento consolida las deudas técnicas, relaciones inmutables y reglas de producto identificadas en el QA de **Proyectos, Tareas, New Business, Cotización y Conversión a Proyectos**.
 
-> **REGLAS VIGENTES DE HORAS (30 Nov 2026, confirmadas con Administración el 1 Dic 2026):** jornada de **40 h a la semana** (8 h por día hábil); ECO planea hasta el **80 %** (6,4 h al día); registro con referencia del 80 % y recordatorio **solo al cierre de la semana**; costo por hora = costo mensual ÷ **150 h** (85 % de 176 h, solo para costos). Si una sección anterior dice 42 h, 8,4 h o 85 % de planeación, manda §34.29 y §34.33.
+> **REGLAS VIGENTES DE HORAS (30 Nov 2026, confirmadas con Administración el 1 Dic 2026):** jornada de **40 h a la semana** (8 h por día hábil); ECO planea hasta el **80 %** (6,4 h al día); registro con referencia del 80 % y recordatorio **solo al cierre de la semana**; costo por hora = costo mensual ÷ **150 h** (85 % de 176 h, solo para costos). Si una sección anterior dice 42 h, 8,4 h o 85 % de planeación, manda §34.29 y §34.33. **El 80 % se revisa a finales de marzo de 2027 con datos de enero a marzo (§38).**
 
 > **AVISO DE PRIVACIDAD Y GOBERNANZA:**
 > La documentación pública define reglas, estructuras y comportamientos. La identidad nominal de colaboradores, correos, relaciones de reporte, calendarios individuales y crosswalk con backend se administra exclusivamente mediante **Equipo Canónico Privado**.
@@ -2955,3 +2955,49 @@ Pedido por Pao: «así como prototipamos la visual de Proyectos (la barra de Tar
 * En celular los filtros se deslizan de lado.
 
 Prototipo: `newbusiness/NewBusinessView.tsx` (lista de negocios, `statusFilter`, `isOppInProgress`); regla de filtros en `ai-context.md`, aplicada en `BoardView.tsx`, `CreateClientModal.tsx`, `EditClientModal.tsx`, `TaskDetailModal.tsx`, `copilot/TeamHumanProfileModal.tsx` y `newbusiness/ExternalResourcesEditor.tsx`.
+
+## 38. Acuerdo del 80 % con Ana: qué medir desde enero para revisarlo en marzo de 2027 (16 Dic 2026)
+
+Acuerdo de Ana (Dirección) del 3 Dic 2026, con copia a Laura (Administración). Hasta ahora no estaba documentado.
+
+### 38.1 El acuerdo
+* ECO arranca planeando al **80 %** de la jornada (§34.29). Al equipo se le comunica su jornada de 8 h, y no es un tope: si alguien termina antes, adelanta tareas (Mi Día le muestra las próximas).
+* **A finales de marzo de 2027** se revisa con tres meses de datos (enero, febrero y marzo). Se sube a **85 %** si se cumplen **las dos** condiciones:
+  1. **Entregas a tiempo:** al menos el **85 % de las tareas** se entrega en la fecha que calculó ECO.
+  2. **Tiempo de gestión:** el tiempo que no va a tareas (correos, reuniones) queda **por debajo del 15 %** del tiempo registrado.
+* Pasar a 85 % es cambiar **un solo valor de configuración** (`PLANNING_RATIO`, §34.18 y §34.29). No se toca código.
+* Enero de 2027 es además el mes de ensayo de los indicadores de rentabilidad (ORBIT_PRODUCT_STATUS §35.7).
+
+### 38.2 Qué tiene que medir producción desde el 1 de enero de 2027
+
+**1. Entregas a tiempo**
+
+| Qué | Regla |
+|---|---|
+| Fecha que calculó ECO | La fecha límite que ECO le puso a la tarea al programarla («Iniciar proyecto» o al crearla). Se guarda aparte de la fecha límite vigente (por ejemplo `tasks.eco_due_date`), porque si alguien mueve la fecha a mano, el indicador debe seguir comparando con la que calculó ECO. Si producción ya guarda una fecha parecida, se usa esa. |
+| Tarea entregada a tiempo | Pasó a entregada (o a aprobada, si no tiene revisión) **ese día o antes**. |
+| Qué tareas cuentan | Las que se entregaron en el mes, en proyectos de clientes. No cuentan las de proyectos internos ni las canceladas. |
+| Indicador | Tareas a tiempo ÷ tareas que cuentan, por mes y acumulado. Meta: **85 %**. |
+
+**2. Tiempo de gestión**
+
+| Qué | Regla |
+|---|---|
+| Dónde se carga | Ana pidió que el tiempo de gestión (correos, reuniones) se cargue a los **proyectos internos** (§31.3): las reuniones de equipo en «Rituales del equipo» (§37.2). |
+| Indicador | Horas registradas en los proyectos internos de gestión ÷ horas registradas en total, por mes, por persona y para todo el equipo. Meta: **menos del 15 %**. |
+| ⚠ Por confirmar con Ana | Qué proyectos internos cuentan como gestión: ¿solo «Rituales del equipo» y los administrativos, o también «New Business · Prospección» e «Innovación y retos»? ¿Y los seguimientos de un cliente, que hoy se cargan al proyecto de ese cliente («Gestión y seguimiento con el cliente», §31.3)? |
+
+**3. Costo de la holgura (pedido de Ana para Dirección y Finanzas)**
+
+| Qué | Regla |
+|---|---|
+| Qué muestra | Cada mes, en Dirección y Finanzas, **cuánto cuesta planear al 80 % en vez de al 85 %**: las horas que quedan sin planear por esa diferencia, valoradas al costo por hora de cada persona. |
+| Cálculo propuesto | Por persona: capacidad neta del mes (sin festivos ni ausencias) × (85 % − 80 %) × costo por hora (costo mensual ÷ 150 h, §34.33). Se suma para todo el equipo. Con 176 h al mes, son unas 8,8 h por persona. |
+| ⚠ Por confirmar con Ana | Que ese sea el cálculo que espera. |
+| Quién lo ve | Los mismos que hoy ven Dirección y Finanzas. El costo por persona solo con el permiso de salarios (§34.33). |
+
+### 38.3 Para backend
+* Guardar la fecha que calculó ECO en cada tarea desde el 1 Ene 2027 (o confirmar qué campo de producción ya la tiene).
+* Exponer los tres indicadores por mes (enero, febrero y marzo de 2027), para la revisión del 23 Mar 2027.
+* No hace falta pantalla nueva para los dos primeros: basta con poder consultarlos (por ejemplo, un reporte en Dirección y Finanzas o un export). El costo de la holgura sí va en Dirección y Finanzas, como pidió Ana.
+* Este acuerdo todavía no está en el prototipo. Es solo documentación.
