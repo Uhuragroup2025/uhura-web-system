@@ -604,7 +604,7 @@ Para no bloquear New Business cuando la app privada de HubSpot esté caída o si
 * **Pantalla de ingreso (13 Nov 2026, prototipo: `auth/LoginScreen.tsx`, se ve con `?login=1` o al cerrar sesión).** Fondo degradado a pantalla completa (lila → blanco → lila). Computador: a la izquierda un panel morado con bordes redondeados con el saludo «¡Hola, soy ECO!» en Playfair Display itálica (fuente de acento de ECO) y «Somos el Espacio de Creación y Operaciones de Uhura» (E, C y O resaltadas en lima), más ECO animado; a la derecha el formulario directamente sobre el fondo, sin tarjeta. Celular: solo el formulario con el logo arriba y un ECO animado pequeño encima. **ECO animado** (`auth/AnimatedEco.tsx`, sprite de 6 poses `src/assets/images/eco/eco-walk-sprite.webp`) reemplaza la imagen fija del panel: entra caminando desde fuera del panel (pasos alternados con leve rebote) se pone las manos en la cintura y guiña (lo mismo al terminar cada paseo); cada 2,5–4 s hace algo distinto (guiña, mira de frente o da un paseo corto de ida y vuelta, volteándose al regresar); guiña al pulsar «Ingresar» (~0,65 s antes de entrar) y se pone de frente si falta un dato. Con «reducir movimiento» activo (`prefers-reduced-motion`) queda quieto. Campos «Usuario» (`login_username`) y «Contraseña» con botón para mostrarla; botón «Ingresar». «¿Olvidaste tu contraseña?» muestra: pedirle a Administración una contraseña temporal (sin autoservicio por correo mientras no exista el buzón de notificaciones). Si la cuenta tiene `must_change_password`, el siguiente paso es «Crea tu contraseña» (nueva + confirmación, mínimo 8 caracteres) antes de entrar. Errores en línea, sin revelar si el usuario existe. Pie: «Uhura Group · ECO» (no el nombre del proveedor).
 
 ### 16.2 Gobernanza de Perfil Personal (`Mi Perfil`) y Vacaciones
-* **Autoservicio limitado:** Cualquier usuario autenticado puede consultar y editar **únicamente su propio perfil** (`user_id == request.user.id`), restringido a los campos `hobbies` (pasatiempos e intereses) y `personal_dream` (sueño o meta personal).
+* **Autoservicio limitado:** Cualquier usuario autenticado puede consultar y editar **únicamente su propio perfil** (`user_id == request.user.id`), restringido a los campos `hobbies` (pasatiempos e intereses), `personal_dream` (sueño o meta personal) y `pet_names` (mascotas; ya existe en la Ficha humana de producción, ver §36.6, 12 Dic 2026).
 * **Restricción de edición cruzada:** Ningún rol (incluidos `leader` o `system_admin`) puede editar perfiles de terceros desde `Mi Perfil` o `La Colonia`; la edición de perfiles de otros colaboradores es exclusiva del **Administrador desde `Equipo & Accesos`**.
 * **Vacaciones:** El campo de vacaciones en `Mi Perfil` es de solo lectura en autoservicio y se sincroniza automáticamente desde **Google Calendar / Equipo & Accesos**.
 
@@ -2263,7 +2263,7 @@ Pedido de Uhura: cuando alguien entra a ECO por primera vez, una guía le muestr
 * Los textos de cada paso están en `onboarding/tourSteps.ts`. Uhura puede ajustarlos.
 
 ### 36.4 Al terminar
-* «Terminar» (o cerrar en el último paso) guarda `users.induction_completed_at` con la fecha y hora. En Equipo & Accesos la persona pasa a «Completa» con la fecha.
+* «Terminar» (o cerrar en el último paso) guarda la guía de Mi Día como terminada. **Reemplazado el 14 Dic 2026 (§36.9):** la inducción ya no queda completa aquí, sino cuando la persona termina también la guía de cada módulo al que tiene acceso. Antes: «guarda `users.induction_completed_at`».
 * Saltarla no guarda nada en el backend. Que no vuelva a abrirse sola es una preferencia del navegador (`localStorage`, clave `orbit_tour_skipped_{userId}`). En otro dispositivo vuelve a salir hasta que la termine.
 
 ### 36.5 Referencia en el prototipo
@@ -2278,13 +2278,14 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 
 | # | Pantalla | Qué pide | Dónde se guarda | Obligatorio |
 |---|---|---|---|---|
-| 1 | «¡Bienvenido/a a ECO, {nombre}!» | Nada. ECO se presenta en primera persona: «Soy ECO y mi nombre viene de Espacio de Creación y Operaciones…» y cierra, en negrita y separada del párrafo, con «Pero primero quiero conocerte. ¿Me cuentas un poco de ti?». Botón «Empezar». | — | — |
-| 2 | «¿Cuáles son tus gustos y pasatiempos?» | Pocos gustos sugeridos, en palabras cortas con emoji, tono Gen Z y los deportes repartidos (📺 K-dramas, ⚽ Fútbol, 🍥 Anime, 🎤 Conciertos, 💪 Gym, 🎮 Gaming, ✈️ Viajar, 📚 Leer, 🎾 Tennis, 🏖️ Playa, 🎧 Podcasts, ☕ Café; el emoji es solo visual y se guarda el nombre), en burbujas pequeñas, y un campo para que cada quien escriba los suyos. Las opciones son solo los sugeridos y lo que la persona escriba: los gustos que ya tenía en su perfil no se muestran como opciones (no deben verse frases de otras personas). Todas las burbujas empiezan sin marcar. Al tocar una se pone blanca y sube a «tu constelación»; al tocarla allá se quita. Solo se guardan los que quedan en la constelación y reemplazan los gustos que tenía el perfil. Se guardan en un solo texto separado por comas; una coma dentro de paréntesis no separa («viajar (pulseras, collares)» es un solo gusto). | `users.hobbies` | Sí |
+| 1 | «¡Hola, {nombre}!» y debajo «Te doy la bienvenida a ECO» (saludo sin género: ECO no sabe si la persona es mujer u hombre y no lo adivina por el nombre; cambio del 12 Dic 2026, antes decía «¡Bienvenido/a a ECO, {nombre}!») | Nada. ECO se presenta en primera persona: «Soy ECO y mi nombre viene de Espacio de Creación y Operaciones…» y cierra, en negrita y separada del párrafo, con «Pero primero quiero conocerte. ¿Me cuentas un poco de ti?». Botón «Empezar». | — | — |
+| 2 | «¿Cuáles son tus gustos y pasatiempos?» | Pocos gustos sugeridos, en palabras cortas con emoji, tono Gen Z y los deportes repartidos (📺 K-dramas, ⚽ Fútbol, 🍥 Anime, 🎤 Conciertos, 💪 Gym, 🎮 Gaming, ✈️ Viajar, 📚 Leer, 🎾 Tennis, 🏖️ Playa, 🎧 Podcasts, ☕ Café; el emoji es solo visual y se guarda el nombre), en burbujas pequeñas, y debajo un **campo de texto libre** «Cuéntalo a tu manera» (no solo etiquetas: se puede escribir «armar Lego, ver memes y estudiar en las mañanas» y **queda como texto, no se vuelve burbuja**; crece hasta unas 5 líneas; cambio del 13 Dic 2026, antes lo escrito se volvía burbuja). El campo empieza vacío. Las burbujas son solo los sugeridos y empiezan sin marcar; al tocar una se pone blanca y sube a «tu constelación», y al tocarla allá se quita. **Se guarda un solo texto:** las burbujas elegidas que no estén ya escritas en el campo, y después el texto del campo tal cual (p. ej. «Gym, Playa, armar Lego, ver memes y estudiar en las mañanas»). Basta con una burbuja o con texto para seguir. **Reemplaza los gustos que tenía el perfil** (decisión de Uhura, 13 Dic 2026); después se editan en «Editar mi perfil». Al mostrarlo (carnet y «La Colonia en vivo»), los gustos sugeridos salen como burbujas con emoji y el resto con las palabras de la persona; la Ficha humana y Mi perfil lo muestran como texto, igual que hoy. | `users.hobbies` | Sí |
 | 3 | «¿Cuál es tu propósito o sueño?» | Texto. | `users.personal_dream` | Sí |
 | 4 | «¿Tienes mascotas? ¿Cómo se llaman?» | Texto, o el botón «No tengo mascotas» (guarda vacío y pasa a la siguiente). | `users.pet_names` | Una de las dos |
-| 5 | «¡Listo! Así te verá el equipo» | Vista previa de su Ficha humana como «Carnet de la Colonia» (nombre, rol, área, ciudad, cumpleaños, fecha de ingreso, hasta 6 gustos y «+N más», propósito y mascotas; al pie «✦ Este soy yo en Uhura» y el año de ingreso) y el botón «Conocer ECO». | — | — |
+| 5 | «¡Listo! Así te verá el equipo» | Vista previa de su Ficha humana como «Carnet de la Colonia» (nombre, rol, área, ciudad, cumpleaños, fecha de ingreso, las burbujas de gustos que eligió y debajo su texto, propósito y mascotas; al pie «✦ Este soy yo en Uhura» y el año de ingreso) y el botón «Conocer ECO». | — | — |
 
-* Si la persona ya tenía datos, los campos vienen llenos y solo los confirma.
+* **Si la persona ya tenía datos (13 Dic 2026):** propósito y mascotas vienen llenos con lo que ya tenía en su Ficha humana de producción. Si da «Siguiente» sin tocar nada, queda igual; si escribe algo nuevo, eso reemplaza lo anterior (es lo que ve antes de guardar). «No tengo mascotas» deja las mascotas vacías. Los gustos empiezan vacíos y lo que elija y escriba reemplaza lo anterior.
+* **Mismos campos de producción:** pasatiempos, propósito y mascotas ya existen en la Ficha humana (`/app/equipo/fichas/`: «Pasatiempos e intereses», «Mi propósito y/o sueño es…» y «Mascotas»). `hobbies`, `personal_dream` y `pet_names` son los nombres del prototipo: la bienvenida lee y escribe esos mismos campos de producción, sin crear campos nuevos ni copiar datos. Si producción tiene un límite de caracteres, prevalece el de producción.
 * Sin gustos o sin propósito, «Siguiente» queda deshabilitado y se explica por qué. La bienvenida no se puede saltar.
 * **«Conocer ECO»** guarda las tres respuestas y `users.welcome_completed_at` (fecha y hora), abre Mi Día y arranca la guía de bienvenida (§36), **aunque la inducción ya estuviera completa**. Al terminar la guía queda «Inducción completa» (`users.induction_completed_at`, §36.4), como hoy.
 * Mientras la bienvenida está abierta no salen la guía, las guías de los módulos (§36.7) ni la mascota flotante.
@@ -2313,12 +2314,13 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 **QA de diseño (12 Dic 2026).** Ajustes para que la bienvenida cumpla lo que pide Apple y la norma de accesibilidad WCAG AA:
 * **Contraste:** todo texto sobre el cielo mide al menos 4,5:1. En la bienvenida, el texto va en blanco pleno y el cielo lleva una penumbra violeta suave justo detrás de la letra (antes, «Antes de empezar…» bajaba a 2,9:1; ahora mide al menos 6,6:1).
 * **Colores de marca:** «Empezar», «Siguiente», las burbujas elegidas, «No tengo mascotas» y «Atrás» usan su color de marca (morado o gris lila). En el prototipo, una regla vieja de la hoja de estilos los volvía casi negros; la bienvenida quedó por fuera de esa regla.
-* **Área para tocar:** las burbujas de gustos, el «+» y «No tengo mascotas» se pueden tocar en al menos 44 px de alto, aunque se vean más pequeños.
+* **Área para tocar:** las burbujas de gustos y «No tengo mascotas» se pueden tocar en al menos 44 px de alto, aunque se vean más pequeños.
 * **Teclado y lector de pantalla:** Tab da la vuelta dentro de la bienvenida y no se va a la app de atrás. Al cambiar de pantalla, el foco va a la pregunta (o al campo donde se escribe) y se anuncia «Paso {n} de 5».
 * **Salida:** al tocar «Conocer ECO», la bienvenida se desvanece en medio segundo y aparece Mi Día con la guía (amanecer → app).
 
 **Datos nuevos**
 * `users.welcome_completed_at` (fecha y hora, vacía por defecto).
+* **`users.pet_names` (texto, vacío por defecto) — ya existe en producción; no se crea un campo nuevo (corregido 13 Dic 2026).** Producción ya guarda las mascotas en la Ficha humana (`/app/equipo/fichas/`, «Mascotas»). `pet_names` es solo el nombre en el prototipo: la bienvenida y el perfil escriben en **ese mismo campo de producción**, con el nombre técnico que ya tenga. Lo llena la pantalla 4 de la bienvenida («No tengo mascotas» = vacío) y la persona lo edita después en su Ficha humana («Editar mi perfil» → «🐾 Mascotas»), igual que `hobbies` y `personal_dream` (autoservicio, §16.2); si producción todavía no deja que la persona edite sus mascotas, solo se agrega a ese autoservicio. El administrador también lo edita desde Equipo & Accesos. Se muestra en la Ficha humana (si está vacío, solo la persona dueña ve la invitación a llenarlo), en La Colonia y en el carnet. Texto libre, máximo 200 caracteres (si producción ya tiene otro límite, prevalece el de producción).
 * `org.welcome_launch_at` (fecha y hora de la organización, vacía por defecto).
 * **Regla:** la bienvenida sale si `welcome_completed_at` está vacío o es anterior a `org.welcome_launch_at`.
 * **Cuándo se revisa la regla (aclarado el 12 Dic 2026):** cada vez que la persona carga cualquier pantalla de ECO (abre la app o la PWA, recarga o cambia de módulo), no solo al iniciar sesión. Así, quien ya tiene la sesión abierta **no tiene que cerrarla**: después del lanzamiento, en la siguiente pantalla que cargue, ECO la lleva a la bienvenida. No hace falta que aparezca encima de una pantalla que la persona ya tiene abierta.
@@ -2341,7 +2343,7 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 ### 36.7 Guías de cada módulo (12 Dic 2026)
 Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre su pantalla real.
 * **Cuándo aparece:** la primera vez que la persona entra a un módulo, después de un instante, se abre su guía, **solo si ya terminó la guía de bienvenida** (`users.induction_completed_at` lleno). Si la bienvenida está pendiente, va primero la bienvenida y la del módulo espera. **Si la persona saltó la guía de bienvenida, las de los módulos no se abren solas** (QA de diseño, 12 Dic 2026): no se le llena el recorrido de guías sueltas y las tiene en su foto. Cuando termine la guía de bienvenida, vuelven a abrirse solas.
-* **Saltar o terminar** la da por vista: no vuelve a abrirse sola en ese módulo. No marca la inducción (eso lo hace solo la bienvenida, §36.4). Se guarda como preferencia del navegador (`localStorage`, clave `orbit_guide_seen_{userId}_{módulo}`), igual que «saltar» la bienvenida.
+* **Saltar o terminar** la da por vista: no vuelve a abrirse sola en ese módulo. **Cambio del 14 Dic 2026 (§36.9):** «Terminar» sí cuenta para la inducción; «Saltar» no. Se guarda como preferencia del navegador (`localStorage`, clave `orbit_guide_seen_{userId}_{módulo}`), igual que «saltar» la bienvenida.
 * **Repetirla:** desde la foto › «Ver la guía de {módulo}». En un módulo con guía, la de bienvenida queda como «Guía de bienvenida de ECO».
 * **Cómo se ve:** la misma burbuja de §36.2, con la etiqueta «Guía · {módulo} · {n} de {total}». El primer paso va centrado («Así funciona {módulo}») y los siguientes resaltan partes de la pantalla tal como se ve al entrar, sin abrir nada.
 * **Pasos que no aplican se saltan solos:** si la persona no tiene un botón (por ejemplo, «Nuevo equipo» para quien solo ve Hardware) o una parte no está en su pantalla (por ejemplo, «Horas sin asignar» solo en la vista Organización), ese paso no sale.
@@ -2361,7 +2363,106 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 | La Colonia | Cumpleaños y aniversarios · Jugar en La Colonia · Racha del equipo · Las fichas |
 
 * Los textos están en `onboarding/tourSteps.ts` (`MODULE_GUIDES`). Uhura puede ajustarlos.
-* El último paso de la guía de bienvenida avisa que cada módulo tiene su guía.
+* El último paso de la guía de bienvenida avisa que cada módulo tiene su guía y cuántas le faltan para completar la inducción (§36.9).
+
+### 36.8 Efecto «wow» de la bienvenida (12 Dic 2026, propuesta)
+Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equipo, no solo un formulario. Son 5 mejoras sobre la bienvenida de §36.6. **Es una propuesta en evaluación (rama `uhura/bienvenida-wow-2026-12-12`)**: se pide a Indunova por separado, después de la bienvenida básica, y cada una se puede hacer o dejar sola.
+
+| # | Qué es | Dónde | Cómo funciona |
+|---|---|---|---|
+| 1 | «Eres la persona #N en llegar a la Colonia» | Última pantalla (carnet) | El texto de arriba dice «Eres la persona #N en llegar a la Colonia» y el carnet lleva una etiqueta lima «#N en llegar» junto a «✦ Este soy yo en Uhura». N = personas que ya terminaron la bienvenida en esta ronda + 1. (No se muestra «de M»: el total de la sesión lo decide quien proyecta, ver #5.) |
+| 2 | Confeti | Última pantalla | Al aparecer el carnet cae una lluvia de confeti en colores de marca (lima, violeta, cian, lavanda, morado y blanco), una sola vez, en unos 3 segundos. No tapa los botones. |
+| 3 | «Guardar mi carnet» | Última pantalla | Botón debajo del carnet. Crea una imagen PNG del carnet (nombre `carnet-colonia-{nombre}.png`). En el celular abre «Compartir» (WhatsApp, Instagram, galería); en computador la descarga. Si falla, dice «No se pudo guardar. Tómale una captura de pantalla.» Reemplaza el texto «📸 Tómale una captura…». |
+| 4 | ECO reacciona a tus gustos | Pantalla de gustos (la misma donde los elige) | Una burbuja blanca debajo de ECO, sobre la pregunta. Antes de elegir dice «Toca uno y te digo qué pienso 👀». **Cada vez que la persona toca un gusto sugerido**, ECO responde con la frase de ese gusto (ver tabla). Si quita el último que eligió, responde al que queda de último; si quita todos, vuelve al texto inicial. Lo que escribe en «Cuéntalo a tu manera» no cambia la burbuja de ECO: es texto libre, no una burbuja (13 Dic 2026). (Ajuste de Uhura, 12 Dic 2026: antes salía en la pantalla siguiente.) |
+| 5 | «La Colonia en vivo» | Pestaña aparte, para proyectar | Pantalla 16:9 para la sesión del lanzamiento: contador grande «N de M ya llegaron a la Colonia», barra de avance, la constelación del equipo (cada persona es una estrella que se enciende con su foto y nombre al terminar la bienvenida, unidas en el orden de llegada) y los mini carnets de las 3 personas que acaban de llegar (foto, nombre, cargo y área, 3 gustos con emoji y el propósito). Cuando llegan todos los que cuentan ese día: lluvia grande de confeti (unos 5 s, una sola vez) y en el centro «¡Toda la Colonia llegó! 🎉 · {M} de {M} · Le damos la bienvenida a todo el equipo»; luego el encabezado queda con «¡Toda la Colonia llegó!». No hay confeti por cada persona que llega (solo el brillo de su estrella). |
+
+**Frases de ECO (#4)** — Uhura puede ajustarlas:
+
+| Gusto | Frase |
+|---|---|
+| K-dramas | ¿Fan de los K-dramas? 📺 Yo también, sin spoilers. |
+| Fútbol | ¿Fútbol? ⚽ Ya tenemos tema para el lunes. |
+| Anime | ¿Anime? 🍥 Tenemos que hablar de eso. |
+| Conciertos | ¿Conciertos? 🎤 Avísame del próximo. |
+| Gym | ¿Gym? 💪 Yo también entreno: cargando horas. |
+| Gaming | ¿Gaming? 🎮 Respeto total. |
+| Viajar | ¿Viajar? ✈️ Llévame en la maleta. |
+| Leer | ¿Leer? 📚 Me caes muy bien. |
+| Tennis | ¿Tennis? 🎾 Buen saque. |
+| Playa | ¿Playa? 🏖️ Yo también sueño con vacaciones. |
+| Podcasts | ¿Podcasts? 🎧 Pásame tu favorito. |
+| Café | ¿Café? ☕ Somos dos. |
+
+**«La Colonia en vivo» (#5)**
+* **Quién la abre:** solo **system_admin**, con el botón «Abrir «La Colonia en vivo»» de la franja «Bienvenida lanzada el…» (Equipo & Accesos › Directorio). Se abre en una pestaña nueva para ponerla en pantalla completa en el proyector o en la llamada.
+* **De dónde lee:** personas no inactivas con `welcome_completed_at` igual o posterior a `org.welcome_launch_at`, en orden de llegada, con sus gustos y propósito. Se refresca sola cada pocos segundos (en producción basta con consultar cada 3–5 s; no hace falta tiempo real).
+* **Solo muestra lo que la persona ya compartió en su carnet** (nada de horas, cargas ni datos de clientes).
+* **Diseño para proyector (QA de diseño, 12 Dic 2026; solo de pantalla, sin backend):**
+  * Todo escala con el tamaño de la pantalla. A 1920×1080, título de ~64 px, contador de ~128 px y ningún texto de contenido por debajo de ~18 px.
+  * Estrellas encendidas de ~85 px con el nombre debajo, unidas por una línea punteada lima bien visible.
+  * **Quien acaba de llegar sale en grande**: foto, «#N en llegar», nombre, cargo, gustos y propósito. Las dos llegadas anteriores van más pequeñas, con su número.
+  * **Antes de la primera llegada**, en el centro: «Abran ECO y lleguen a la Colonia ✦» y la dirección app.uhuragroup.com.
+  * **Final:** ECO celebrando (con la apariencia vigente: en diciembre, la de Navidad), el mensaje y el confeti, sobre un recuadro casi transparente.
+  * El propósito va en texto normal entre «…», sin cursiva (regla de marca: Montserrat nunca en cursiva). Lo mismo en el carnet.
+  * Los botones del pie se esconden solos si nadie mueve el mouse en 3 s, y el cursor también.
+* **Quién cuenta (12 Dic 2026):** el contador es «N de M», donde M = las personas que se esperan ese día:
+  * **Inactivas** (ya no trabajan en Uhura): no aparecen. Ejemplo: Luisa Fernanda Urazán, inactiva en Equipo & Accesos.
+  * **De vacaciones ese día** (estado «De vacaciones» del perfil, con fechas): salen como estrella tenue con 🏖️ y no cuentan.
+  * **Marcados al lanzar (cambio del 12 Dic 2026):** la ventana «¿Lanzar la bienvenida al equipo?» de Equipo & Accesos trae la lista del equipo activo con casillas: «¿Alguien no cuenta en «La Colonia en vivo»?». El system_admin marca **una sola vez**, antes de la sesión, a quien no estará (por ejemplo, un socio). Quien está de vacaciones aparece marcado y no se puede cambiar. Después del lanzamiento, el aviso «No cuentan en vivo: …» en Equipo & Accesos permite corregir la lista sin relanzar. Marcar a alguien **no le quita la bienvenida**: solo lo saca del conteo.
+  * **La pantalla en vivo no tiene controles para esto.** Antes tenía un botón «¿Quién cuenta hoy?» para elegir en el momento; se quitó por ser un paso innecesario el día de la sesión.
+  * Si alguien que no contaba igual hace su bienvenida, se enciende y pasa a contar.
+
+**Datos nuevos para backend**
+* **Número de llegada (#1):** al guardar `welcome_completed_at` de esta ronda, el backend asigna `welcome_arrival_number` (siguiente número de la ronda) y lo devuelve. Así dos personas que terminan a la vez no quedan con el mismo número. Se reinicia en cada lanzamiento.
+* **Pantalla en vivo (#5):** un endpoint de lectura solo para system_admin con la lista del equipo activo (id, nombre, foto, cargo, área, si está de vacaciones hoy) y las llegadas de la ronda (gustos, propósito, número y hora). Ese endpoint también devuelve quién no cuenta en esta ronda.
+* **Quién no cuenta:** `org.welcome_launch_excluded_user_ids` (lista de ids), se guarda junto con `org.welcome_launch_at` al lanzar y se puede editar después, solo system_admin. Se vacía o reemplaza en cada lanzamiento nuevo. En el prototipo, `eco_welcome_launch_excluded` en el navegador.
+* **#2, #3 y #4 son solo de pantalla:** no guardan nada nuevo. La imagen del carnet (#3) se crea en el navegador; no se sube al servidor.
+
+**Accesibilidad y movimiento:** con «reducir movimiento» del sistema, el confeti no sale y las demás animaciones quedan quietas. La reacción de ECO es texto normal (lo leen los lectores de pantalla). «Guardar mi carnet» avisa el resultado con texto, no solo con color.
+
+**Teclado en celular (12 Dic 2026, probado en iPhone):** al llegar a «¿Cuál es tu propósito?» o «¿Tienes mascotas?», en celular el teclado **no se abre solo** (tapaba el campo); se abre cuando la persona toca el campo. Mientras la persona escribe (el campo tiene el foco), ECO se esconde y la pregunta y el campo suben a la parte de arriba, encima del teclado; si el iPhone informa el alto visible, «Siguiente» también queda encima. Al cerrar el teclado (✓) o tocar «Siguiente», la pantalla vuelve a la normalidad de inmediato. Corrección del mismo día: la primera versión adivinaba el teclado solo por el alto de la pantalla y en iPhone se quedaba congelada a media pantalla al cerrarlo. En computador, el cursor sigue entrando solo al campo. Solo de pantalla, sin backend.
+
+**Probado en el prototipo:** la pantalla de gustos con la burbuja de ECO cabe sin scroll (375×667 se reduce al 85 %). La pantalla del carnet, con el botón y la etiqueta nuevos, sigue cabiendo sin scroll (375×667 se reduce al 75 %, 375×812 y 1280×800). La imagen guardada sale completa: foto, datos, gustos, propósito, mascotas y «#N en llegar».
+
+**Referencia en el prototipo:** `onboarding/WelcomeFlow.tsx` (número, confeti, «Guardar mi carnet» con `html-to-image` y reacción de ECO en la pantalla de gustos), `onboarding/welcome.ts` (`arrivalNumber`, `ecoReaction`, ruta de la pantalla en vivo), `onboarding/ColoniaLiveWindow.tsx` (pantalla en vivo), `main.tsx` (ruta `?app=eco&colonia-vivo=1`), `UsersView.tsx` (botón y quién no cuenta, en la ventana de lanzamiento), `index.css` (animaciones). En el prototipo, la pantalla en vivo lee las respuestas guardadas en el navegador y tiene un botón «Simular llegadas (solo prototipo)» para verla con todo el equipo; ese botón y sus datos de ejemplo no van a producción.
+
+### 36.9 La inducción queda completa con todas las guías (14 Dic 2026)
+Decisión de Uhura (14 Dic 2026), al revisar la entrega de Indunova (ticket #229): la inducción no termina con la guía de Mi Día. **Queda completa cuando la persona termina la guía de Mi Día y la guía de cada módulo al que tiene acceso.** Reemplaza lo dicho en §36.4 y §36.7.
+
+**Qué guías le tocan a cada persona:** la de Mi Día y la de cada módulo de §36.7 que ve en su menú, según su nivel de acceso (la misma regla de permisos del menú). En el prototipo:
+
+| Nivel de acceso | Guías | Cuáles |
+|---|---|---|
+| Colaborador | 5 | Mi Día, Proyectos, Tareas, Capacidad, La Colonia |
+| Líder | 8 | Las del colaborador + New Business, Clientes, Servicios |
+| Administrador del sistema | 12 | Todas: además Dirección y Finanzas, Equipo & Accesos, Licencias y Hardware |
+
+Producción usa sus propios permisos por nivel: la lista sale de lo que cada persona ve en su menú, no de esta tabla.
+
+**Reglas**
+* **Solo cuenta «Terminar».** «Saltar» cierra la guía y hace que no vuelva a abrirse sola en ese módulo, pero esa guía sigue pendiente.
+* **Con la última guía que le faltaba**, el backend guarda `users.induction_completed_at` y en Equipo & Accesos la persona pasa a «Completa» con la fecha.
+* **Cuándo se abren solas:** igual que antes (§36.7). La de Mi Día, al entrar con la inducción pendiente o después de «Conocer ECO». La de cada módulo, la primera vez que entra a él, solo si ya terminó la de Mi Día.
+* **Quien ya tenía la inducción completa** (con la regla anterior o marcada a mano por el comité) sigue completa. No se le vuelve a pedir nada.
+* **Si a una persona le dan acceso a un módulo nuevo** después de completar la inducción, la inducción sigue completa. La guía del módulo nuevo se abre sola la primera vez que entra, como siempre.
+* «Marcar completa» y «Desmarcar» del comité en Equipo & Accesos siguen igual.
+
+**Lo que ve la persona**
+* En su foto, arriba a la derecha, el recuadro **«Tu inducción · {n} de {total} guías»** con una barra de avance y «Te faltan:» con un botón por cada guía pendiente. Al tocarlo, ECO abre ese módulo y su guía. El recuadro desaparece cuando la inducción queda completa.
+* El último paso de la guía de Mi Día dice: «La primera vez que entres a los otros {N} módulos que tienes, te muestro cómo funciona, igual que aquí. Tu inducción queda completa cuando termines todas las guías. En tu foto ves cuáles te faltan.» Si no tiene otros módulos: «Tu inducción queda completa.»
+
+**Lo que ve el comité:** en Equipo & Accesos, columna «Inducción», debajo de «Pendiente» sale «{n} de {total} guías». Al pasar el mouse muestra cuáles le faltan.
+
+**Datos nuevos para backend**
+* `users.guides_completed`: las guías terminadas, cada una con su fecha. Clave `mi-dia` o la del módulo (`proyectos`, `tareas`, `capacidad`, `finanzas`, `usuarios`, `licencias`, `hardware`, `new-business`, `clientes`, `plantillas-producto`, `la-colonia`). Debe guardarse en el servidor, no solo en el navegador, para que cuente en cualquier dispositivo y lo vea el comité.
+* `users.induction_completed_at` se llena sola cuando están todas las guías que le tocan.
+* Que no vuelva a abrirse sola después de «Saltar» sigue siendo preferencia del navegador (`orbit_tour_skipped_{userId}`, `orbit_guide_seen_{userId}_{módulo}`).
+
+**Para producción:** depende de que estén las guías de cada módulo (Parte C del ticket #229). Mientras no estén, producción sigue marcando la inducción al terminar la guía de Mi Día.
+
+**Probado en el prototipo (14 Dic 2026):** con Paola (líder) la foto mostró «0 de 8 guías». Después de terminar Mi Día, mostró «1 de 8» y el último paso decía «los otros 7 módulos». Después de terminar Tareas desde «Te faltan», mostró «2 de 8». Como administrador del sistema, en Equipo & Accesos salió Paola «Pendiente · 2 de 8 guías», un colaborador «0 de 5» y Luisa (nivel «Relación con clientes») «0 de 9», porque ese nivel ve otros módulos. Una prueba de la regla con los tres niveles confirmó que con una guía pendiente la inducción no se completa, con todas sí, y que quien ya la tenía completa sigue así.
+
+**Referencia en el prototipo:** `onboarding/tourSteps.ts` (`requiredGuides`, `inductionProgress`, texto del último paso), `TaskFlowPrototype.tsx` (`completeGuide`, `openPendingGuide`), `TaskflowHeader.tsx` (recuadro «Tu inducción»), `UsersView.tsx` (columna Inducción), `types.ts` (`guidesCompleted`).
 
 ## 37. Ronda del 14 Dic 2026 (rama `uhura/ronda-2026-12-14`)
 

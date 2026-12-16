@@ -536,6 +536,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               type="text"
               value={petNames}
               onChange={(e) => setPetNames(e.target.value)}
+              maxLength={200}
               placeholder="Ej: Max y Luna"
               className="w-full px-3.5 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-xs text-[#0f172a] focus:outline-none focus:ring-2 focus:ring-[#8a4dff] transition-all"
             />

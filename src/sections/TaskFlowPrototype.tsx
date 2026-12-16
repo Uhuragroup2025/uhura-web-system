@@ -113,6 +113,7 @@ import { formatMillions } from '../utils/formatters';
 import { GuidedTour } from '../components/taskflow/onboarding/GuidedTour';
 import { WelcomeFlow } from '../components/taskflow/onboarding/WelcomeFlow';
 import {
+  arrivalNumber,
   needsWelcome,
   saveWelcomeProfile,
   useWelcomeLaunchAt,
@@ -123,9 +124,11 @@ import {
   buildModuleGuide,
   buildTourSteps,
   hasSeenModuleGuide,
+  inductionProgress,
   isModuleGuideView,
   markModuleGuideSeen,
   tourSkippedKey,
+  WELCOME_GUIDE_KEY,
   type ModuleGuideView
 } from '../components/taskflow/onboarding/tourSteps';
 const PRIORITY_LABEL_ES: Record<string, string> = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' };
@@ -3128,11 +3131,18 @@ export const TaskFlowPrototype: React.FC = () => {
   const welcomeUser = withWelcomeProfile(users.find((u) => u.id === currentUser.id) || currentUser);
   const welcomeOpen = needsWelcome(welcomeUser, welcomeLaunchAt);
 
-  // Guías de ECO (§36). «welcome» = bienvenida en Mi Día (marca la inducción); el resto = guía de un módulo.
+  // Guías de ECO (§36). «welcome» = guía de Mi Día; el resto = guía de un módulo. La inducción queda completa
+  // cuando la persona termina la de Mi Día y la de cada módulo al que tiene acceso (§36.9, 14 Dic 2026).
   const [activeGuide, setActiveGuide] = useState<'welcome' | ModuleGuideView | null>(null);
   const tourOpen = activeGuide !== null;
-  // Usuarios de prueba del Simulador QA que no están en la lista: su guía terminada se recuerda aquí.
-  const tourDoneIds = useRef<Set<string>>(new Set());
+  // Usuarios de prueba del Simulador QA que no están en la lista: sus guías terminadas se recuerdan aquí.
+  const [extraGuides, setExtraGuides] = useState<Record<string, Record<string, string>>>({});
+  const meForGuides = users.find((u) => u.id === currentUser.id) || currentUser;
+  const guidesOf = (u: UserItem) => ({ ...(u.guidesCompleted || {}), ...(extraGuides[u.id] || {}) });
+  const myInduction = inductionProgress(
+    { guidesCompleted: guidesOf(meForGuides), inductionCompletedAt: meForGuides.inductionCompletedAt },
+    (view) => canAccessModule(currentUser, view)
+  );
   const tourSteps = useMemo(
     () => buildTourSteps(currentUser, (m) => canAccessModule(currentUser, m)),
     [currentUser]
@@ -3150,10 +3160,14 @@ export const TaskFlowPrototype: React.FC = () => {
   const startModuleGuide = () => {
     if (isModuleGuideView(currentView)) setActiveGuide(currentView);
   };
-  // ¿La bienvenida está pendiente? (inducción sin completar y no la saltó en este navegador)
-  const isWelcomePending = () => {
+  // ¿Terminó la guía de Mi Día? (no basta con saltarla). Quien ya tenía la inducción completa también.
+  const hasFinishedTour = () => {
     const me = users.find((u) => u.id === currentUser.id) || currentUser;
-    if (me.inductionCompletedAt || tourDoneIds.current.has(currentUser.id)) return false;
+    return Boolean(me.inductionCompletedAt) || Boolean(guidesOf(me)[WELCOME_GUIDE_KEY]);
+  };
+  // ¿La guía de Mi Día está pendiente? (sin terminar y no la saltó en este navegador)
+  const isWelcomePending = () => {
+    if (hasFinishedTour()) return false;
     try {
       return localStorage.getItem(tourSkippedKey(currentUser.id)) !== '1';
     } catch {
@@ -3169,11 +3183,6 @@ export const TaskFlowPrototype: React.FC = () => {
     // Solo al cambiar de persona (Simulador QA o nuevo ingreso).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser.id]);
-  // ¿Terminó la guía de bienvenida? (no basta con saltarla)
-  const hasFinishedTour = () => {
-    const me = users.find((u) => u.id === currentUser.id) || currentUser;
-    return Boolean(me.inductionCompletedAt) || tourDoneIds.current.has(currentUser.id);
-  };
   // Guía de un módulo: se abre sola la primera vez que la persona entra a ese módulo, solo si ya terminó la guía
   // de bienvenida. Quien la saltó no recibe guías sueltas en cada módulo: las tiene en su foto (QA de diseño, 12 Dic 2026).
   useEffect(() => {
@@ -3193,22 +3202,48 @@ export const TaskFlowPrototype: React.FC = () => {
     setCurrentUser((prev) => ({ ...prev, ...patch }));
     startTour();
   };
+  // «Terminar» una guía la cuenta para la inducción; con la última que le faltaba, la inducción queda completa (§36.9).
+  const completeGuide = (key: string) => {
+    const me = users.find((u) => u.id === currentUser.id) || currentUser;
+    const at = new Date().toISOString();
+    const previous = guidesOf(me);
+    const guidesCompleted = { ...previous, [key]: previous[key] || at };
+    const progress = inductionProgress(
+      { guidesCompleted, inductionCompletedAt: me.inductionCompletedAt },
+      (view) => canAccessModule(currentUser, view)
+    );
+    const patch = {
+      guidesCompleted,
+      ...(progress.complete && !me.inductionCompletedAt ? { inductionCompletedAt: at } : {})
+    };
+    setExtraGuides((prev) => ({ ...prev, [currentUser.id]: guidesCompleted }));
+    handleUpdateUser({ ...me, ...patch });
+    setCurrentUser((prev) => ({ ...prev, ...patch }));
+  };
+  // Abre una guía que le falta (desde la foto): la de Mi Día o la de un módulo, en su pantalla.
+  const openPendingGuide = (key: string) => {
+    if (key === WELCOME_GUIDE_KEY) {
+      startTour();
+      return;
+    }
+    if (!isModuleGuideView(key)) return;
+    handleSelectView(key);
+    window.setTimeout(() => setActiveGuide(key), 350);
+  };
   const finishTour = () => {
     if (activeGuide && activeGuide !== 'welcome') {
       markModuleGuideSeen(currentUser.id, activeGuide);
+      completeGuide(activeGuide);
       setActiveGuide(null);
       return;
     }
     setActiveGuide(null);
-    const completedAt = new Date().toISOString();
-    tourDoneIds.current.add(currentUser.id);
-    const me = users.find((u) => u.id === currentUser.id) || currentUser;
-    handleUpdateUser({ ...me, inductionCompletedAt: completedAt });
-    setCurrentUser((prev) => ({ ...prev, inductionCompletedAt: completedAt }));
+    completeGuide(WELCOME_GUIDE_KEY);
   };
   const skipTour = () => {
     if (activeGuide && activeGuide !== 'welcome') {
-      // Saltar la guía de un módulo también la da por vista: se puede repetir desde la foto.
+      // Saltar la guía de un módulo hace que no vuelva a abrirse sola, pero no cuenta para la inducción:
+      // queda en «Te faltan» en la foto (§36.9).
       markModuleGuideSeen(currentUser.id, activeGuide);
       setActiveGuide(null);
       return;
@@ -3563,6 +3598,8 @@ export const TaskFlowPrototype: React.FC = () => {
                 }}
                 onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
                 onStartTour={startTour}
+                inductionProgress={myInduction}
+                onOpenPendingGuide={openPendingGuide}
                 moduleGuideLabel={currentModuleGuide?.name}
                 onStartModuleGuide={currentModuleGuide ? startModuleGuide : undefined}
                 onSelectTask={(task) => {
@@ -4339,7 +4376,14 @@ export const TaskFlowPrototype: React.FC = () => {
         />
       )}
 
-      {welcomeOpen && <WelcomeFlow key={currentUser.id} user={welcomeUser} onComplete={completeWelcome} />}
+      {welcomeOpen && (
+        <WelcomeFlow
+          key={currentUser.id}
+          user={welcomeUser}
+          onComplete={completeWelcome}
+          arrival={arrivalNumber(users.map(withWelcomeProfile), welcomeLaunchAt, currentUser.id)}
+        />
+      )}
 
       <DevQaRoleSimulator
         currentUser={currentUser}

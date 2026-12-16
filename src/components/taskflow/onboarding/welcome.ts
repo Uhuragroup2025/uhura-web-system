@@ -29,16 +29,54 @@ export function getWelcomeLaunchAt(): string | null {
   }
 }
 
+/**
+ * Personas que no cuentan en «La Colonia en vivo» en esta ronda (por ejemplo, un socio que no estará en la sesión).
+ * Se marcan una vez al lanzar la bienvenida, en Equipo & Accesos. Inactivos y personas de vacaciones ya quedan fuera
+ * solos, sin marcarlos. Si alguien marcado igual hace su bienvenida, se enciende y cuenta.
+ * Producción: `org.welcome_launch_excluded_user_ids`, junto a `org.welcome_launch_at`.
+ */
+const LAUNCH_EXCLUDED_KEY = 'eco_welcome_launch_excluded';
+
+export function getLaunchExcluded(): string[] {
+  try {
+    const raw = localStorage.getItem(LAUNCH_EXCLUDED_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setLaunchExcluded(ids: string[]): void {
+  try {
+    localStorage.setItem(LAUNCH_EXCLUDED_KEY, JSON.stringify(ids));
+  } catch {
+    /* sin almacenamiento */
+  }
+  window.dispatchEvent(new CustomEvent(LAUNCH_EVENT));
+}
+
 /** «Lanzar bienvenida al equipo»: solo system_admin (la UI lo restringe; en producción, el backend). */
-export function launchWelcome(): string {
+export function launchWelcome(excluded: string[] = []): string {
   const at = new Date().toISOString();
   try {
     localStorage.setItem(LAUNCH_KEY, at);
+    localStorage.setItem(LAUNCH_EXCLUDED_KEY, JSON.stringify(excluded));
   } catch {
     /* sin almacenamiento */
   }
   window.dispatchEvent(new CustomEvent(LAUNCH_EVENT));
   return at;
+}
+
+/** Quién no cuenta en la ronda actual, siempre al día. */
+export function useLaunchExcluded(): string[] {
+  const [ids, setIds] = useState<string[]>(() => getLaunchExcluded());
+  useEffect(() => {
+    const on = () => setIds(getLaunchExcluded());
+    window.addEventListener(LAUNCH_EVENT, on);
+    return () => window.removeEventListener(LAUNCH_EVENT, on);
+  }, []);
+  return ids;
 }
 
 /** Fecha del último lanzamiento, siempre al día (también si se lanza desde otra pantalla). */
@@ -137,3 +175,74 @@ export function splitHobbies(text: string | undefined): string[] {
 }
 
 export const joinHobbies = (items: string[]) => items.join(', ');
+
+/**
+ * Para mostrar los gustos: los sugeridos van como burbujas con emoji y el resto, con las palabras de la persona.
+ * Los gustos son texto libre (no solo etiquetas): «armar Lego, ver memes y estudiar en las mañanas».
+ */
+export function describeHobbies(text: string | undefined): { tags: string[]; rest: string } {
+  const items = splitHobbies(text);
+  return {
+    tags: items.filter((i) => hobbyEmoji(i)),
+    rest: items.filter((i) => !hobbyEmoji(i)).join(', ')
+  };
+}
+
+/* ───────────── Efecto wow del lanzamiento (12 Dic 2026, §36.6) ───────────── */
+
+/** ¿Hizo la bienvenida en esta ronda? (después del último lanzamiento, o alguna vez si no se ha lanzado). */
+export function arrivedSinceLaunch(user: UserItem, launchAt: string | null): boolean {
+  if (!user.welcomeCompletedAt) return false;
+  if (!launchAt) return true;
+  return new Date(user.welcomeCompletedAt).getTime() >= new Date(launchAt).getTime();
+}
+
+/**
+ * «Eres la persona #N en llegar a la Colonia»: cuántas personas (activas o invitadas) ya hicieron la bienvenida en esta
+ * ronda, más quien la está terminando. En producción, el backend da el número al guardar `welcome_completed_at`
+ * (así dos personas que terminan a la vez no quedan con el mismo).
+ */
+export function arrivalNumber(users: UserItem[], launchAt: string | null, meId: string): { n: number; total: number } {
+  const active = users.filter((u) => u.status !== 'Inactive');
+  const arrived = active.filter((u) => u.id !== meId && arrivedSinceLaunch(u, launchAt)).length;
+  return { n: arrived + 1, total: Math.max(active.length, arrived + 1) };
+}
+
+/** ECO reacciona al primer gusto elegido, en la pantalla del propósito. Uhura puede ajustar los textos. */
+const HOBBY_REACTIONS: Record<string, string> = {
+  'k-dramas': '¿Fan de los K-dramas? 📺 Yo también, sin spoilers.',
+  'fútbol': '¿Fútbol? ⚽ Ya tenemos tema para el lunes.',
+  anime: '¿Anime? 🍥 Tenemos que hablar de eso.',
+  conciertos: '¿Conciertos? 🎤 Avísame del próximo.',
+  gym: '¿Gym? 💪 Yo también entreno: cargando horas.',
+  gaming: '¿Gaming? 🎮 Respeto total.',
+  viajar: '¿Viajar? ✈️ Llévame en la maleta.',
+  leer: '¿Leer? 📚 Me caes muy bien.',
+  tennis: '¿Tennis? 🎾 Buen saque.',
+  playa: '¿Playa? 🏖️ Yo también sueño con vacaciones.',
+  podcasts: '¿Podcasts? 🎧 Pásame tu favorito.',
+  'café': '¿Café? ☕ Somos dos.'
+};
+
+export function ecoReaction(hobby: string | undefined): string | null {
+  const h = hobby?.trim();
+  if (!h) return null;
+  const key = norm(h);
+  return HOBBY_REACTIONS[key] || `¿${h}? Me encanta saberlo.`;
+}
+
+/** Pantalla en vivo para la sesión del lanzamiento (?app=eco&colonia-vivo=1): solo esa vista, para proyectar. */
+export const COLONIA_LIVE_PARAM = 'colonia-vivo';
+export function isColoniaLiveWindow(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get(COLONIA_LIVE_PARAM) === '1';
+  } catch {
+    return false;
+  }
+}
+export function coloniaLiveUrl(): string {
+  const url = new URL(window.location.href);
+  url.search = `?app=eco&${COLONIA_LIVE_PARAM}=1`;
+  url.hash = '';
+  return url.toString();
+}

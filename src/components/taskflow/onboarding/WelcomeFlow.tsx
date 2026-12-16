@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Download, Sparkles } from 'lucide-react';
+import { toPng } from 'html-to-image';
 import { ECO_EMOTION_IMAGES, type EcoEmotion } from '../mascot/ecoMascot';
 import { UserAvatar } from '../UserAvatar';
 import { userRoleLabel } from '../userRoleLabel';
 import type { UserItem } from '../types';
-import { SUGGESTED_HOBBIES, hobbyEmoji, joinHobbies, sameHobby, splitHobbies, type WelcomeAnswers } from './welcome';
+import { SUGGESTED_HOBBIES, ecoReaction, hobbyEmoji, joinHobbies, sameHobby, splitHobbies, type WelcomeAnswers } from './welcome';
 import { keepFocusInside } from './focusTrap';
 import ecoFace from '../../../assets/images/eco/eco-face.png';
 
@@ -13,6 +14,8 @@ interface WelcomeFlowProps {
   user: UserItem;
   /** Al tocar «Conocer ECO»: guarda las respuestas y abre Mi Día con la guía (§36). */
   onComplete: (answers: WelcomeAnswers) => void;
+  /** «Eres la persona #N en llegar a la Colonia» (efecto wow del lanzamiento, §36.6). */
+  arrival?: { n: number; total: number };
 }
 
 type Step = 'hola' | 'gustos' | 'proposito' | 'mascotas' | 'listo';
@@ -169,12 +172,14 @@ function withViewTransition(update: () => void) {
  * los gustos del perfil como opciones. Todos empiezan sin marcar. Solo los que toque se ponen blancos, suben a su
  * constelación y se guardan.
  */
-export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) => {
+export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arrival }) => {
   const [index, setIndex] = useState(0);
-  // Opciones para tocar: solo los sugeridos (los deportes repartidos) más lo que la persona escriba. Ninguno empieza marcado.
-  const [hobbyOptions, setHobbyOptions] = useState<string[]>(() => [...SUGGESTED_HOBBIES]);
+  // Opciones para tocar: solo los sugeridos (los deportes repartidos). Ninguna empieza marcada.
+  const hobbyOptions = SUGGESTED_HOBBIES;
   const [hobbies, setHobbies] = useState<string[]>([]);
-  const [hobbyDraft, setHobbyDraft] = useState('');
+  // Texto libre (no solo etiquetas): lo que la persona escribe queda como texto, no se vuelve burbuja. Empieza vacío.
+  const [hobbyText, setHobbyText] = useState('');
+  const hobbyTextRef = useRef<HTMLTextAreaElement>(null);
   const [dream, setDream] = useState(user.personalDream || '');
   const [pets, setPets] = useState(user.petNames || '');
   // Quien ya hizo la bienvenida sin mascotas ya había dicho «No tengo mascotas».
@@ -204,11 +209,17 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
   }, []);
 
   // Cada pantalla nueva lleva el foco a su pregunta (el lector de pantalla la lee) o al campo donde se escribe.
+  // En celular no se abre el teclado solo al llegar (tapaba el campo): la persona toca el campo cuando quiere escribir.
   useEffect(() => {
-    if (step === 'proposito') dreamRef.current?.focus({ preventScroll: true });
-    else if (step === 'mascotas') petsRef.current?.focus({ preventScroll: true });
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    if (!touch && step === 'proposito') dreamRef.current?.focus({ preventScroll: true });
+    else if (!touch && step === 'mascotas') petsRef.current?.focus({ preventScroll: true });
     else document.getElementById('eco-welcome-title')?.focus({ preventScroll: true });
   }, [step]);
+
+  // Escribiendo en el celular: ECO se esconde y la pregunta y el campo suben, así el teclado no los tapa.
+  // Depende de que el campo tenga el foco (no solo del alto de la pantalla): al tocar ✓ todo vuelve a su lugar.
+  const keyboard = usePhoneTyping(rootRef);
 
   // El propósito crece con lo que escribes.
   useLayoutEffect(() => {
@@ -218,25 +229,35 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
     el.style.height = `${el.scrollHeight}px`;
   }, [dream, step]);
 
-  const addDraft = () => {
-    const extra = splitHobbies(hobbyDraft);
-    if (extra.length === 0) return;
-    withViewTransition(() => {
-      setHobbies((items) => uniqueHobbies([...items, ...extra]));
-      setHobbyOptions((options) => uniqueHobbies([...options, ...extra]));
-      setHobbyDraft('');
-    });
-  };
-  const toggleHobby = (hobby: string) =>
+  // El texto de los gustos crece con lo que escribes (hasta unas 5 líneas; después, scroll dentro del campo).
+  useLayoutEffect(() => {
+    const el = hobbyTextRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [hobbyText, step]);
+
+  // ECO reacciona al último gusto que la persona elige, en la misma pantalla de gustos.
+  const [lastPicked, setLastPicked] = useState<string | null>(null);
+
+  const toggleHobby = (hobby: string) => {
+    if (!hobbies.some((i) => sameHobby(i, hobby))) setLastPicked(hobby);
     withViewTransition(() =>
       setHobbies((items) => (items.some((i) => sameHobby(i, hobby)) ? items.filter((i) => !sameHobby(i, hobby)) : [...items, hobby]))
     );
+  };
+  // Si quita el último que eligió, ECO reacciona al que queda de último; sin gustos, invita a elegir.
+  const reactTo = lastPicked && hobbies.some((i) => sameHobby(i, lastPicked)) ? lastPicked : hobbies[hobbies.length - 1];
+  const ecoSays = ecoReaction(reactTo) || 'Toca uno y te digo qué pienso 👀';
 
-  const allHobbies = hobbyDraft.trim() ? [...hobbies, ...splitHobbies(hobbyDraft).filter((h) => !hobbies.some((i) => sameHobby(i, h)))] : hobbies;
+  // Se guarda en un solo texto: las burbujas elegidas que no estén ya escritas, y después el texto de la persona tal cual.
+  const textItems = splitHobbies(hobbyText);
+  const newTags = hobbies.filter((h) => !textItems.some((t) => sameHobby(t, h)));
+  const hobbiesValue = joinHobbies([...newTags, hobbyText.trim()].filter(Boolean));
 
   const canContinue =
     step === 'gustos'
-      ? allHobbies.length > 0
+      ? hobbiesValue.length > 0
       : step === 'proposito'
         ? dream.trim().length > 0
         : step === 'mascotas'
@@ -246,7 +267,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
   const finish = () => {
     if (leaving) return;
     const answers = {
-      hobbies: joinHobbies(allHobbies),
+      hobbies: hobbiesValue,
       personalDream: dream.trim(),
       petNames: noPets ? '' : pets.trim()
     };
@@ -256,10 +277,6 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
 
   const next = () => {
     if (!canContinue) return;
-    if (step === 'gustos' && hobbyDraft.trim()) {
-      setHobbies(allHobbies);
-      setHobbyDraft('');
-    }
     if (step === 'listo') finish();
     else setIndex((i) => i + 1);
   };
@@ -272,7 +289,49 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
     }
   };
 
-  const preview: UserItem = { ...user, hobbies: joinHobbies(allHobbies), personalDream: dream.trim(), petNames: noPets ? '' : pets.trim() };
+  const preview: UserItem = { ...user, hobbies: hobbiesValue, personalDream: dream.trim(), petNames: noPets ? '' : pets.trim() };
+
+  // «Guardar mi carnet»: una imagen del carnet para compartir (en el celular abre «Compartir»; en computador, descarga).
+  const carnetRef = useRef<HTMLDivElement | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'done' | 'error'>('idle');
+  const saveCarnet = async () => {
+    const node = carnetRef.current;
+    if (!node) return;
+    setSaveState('saving');
+    // Los datos del carnet entran volando: se dejan en su posición final y sin animación para que la imagen salga completa.
+    [node, ...Array.from(node.querySelectorAll('*'))].forEach((el) => {
+      const animations = el.getAnimations?.() || [];
+      if (!animations.length) return;
+      animations.forEach((animation) => {
+        try {
+          animation.finish();
+          animation.commitStyles();
+        } catch {
+          /* animación sin final (en bucle): se deja como está */
+        }
+        animation.cancel();
+      });
+      (el as HTMLElement).style.animation = 'none';
+    });
+    try {
+      const dataUrl = await toPng(node, { pixelRatio: 3, cacheBust: true, style: { transform: 'none' } });
+      const fileName = `carnet-colonia-${firstName(user.name).toLocaleLowerCase('es-CO').normalize('NFD').replace(/[^a-z0-9]/g, '') || 'eco'}.png`;
+      const blob = await (await fetch(dataUrl)).blob();
+      const file = new File([blob], fileName, { type: 'image/png' });
+      const touch = window.matchMedia('(pointer: coarse)').matches;
+      if (touch && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Mi carnet de la Colonia' });
+      } else {
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = fileName;
+        link.click();
+      }
+      setSaveState('done');
+    } catch (error) {
+      setSaveState((error as Error)?.name === 'AbortError' ? 'idle' : 'error');
+    }
+  };
   const dreamSize = dream.length <= 40 ? 'text-[30px] sm:text-[38px]' : dream.length <= 90 ? 'text-[24px] sm:text-[29px]' : 'text-[19px] sm:text-[22px]';
   const pool = hobbyOptions.filter((h) => !hobbies.some((i) => sameHobby(i, h)));
 
@@ -283,6 +342,7 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
       aria-modal="true"
       aria-labelledby="eco-welcome-title"
       className={`eco-welcome fixed inset-0 z-[190] overflow-hidden flex flex-col ${leaving ? 'eco-welcome-out pointer-events-none' : ''}`}
+      style={keyboard?.height ? { height: keyboard.height, bottom: 'auto' } : undefined}
     >
       <WelcomeSky step={step} />
       <p className="sr-only" aria-live="polite">
@@ -310,8 +370,8 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
         </div>
 
         {/* Cada pantalla cabe completa en el alto disponible, sin scroll (se encoge un poco en celulares bajos). */}
-        <FitToScreen>
-          {step !== 'listo' && (
+        <FitToScreen top={!!keyboard}>
+          {step !== 'listo' && !keyboard && (
             <div className="relative mx-auto mb-4">
               {step === 'hola' && (
                 <div aria-hidden="true" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-56 sm:h-56 rounded-full" style={{ background: 'radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(201,183,255,0.08) 60%, transparent)' }} />
@@ -330,9 +390,9 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
             {step === 'hola' && (
               <div className="text-center space-y-4">
                 <h1 id="eco-welcome-title" tabIndex={-1} className="text-[31px] sm:text-[38px] font-bold leading-[1.08] tracking-[-0.025em] text-white focus:outline-none">
-                  <span className="text-white/90">¡Bienvenido/a a ECO,</span>{' '}
-                  <br />
-                  {firstName(user.name)}!
+                  {/* Saludo sin género: ECO no sabe si es mujer u hombre y no lo adivina por el nombre (12 Dic 2026). */}
+                  ¡Hola, {firstName(user.name)}!
+                  <span className="block mt-2 text-[20px] sm:text-[24px] font-semibold tracking-[-0.015em] text-white/90">Te doy la bienvenida a ECO</span>
                 </h1>
                 <p className="text-[15.5px] leading-relaxed text-white max-w-[400px] mx-auto">
                   Soy ECO y mi nombre viene de <strong className="text-white font-semibold">Espacio de Creación y Operaciones</strong>. Te voy a acompañar cada día a organizar tus tareas, llevar tus horas y ver cómo avanza el equipo.
@@ -343,7 +403,17 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
 
             {step === 'gustos' && (
               <div className="space-y-4">
-                <Heading dark title="¿Cuáles son tus gustos y pasatiempos?" subtitle="Toca los que van contigo y arma tu constelación. También puedes escribir los tuyos." />
+                {/* ECO le habla a la persona apenas elige un gusto: la burbuja cambia con cada uno */}
+                <div className="flex justify-center -mt-2" aria-live="polite">
+                  <p
+                    key={ecoSays}
+                    className="eco-pop-in relative max-w-[320px] [text-wrap:balance] px-4 py-2 rounded-2xl bg-white text-[#2a0d5e] text-[14px] font-semibold leading-snug text-center shadow-[0_14px_30px_-14px_rgba(0,0,0,0.6)] before:absolute before:left-1/2 before:-top-1.5 before:w-3 before:h-3 before:-translate-x-1/2 before:rotate-45 before:bg-white before:rounded-[2px]"
+                    style={cssVars({ '--delay': '0s' })}
+                  >
+                    <span className="relative">{ecoSays}</span>
+                  </p>
+                </div>
+                <Heading dark title="¿Cuáles son tus gustos y pasatiempos?" subtitle="Toca los que van contigo y escribe los tuyos como quieras, con tus palabras." />
                 <Constellation items={hobbies} onRemove={toggleHobby} />
                 {/* Cada burbuja se ve pequeña, pero se puede tocar en 44 px de alto (mínimo de Apple). */}
                 <div className="flex flex-wrap justify-center gap-x-2 gap-y-3 max-w-[440px] mx-auto">
@@ -373,33 +443,19 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
                     </span>
                   ))}
                 </div>
-                <div className="flex items-center gap-2 rounded-full pl-5 pr-1 py-1 bg-white/10 border border-white/20 focus-within:border-white/50 focus-within:bg-white/15 transition-colors">
-                  <label className="sr-only" htmlFor="eco-hobby-draft">
-                    Agrega otro gusto
+                <div className="rounded-[22px] px-5 py-3 bg-white/10 border border-white/20 focus-within:border-white/50 focus-within:bg-white/15 transition-colors text-left">
+                  <label htmlFor="eco-hobby-text" className="block text-[12.5px] font-bold text-white/85 mb-1">
+                    Cuéntalo a tu manera
                   </label>
-                  <input
-                    id="eco-hobby-draft"
-                    value={hobbyDraft}
-                    onChange={(e) => setHobbyDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addDraft();
-                      }
-                    }}
-                    enterKeyHint="done"
-                    placeholder="Agrega el tuyo: pilates, Taylor Swift, plantas…"
-                    className="eco-field-dark flex-1 min-w-0 bg-transparent text-[16px] text-white placeholder:text-white/60 outline-none py-1"
+                  <textarea
+                    id="eco-hobby-text"
+                    ref={hobbyTextRef}
+                    rows={2}
+                    value={hobbyText}
+                    onChange={(e) => setHobbyText(e.target.value)}
+                    placeholder="Ej.: armar Lego, ver memes y estudiar en las mañanas"
+                    className="eco-field-dark block w-full bg-transparent text-[16px] leading-snug text-white placeholder:text-white/60 outline-none resize-none overflow-y-auto"
                   />
-                  <button
-                    type="button"
-                    onClick={addDraft}
-                    disabled={!hobbyDraft.trim()}
-                    aria-label="Agregar gusto"
-                    className="relative w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-white text-[#501f92] disabled:bg-white/15 disabled:text-white/40 transition-colors cursor-pointer disabled:cursor-not-allowed after:absolute after:-inset-1.5 after:rounded-full"
-                  >
-                    <Plus className="w-4 h-4" strokeWidth={2.75} />
-                  </button>
                 </div>
                 <Required dark show={!canContinue} text="Elige o escribe al menos uno para seguir." />
               </div>
@@ -443,12 +499,14 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
                 <input
                   id="eco-pets"
                   ref={petsRef}
+                  maxLength={200}
                   value={pets}
                   onChange={(e) => {
                     setPets(e.target.value);
                     if (e.target.value.trim()) setNoPets(false);
                   }}
                   onKeyDown={onEnterNext}
+                  enterKeyHint="next"
                   placeholder="Ej.: Luna (gata) y Toby (perro)"
                   className="w-full rounded-full bg-white/75 border border-white px-6 py-4 text-center text-[16px] text-[#1c1530] placeholder:text-[#9a90b5] shadow-[0_14px_34px_-18px_rgba(80,31,146,0.45),inset_0_1px_0_rgba(255,255,255,0.9)] focus:outline-none focus:ring-4 focus:ring-[#501f92]/15 focus:border-[#c9b7ff] transition-shadow"
                 />
@@ -474,16 +532,43 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) =>
 
             {step === 'listo' && (
               <div className="space-y-4 sm:space-y-6">
-                <Heading title="¡Listo! Así te verá el equipo" subtitle="Tu carnet de la Colonia. Puedes cambiarlo cuando quieras desde tu perfil." />
+                <Heading
+                  title="¡Listo! Así te verá el equipo"
+                  subtitle={
+                    arrival
+                      ? `Eres la persona #${arrival.n} en llegar a la Colonia. Puedes cambiar tu carnet desde tu perfil.`
+                      : 'Tu carnet de la Colonia. Puedes cambiarlo cuando quieras desde tu perfil.'
+                  }
+                />
                 <div className="pt-12 sm:pt-10">
-                  <CarnetCard user={preview} hobbies={allHobbies} />
+                  <CarnetCard user={preview} tags={hobbies} hobbyText={hobbyText.trim()} arrival={arrival} frameRef={carnetRef} />
                 </div>
-                <p className="text-center text-[12.5px] font-medium text-[#6b6685]">📸 Tómale una captura y compártelo con el equipo</p>
+                <div className="flex flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={saveCarnet}
+                    disabled={saveState === 'saving'}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/80 border border-[#ddd6fe] text-[#501f92] text-[13.5px] font-semibold shadow-[0_10px_24px_-14px_rgba(80,31,146,0.55)] hover:bg-white transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#501f92]/40"
+                  >
+                    <Download className="w-4 h-4" strokeWidth={2.5} />
+                    {saveState === 'saving' ? 'Guardando…' : 'Guardar mi carnet'}
+                  </button>
+                  <p aria-live="polite" className="text-center text-[12px] font-medium text-[#6b6685]">
+                    {saveState === 'done'
+                      ? '¡Listo! Compártelo con el equipo 🎉'
+                      : saveState === 'error'
+                        ? 'No se pudo guardar. Tómale una captura de pantalla.'
+                        : 'Guárdalo como imagen y compártelo con el equipo'}
+                  </p>
+                </div>
               </div>
             )}
           </div>
         </FitToScreen>
       </div>
+
+      {/* Lluvia de confeti en colores de marca cuando aparece el carnet (una sola vez por visita) */}
+      {step === 'listo' && <Confetti />}
 
       {/* Atrás / Siguiente: fijos abajo y a todo el ancho (sin cajas que enmarquen), siempre a la vista */}
       <div className="relative shrink-0 z-10 pointer-events-none">
@@ -643,10 +728,44 @@ const PROPOSITO_WAVES: WaveLine[] = [
 const MIN_FIT = 0.72;
 
 /**
+ * ¿La persona está escribiendo en el celular? Sí, mientras un campo de la bienvenida tiene el foco en una pantalla
+ * táctil. Si además el teclado achica la parte visible (iPhone), devuelve ese alto para que «Siguiente» quede encima.
+ * Al cerrar el teclado (✓) el campo pierde el foco y todo vuelve a su lugar de inmediato.
+ * Antes se adivinaba solo por el alto de la pantalla y en iPhone se quedaba «pegado» al cerrar el teclado.
+ */
+function usePhoneTyping(rootRef: React.RefObject<HTMLDivElement | null>): { height: number | null } | null {
+  const [typing, setTyping] = useState(false);
+  const [visibleHeight, setVisibleHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches) return;
+    const isField = (el: Element | null) =>
+      !!el && !!rootRef.current?.contains(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+    const onFocusIn = (e: FocusEvent) => setTyping(isField(e.target as Element));
+    // Al salir del campo, se espera un instante por si el foco pasa a otro campo.
+    const onFocusOut = () => window.setTimeout(() => setTyping(isField(document.activeElement)), 0);
+    const vv = window.visualViewport;
+    const onResize = () => {
+      if (!vv) return;
+      const shrunk = window.innerHeight - vv.height > 120;
+      setVisibleHeight(shrunk ? Math.round(vv.height) : null);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    vv?.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      vv?.removeEventListener('resize', onResize);
+    };
+  }, [rootRef]);
+  return typing ? { height: visibleHeight } : null;
+}
+
+/**
  * Ajusta la pantalla al alto disponible: si el contenido no cabe, lo encoge con transform (no cambia el diseño)
  * y lo deja centrado. Se vuelve a medir cuando cambia el contenido (gustos que se agregan) o el tamaño de la ventana.
  */
-const FitToScreen: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const FitToScreen: React.FC<{ children: React.ReactNode; top?: boolean }> = ({ children, top = false }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ scale: number; height: number; scroll: boolean }>({ scale: 1, height: 0, scroll: false });
@@ -672,7 +791,7 @@ const FitToScreen: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   return (
     <div ref={boxRef} className={`relative flex-1 min-h-0 flex flex-col ${fit.scroll ? 'overflow-y-auto' : ''}`}>
-      <div className="my-auto shrink-0 w-full" style={fit.scroll || !fit.height ? undefined : { height: fit.height * fit.scale }}>
+      <div className={`${top ? '' : 'my-auto'} shrink-0 w-full`} style={fit.scroll || !fit.height ? undefined : { height: fit.height * fit.scale }}>
         <div
           ref={innerRef}
           className="py-4 flex flex-col"
@@ -681,6 +800,59 @@ const FitToScreen: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           {children}
         </div>
       </div>
+    </div>
+  );
+};
+
+/** Confeti del carnet: piezas en colores de marca que caen una vez. Solo transform y opacidad; quieto con «reducir movimiento». */
+const CONFETTI_COLORS = ['#d4ff4a', '#8a4dff', '#4be5ff', '#c9b7ff', '#501f92', '#ffffff'];
+export const Confetti: React.FC<{
+  /** Cuántas piezas caen (el carnet usa 64; el final de «La Colonia en vivo», más). */
+  count?: number;
+  /** Segundos en que se reparte la caída: más alto = lluvia más larga. */
+  spread?: number;
+  className?: string;
+}> = ({ count = 64, spread = 0.9, className = 'z-[5]' }) => {
+  const [pieces] = useState(() =>
+    Array.from({ length: count }, (_, i) => {
+      const r = (k: number) => {
+        const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453;
+        return x - Math.floor(x);
+      };
+      const ribbon = r(1) > 0.55;
+      return {
+        left: `${(r(2) * 100).toFixed(2)}%`,
+        width: ribbon ? 5 : 8,
+        height: ribbon ? 14 : 8,
+        radius: ribbon ? '2px' : r(3) > 0.5 ? '50%' : '2px',
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        d: `${(2.6 + r(4) * 1.8).toFixed(2)}s`,
+        delay: `${(0.15 + r(5) * spread).toFixed(2)}s`,
+        x: `${Math.round((r(6) - 0.5) * 160)}px`,
+        rot: `${Math.round(360 + r(7) * 540) * (r(8) > 0.5 ? 1 : -1)}deg`
+      };
+    })
+  );
+  return (
+    <div aria-hidden="true" className={`eco-confetti fixed inset-0 pointer-events-none overflow-hidden ${className}`}>
+      {pieces.map((p, i) => (
+        <span
+          key={i}
+          className="eco-confetti-piece absolute top-0"
+          style={cssVars({
+            left: p.left,
+            width: `${p.width}px`,
+            height: `${p.height}px`,
+            borderRadius: p.radius,
+            background: p.color,
+            boxShadow: p.color === '#ffffff' ? '0 0 0 1px rgba(80,31,146,0.12)' : 'none',
+            '--d': p.d,
+            '--delay': p.delay,
+            '--x': p.x,
+            '--r': p.rot
+          })}
+        />
+      ))}
     </div>
   );
 };
@@ -703,7 +875,6 @@ const Required: React.FC<{ show: boolean; text: string; dark?: boolean }> = ({ s
 
 /** Los gustos elegidos: estrellas encendidas unidas por una línea, como una constelación. */
 /** Quita gustos repetidos (sin importar mayúsculas), conservando el primero. */
-const uniqueHobbies = (items: string[]) => items.filter((h, i) => items.findIndex((o) => sameHobby(o, h)) === i);
 
 const Constellation: React.FC<{ items: string[]; onRemove: (hobby: string) => void }> = ({ items, onRemove }) => {
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -786,9 +957,18 @@ const flyFrom = (i: number) => ({ x: ((i * 53) % 160) - 80, y: 70 + ((i * 37) % 
  * Se inclina con el mouse, con el dedo o con el movimiento del celular (si el navegador lo permite sin pedir permiso);
  * quieta, se mece sola. Brillo y reflejo se mueven solo con transform.
  */
-const CarnetCard: React.FC<{ user: UserItem; hobbies: string[] }> = ({ user, hobbies }) => {
+const CarnetCard: React.FC<{
+  user: UserItem;
+  /** Burbujas sugeridas que eligió. */
+  tags: string[];
+  /** Lo que escribió con sus palabras (o lo que ya tenía en su perfil). */
+  hobbyText: string;
+  arrival?: { n: number; total: number };
+  /** El marco del carnet: lo que se guarda como imagen. */
+  frameRef?: React.MutableRefObject<HTMLDivElement | null>;
+}> = ({ user, tags, hobbyText, arrival, frameRef }) => {
   const stageRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement>(null);
   const glareRef = useRef<HTMLDivElement>(null);
   const input = useRef({ x: 0.5, y: 0.5, at: -Infinity });
@@ -834,8 +1014,9 @@ const CarnetCard: React.FC<{ user: UserItem; hobbies: string[] }> = ({ user, hob
     input.current = { x: clamp01((e.clientX - box.left) / box.width), y: clamp01((e.clientY - box.top) / box.height), at: performance.now() };
   };
 
-  const shown = hobbies.slice(0, 6);
-  const more = hobbies.length - shown.length;
+  // Burbujas: las sugeridas que eligió y no estén ya en su texto. El texto va debajo, con sus palabras.
+  const textItems = splitHobbies(hobbyText);
+  const shown = tags.filter((h) => !textItems.some((t) => sameHobby(t, h))).slice(0, 6);
   const since = user.joinedDate?.match(/\d{4}/)?.[0];
   const pets = user.petNames?.trim();
 
@@ -849,7 +1030,10 @@ const CarnetCard: React.FC<{ user: UserItem; hobbies: string[] }> = ({ user, hob
       <div ref={stageRef} onPointerMove={onPointerMove} className="touch-pan-y">
         {/* Marco holográfico (crema, lima, cian y lavanda) */}
         <div
-          ref={cardRef}
+          ref={(el) => {
+            cardRef.current = el;
+            if (frameRef) frameRef.current = el;
+          }}
           className="relative rounded-[30px] p-[3px] will-change-transform"
           style={{ transformStyle: 'preserve-3d', background: CARNET_FRAME, boxShadow: '0 34px 64px -28px rgba(80,31,146,0.75)' }}
         >
@@ -916,17 +1100,21 @@ const CarnetCard: React.FC<{ user: UserItem; hobbies: string[] }> = ({ user, hob
                       </span>
                     );
                   })}
-                  {more > 0 && (
-                    <span className="eco-fly px-2.5 py-1 rounded-full bg-white/10 text-white/85 text-[12px] font-semibold" style={cssVars({ '--delay': `${0.5 + shown.length * 0.08}s` })}>
-                      +{more} más
-                    </span>
-                  )}
                 </div>
+                {hobbyText && (
+                  <p
+                    className="eco-fly text-[13.5px] text-white leading-snug mt-1.5 break-words line-clamp-3"
+                    title={hobbyText}
+                    style={cssVars({ '--delay': `${0.5 + shown.length * 0.08}s`, '--fy': '40px' })}
+                  >
+                    {hobbyText}
+                  </p>
+                )}
               </div>
 
               <div className="eco-fly mt-3 sm:mt-4" style={cssVars({ '--delay': `${0.65 + shown.length * 0.08}s`, '--fy': '60px' })}>
                 <p className={CARNET_LABEL}>⭐ Mi propósito y/o sueño es…</p>
-                <p className="text-[14.5px] font-semibold italic text-white leading-snug mt-1 break-words">«{user.personalDream}»</p>
+                <p className="text-[14.5px] font-semibold text-white leading-snug mt-1 break-words">«{user.personalDream}»</p>
               </div>
 
               {pets && (
@@ -937,7 +1125,18 @@ const CarnetCard: React.FC<{ user: UserItem; hobbies: string[] }> = ({ user, hob
               )}
 
               {/* Pie: el momento para compartir */}
-              <p className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-white/25 text-[13px] font-bold text-[#d4ff4a]">✦ Este soy yo en Uhura</p>
+              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-white/25 flex items-center justify-between gap-2">
+                <p className="text-[13px] font-bold text-[#d4ff4a]">✦ Este soy yo en Uhura</p>
+                {arrival && (
+                  <p
+                    className="eco-fly shrink-0 px-2.5 py-0.5 rounded-full bg-[#d4ff4a] text-[#2a0d5e] text-[11.5px] font-black tracking-[-0.01em]"
+                    style={cssVars({ '--delay': `${1 + shown.length * 0.08}s`, '--fy': '0px', '--fx': '0px' })}
+                    aria-label={`Persona número ${arrival.n} en llegar a la Colonia`}
+                  >
+                    #{arrival.n} en llegar
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Franja lateral: la cara de ECO (no letras), el nombre del carnet en vertical y el año de ingreso */}

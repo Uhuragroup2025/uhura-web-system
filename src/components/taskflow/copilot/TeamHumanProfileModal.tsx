@@ -169,6 +169,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [editHobbies, setEditHobbies] = useState('');
   const [editPersonalDream, setEditPersonalDream] = useState('');
+  const [editPetNames, setEditPetNames] = useState('');
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
 
   // Sincronizar selección cuando cambia externamente
@@ -190,7 +191,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
     return calculateAgeFromBirthDate(activeUser?.birthDate);
   }, [activeUser?.birthDate]);
 
-  // Permisos: Solo el colaborador dueño de la ficha puede editar su propio perfil (pasatiempos y propósito).
+  // Permisos: Solo el colaborador dueño de la ficha puede editar su propio perfil (pasatiempos, propósito y mascotas).
   // La edición de otros perfiles es exclusiva del Administrador desde Equipo & Accesos.
   const isSelf = Boolean(currentUser && activeUser && currentUser.id === activeUser.id);
   const canEdit = isSelf;
@@ -200,6 +201,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
     if (!activeUser || !canEdit) return;
     setEditHobbies(activeUser.hobbies || '');
     setEditPersonalDream(activeUser.personalDream || '');
+    setEditPetNames(activeUser.petNames || '');
     setIsEditing(true);
     setSaveSuccessNotice(null);
   };
@@ -212,7 +214,9 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
     const updatedUser: UserItem = {
       ...activeUser,
       hobbies: editHobbies.trim() || undefined,
-      personalDream: editPersonalDream.trim() || undefined
+      personalDream: editPersonalDream.trim() || undefined,
+      // Mascotas (12 Dic 2026): campo nuevo para producción; lo llena la bienvenida y se edita aquí.
+      petNames: editPetNames.trim() || undefined
     };
 
     if (onUpdateUser) {
@@ -343,7 +347,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
               </div>
               <p className="text-xs text-white/80 mt-0.5">
                 {singleUserMode
-                  ? 'Edita tus pasatiempos, tu propósito y consulta tus vacaciones sincronizadas con Calendar.'
+                  ? 'Edita tus pasatiempos, tu propósito y tus mascotas, y consulta tus vacaciones sincronizadas con Calendar.'
                   : 'Conoce la dimensión humana de la colonia: pasatiempos, fechas y aspiraciones.'}
               </p>
             </div>
@@ -655,7 +659,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         type="button"
                         onClick={handleStartEdit}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-[#501f92] hover:text-white bg-[#f5f3ff] hover:bg-[#501f92] border border-[#ddd6fe] hover:border-[#501f92] transition-all cursor-pointer self-start sm:self-auto shadow-2xs"
-                        title="Editar mis pasatiempos y mi propósito"
+                        title="Editar mis pasatiempos, mi propósito y mis mascotas"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Editar mi perfil</span>
@@ -692,7 +696,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         </h4>
                       </div>
                       <span className="text-[11px] text-[#64748b]">
-                        Actualiza tus pasatiempos y tu propósito
+                        Actualiza tus pasatiempos, tu propósito y tus mascotas
                       </span>
                     </div>
 
@@ -721,6 +725,22 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         value={editPersonalDream}
                         onChange={(e) => setEditPersonalDream(e.target.value)}
                         className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-xs focus:outline-[#7c3aed] bg-[#f8fafc] leading-relaxed text-[#0f172a] placeholder:text-[#7C8AA0] placeholder:font-normal"
+                      />
+                    </div>
+
+                    {/* Mascotas (12 Dic 2026): la misma respuesta de la «Bienvenida a ECO»; vacío = no tiene */}
+                    <div className="text-xs space-y-1">
+                      <label htmlFor="ficha-pet-names" className="font-bold text-[#334155] block">
+                        🐾 Mascotas
+                      </label>
+                      <input
+                        id="ficha-pet-names"
+                        type="text"
+                        maxLength={200}
+                        placeholder="Sus nombres. Ej.: Luna (gata) y Toby (perro). Déjalo vacío si no tienes."
+                        value={editPetNames}
+                        onChange={(e) => setEditPetNames(e.target.value)}
+                        className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-xs focus:outline-[#7c3aed] bg-[#f8fafc] text-[#0f172a] placeholder:text-[#7C8AA0] placeholder:font-normal"
                       />
                     </div>
 
@@ -890,8 +910,8 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         </span>
                       </div>
 
-                      {/* 4. Mascotas de la familia (ÚNICAMENTE cuando existan registradas) */}
-                      {activeUser.petNames && (
+                      {/* 4. Mascotas: se ven cuando existen. En la ficha propia vacía, una invitación a contarlas. */}
+                      {(activeUser.petNames || isSelf) && (
                         <>
                           <div className="border-t border-[#f1f5f9]" />
                           <div className="flex items-start gap-3.5">
@@ -902,9 +922,13 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                               <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider">
                                 Mascotas
                               </h4>
-                              <p className="text-xs text-[#334155] leading-relaxed mt-1">
-                                {activeUser.petNames}
-                              </p>
+                              {activeUser.petNames ? (
+                                <p className="text-xs text-[#334155] leading-relaxed mt-1">{activeUser.petNames}</p>
+                              ) : (
+                                <p className="text-xs text-[#94a3b8] leading-relaxed mt-1">
+                                  Aún no registradas. Si tienes, cuéntanos cómo se llaman en «Editar mi perfil» 🐾
+                                </p>
+                              )}
                             </div>
                           </div>
                         </>
