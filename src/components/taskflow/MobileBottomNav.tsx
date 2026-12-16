@@ -243,6 +243,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                     item.isActive ? 'text-[#d4ff4a] font-bold' : 'text-[#c9b7ff]/70 hover:text-white'
                   }`}
                   aria-label="Más módulos"
+                  data-tour="m-mas"
                 >
                   <item.icon className="w-5 h-5" />
                   <span className="text-[10px] mt-0.5">{item.label}</span>
@@ -255,6 +256,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               <button
                 key={item.id}
                 type="button"
+                data-tour={`m-${item.id}`}
                 onClick={() => handleNavClick(item.id as OrbitView)}
                 className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl min-w-[56px] min-h-[44px] cursor-pointer transition-colors relative ${
                   item.isActive ? 'text-white font-bold' : 'text-[#c9b7ff]/70 hover:text-white'
