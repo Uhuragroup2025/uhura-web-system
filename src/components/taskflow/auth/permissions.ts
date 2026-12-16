@@ -326,10 +326,13 @@ export function canEditOpportunityScoping(
   if (accessLevel === 'commercial') return true;
   if (accessLevel === 'leader') {
     if (!opportunity) return true;
-    const isTechLead =
-      !opportunity.leadUserName ||
-      opportunity.leadUserName === user.name;
-    return isTechLead;
+    // Puede haber varios responsables del alcance con igual responsabilidad (leadUserIds);
+    // leadUserName los trae unidos por coma («Ana María Giraldo, Paola Monsalve»). Cualquiera de ellos edita.
+    if (opportunity.leadUserIds && opportunity.leadUserIds.length > 0) {
+      return opportunity.leadUserIds.includes(user.id);
+    }
+    if (!opportunity.leadUserName) return true;
+    return opportunity.leadUserName.split(',').map((n) => n.trim()).includes(user.name);
   }
   return false;
 }

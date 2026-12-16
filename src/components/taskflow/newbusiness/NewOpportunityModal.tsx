@@ -12,8 +12,11 @@ import {
   HubSpotCompanyItem,
   HubSpotContactItem,
   HubSpotMeetingNote,
+  HubSpotCompanyDeal,
+  getOpenHubspotDealsForCompany,
   searchHubspotCompanies
 } from './hubspotSimulatedData';
+import { formatCurrency } from '../../../utils/formatters';
 import {
   Target,
   X,
@@ -42,6 +45,10 @@ interface NewOpportunityModalProps {
   users?: UserItem[];
   /** Quien crea el negocio: queda como comercial por defecto si trae negocios. */
   currentUser?: UserItem | null;
+  /** Negocios de ECO: para saber si un negocio de HubSpot ya está en ECO (§37.15). */
+  opportunities?: NewBusinessOpportunity[];
+  /** Abre un negocio de ECO que ya existe (en vez de crear otro). */
+  onOpenOpportunity?: (opportunityId: string) => void;
 }
 
 export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
@@ -51,7 +58,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   existingClients = [],
   initialMode = 'hubspot',
   users = [],
-  currentUser = null
+  currentUser = null,
+  opportunities = [],
+  onOpenOpportunity
 }) => {
   // Mode toggle: 'hubspot' | 'manual'
   const [mode, setMode] = useState<'hubspot' | 'manual'>(initialMode);
@@ -84,6 +93,8 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   const companyDropdownRef = useRef<HTMLDivElement>(null);
   const [selectedContactId, setSelectedContactId] = useState<string>('');
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
+  // Negocio de HubSpot que ya existía (§37.15): '' = sin elegir, 'new' = es otro, o el id del negocio
+  const [dealChoice, setDealChoice] = useState<string>('');
 
   // Manual Mode State (Replicating Screenshot 2)
   // Respaldo sin HubSpot: un solo campo «Empresa». Si coincide con un cliente de ECO se enlaza; si no, queda como prospecto.
@@ -97,6 +108,15 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
 
   // General fields
   const [title, setTitle] = useState<string>('');
+  // El nombre lo pone ECO (empresa o negocio de HubSpot) hasta que la persona lo escriba a mano (16 Dic 2026).
+  // Antes, al cambiar de empresa se quedaba el nombre de la primera («Danone S.A. · Propuesta GeoTours Colombia»).
+  const [titleIsAuto, setTitleIsAuto] = useState(true);
+  const setAutoTitle = (next: string) => {
+    if (titleIsAuto || !title.trim()) {
+      setTitle(next);
+      setTitleIsAuto(true);
+    }
+  };
   const [briefText, setBriefText] = useState<string>('');
   const [selectedLeadUserIds, setSelectedLeadUserIds] = useState<string[]>([]);
   const [commercialUserIds, setCommercialUserIds] = useState<string[]>([]);
@@ -147,7 +167,9 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
       setIsSearchingCompany(false);
       setSelectedContactId('');
       setSelectedNoteId('');
+      setDealChoice('');
       setTitle('');
+      setTitleIsAuto(true);
       setBriefText('');
       setDeliveryDate(toLocalDate(Date.now() + 3 * 86400000));
       setDeliveryError('');
@@ -174,6 +196,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   // Handle selecting a company from HubSpot
   const handleSelectCompany = (company: HubSpotCompanyItem) => {
     setSelectedCompany(company);
+    setDealChoice('');
     setCompanySearchQuery(company.name);
     setIsSearchingCompany(false);
 
@@ -191,9 +214,32 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
       setBriefText('');
     }
 
-    if (!title) {
-      setTitle(`Propuesta ${company.name}`);
-    }
+    setAutoTitle(`Propuesta ${company.name}`);
+  };
+
+  // Negocios abiertos de la empresa en HubSpot y si ya están en ECO (§37.15)
+  const companyDeals: { deal: HubSpotCompanyDeal; ecoOpp?: NewBusinessOpportunity }[] = useMemo(() => {
+    if (!selectedCompany) return [];
+    return getOpenHubspotDealsForCompany(selectedCompany.id).map((deal) => ({
+      deal,
+      ecoOpp: opportunities.find(
+        (o) =>
+          o.hubspotOrphanDeal?.dealId === deal.id ||
+          o.hubspotDealId === deal.id ||
+          o.quotes.some((q) => q.commercialStructure?.some((s) => s.hubspotDealId === deal.id))
+      )
+    }));
+  }, [selectedCompany, opportunities]);
+  const selectableDeals = companyDeals.filter((d) => !d.ecoOpp);
+  const chosenDeal = selectableDeals.find((d) => d.deal.id === dealChoice)?.deal;
+  const needsDealChoice = mode === 'hubspot' && selectableDeals.length > 0 && !dealChoice;
+
+  const handleChooseDeal = (choice: string) => {
+    setDealChoice(choice);
+    const deal = selectableDeals.find((d) => d.deal.id === choice)?.deal;
+    // El título toma el nombre del negocio de HubSpot si no lo han cambiado
+    if (deal) setAutoTitle(deal.name);
+    else if (selectedCompany) setAutoTitle(`Propuesta ${selectedCompany.name}`);
   };
 
   const currentContact: HubSpotContactItem | undefined = useMemo(() => {
@@ -314,6 +360,22 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
       hubspotBriefNoteId: hubNoteId,
       hubspotBriefNoteSnippet: hubNoteSnippet,
       hubspotDealStage: null,
+      // Negocio que ya existía en HubSpot (§37.15): el primer servicio lo usa al crear los negocios
+      ...(mode === 'hubspot' && chosenDeal
+        ? {
+            hubspotOrphanDeal: {
+              dealId: chosenDeal.id,
+              dealName: chosenDeal.name,
+              companyName: prospectName,
+              ownerName: chosenDeal.ownerName,
+              amount: chosenDeal.amount,
+              stage: chosenDeal.stage,
+              receivedAt: new Date().toISOString(),
+              history: [{ stage: chosenDeal.stage, at: new Date().toISOString() }],
+              source: 'nuevo_negocio' as const
+            }
+          }
+        : {}),
 
       driveFolderUrl: driveFolderUrl.trim() || undefined,
       status: 'discovery',
@@ -344,7 +406,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
   const isDriveValid = /^https?:\/\/\S+\.\S+/.test(driveFolderUrl.trim());
   const isFormValid = isDriveValid && (
     mode === 'hubspot'
-      ? Boolean(selectedCompany && !hasNoCompanyMatch && selectedContactId && title.trim() && selectedLeadUserIds.length > 0 && commercialUserIds.length > 0)
+      ? Boolean(selectedCompany && !hasNoCompanyMatch && !needsDealChoice && selectedContactId && title.trim() && selectedLeadUserIds.length > 0 && commercialUserIds.length > 0)
       : Boolean(
           manualCompanyName.trim() &&
           manualContactName.trim() &&
@@ -487,6 +549,76 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
                 )}
               </div>
 
+              {/* 1b. Negocios que ya existen en HubSpot para esta empresa (16 Dic 2026, §37.15).
+                  Si Comercial se adelantó y lo creó allá, se usa ese y no se crea otro al cotizar. */}
+              {selectedCompany && companyDeals.length > 0 && (
+                <fieldset className="p-3.5 rounded-2xl border border-[#fed7aa] bg-white space-y-2">
+                  <legend className="px-1 font-extrabold text-[#9a3412] text-xs flex items-center gap-1.5">
+                    <span>{selectableDeals.length > 0 ? `${selectedCompany.name} ya tiene ${selectableDeals.length === 1 ? 'un negocio abierto' : `${selectableDeals.length} negocios abiertos`} en HubSpot` : `Negocios de ${selectedCompany.name} en HubSpot`}</span>
+                    <InfoTip label="Por qué preguntamos">
+                      Si Comercial ya creó el negocio en HubSpot, ECO usa ese mismo y no crea otro al cotizar. Así no quedan negocios repetidos en HubSpot ni toca unirlo a mano en la Cotización.
+                    </InfoTip>
+                  </legend>
+                  {selectableDeals.length > 0 && (
+                    <p className="text-[11px] text-[#64748b]">¿Es uno de estos? <span className="text-red-500">*</span></p>
+                  )}
+                  <div className="space-y-1.5">
+                    {companyDeals.map(({ deal, ecoOpp }) => {
+                      const meta = [
+                        deal.stage,
+                        deal.amount ? formatCurrency(deal.amount, 'COP') : 'sin valor',
+                        deal.ownerName,
+                        `creado ${new Date(deal.createdAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}`
+                      ].filter(Boolean).join(' · ');
+                      if (ecoOpp) {
+                        return (
+                          <div key={deal.id} className="p-2.5 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] flex items-center justify-between gap-2 flex-wrap">
+                            <span className="min-w-0">
+                              <strong className="block text-[#475569]">{deal.name}</strong>
+                              <span className="text-[10.5px] text-[#94a3b8]">{meta}</span>
+                            </span>
+                            <span className="flex items-center gap-2 text-[11px] text-[#64748b]">
+                              <span>Ya está en ECO</span>
+                              {onOpenOpportunity && (
+                                <button
+                                  type="button"
+                                  onClick={() => { onClose(); onOpenOpportunity(ecoOpp.id); }}
+                                  className="px-2.5 py-1 rounded-lg border border-[#cbd5e1] bg-white font-bold text-[#501f92] hover:border-[#501f92] cursor-pointer"
+                                >
+                                  Abrir
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      }
+                      const checked = dealChoice === deal.id;
+                      return (
+                        <label key={deal.id} className={`p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-colors ${checked ? 'border-[#ea580c] bg-[#fff7ed] ring-1 ring-[#ea580c]/30' : 'border-[#e2e8f0] hover:border-[#fdba74]'}`}>
+                          <input type="radio" name="hubspot-deal" className="mt-0.5 accent-[#ea580c]" checked={checked} onChange={() => handleChooseDeal(deal.id)} />
+                          <span className="min-w-0">
+                            <strong className="block text-[#0f172a]">Usar «{deal.name}»</strong>
+                            <span className="text-[10.5px] text-[#64748b]">{meta}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                    {selectableDeals.length > 0 && (
+                      <label className={`p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-colors ${dealChoice === 'new' ? 'border-[#501f92] bg-[#faf8ff] ring-1 ring-[#501f92]/20' : 'border-[#e2e8f0] hover:border-[#c4b5fd]'}`}>
+                        <input type="radio" name="hubspot-deal" className="mt-0.5 accent-[#501f92]" checked={dealChoice === 'new'} onChange={() => handleChooseDeal('new')} />
+                        <span>
+                          <strong className="block text-[#0f172a]">Es otro negocio</strong>
+                          <span className="text-[10.5px] text-[#64748b]">ECO lo crea al sincronizar con HubSpot, cuando la cotización esté lista.</span>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                  {chosenDeal && (
+                    <p className="text-[11px] text-[#166534]">Al sincronizar con HubSpot desde la Cotización, el primer servicio queda en «{chosenDeal.name}». No se crea otro.</p>
+                  )}
+                </fieldset>
+              )}
+
               {/* 2. Contacto principal en HubSpot */}
               <div className="space-y-1">
                 <label className="font-bold text-[#475569] block">
@@ -555,7 +687,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
               {/* Respaldo sin HubSpot: se vincula después desde la tarjeta de HubSpot de la Cotización */}
               {hubspotConnected ? (
                 <div className="p-3 rounded-xl border border-[#fed7aa] bg-[#fff7ed] text-[11px] text-[#9a3412] flex flex-wrap items-center justify-between gap-2">
-                  <span><strong>Sin HubSpot por ahora.</strong> El negocio queda «Sin vincular» y lo vinculas a su empresa en la Cotización antes de crear los negocios.</span>
+                  <span><strong>Sin HubSpot por ahora.</strong> El negocio queda «Sin vincular» y lo vinculas a su empresa en la Cotización antes de sincronizar con HubSpot.</span>
                   <button type="button" onClick={() => setMode('hubspot')} className="font-bold underline underline-offset-2 cursor-pointer hover:text-[#ea580c]">← Buscar en HubSpot</button>
                 </div>
               ) : (
@@ -581,7 +713,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
                     setSelectedExistingClientId('');
                     setCompanySuggestOpen(true);
                     // El nombre sugerido sigue a la empresa mientras nadie lo haya cambiado a mano
-                    if (!title || title === `Propuesta ${manualCompanyName}`) setTitle(`Propuesta ${e.target.value}`);
+                    setAutoTitle(`Propuesta ${e.target.value}`);
                   }}
                   className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] font-semibold bg-white focus:ring-2 focus:ring-[#501f92] text-xs"
                 />
@@ -597,7 +729,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
                           setSelectedExistingClientId(client.id);
                           setManualCompanyName(client.name);
                           setCompanySuggestOpen(false);
-                          if (!title || title.startsWith('Propuesta ')) setTitle(`Propuesta ${client.name}`);
+                          setAutoTitle(`Propuesta ${client.name}`);
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0f172a] hover:bg-[#f5f3ff] cursor-pointer"
                       >
@@ -628,7 +760,7 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
               required
               placeholder="Ej: Rediseño ecommerce Bonafont..."
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => { setTitle(e.target.value); setTitleIsAuto(!e.target.value.trim()); }}
               className="w-full p-2.5 rounded-xl border border-[#cbd5e1] text-[#0f172a] font-bold focus:ring-2 focus:ring-[#501f92] text-xs bg-white"
             />
           </div>
@@ -906,9 +1038,15 @@ export const NewOpportunityModal: React.FC<NewOpportunityModalProps> = ({
 
           {/* Footer Actions */}
           <div className="pt-3 border-t border-[#f1f5f9] flex items-center justify-between flex-wrap gap-2">
-            <p className="text-[11px] text-[#64748b] italic">
-              El líder decidirá si usar plantilla o hacer a medida al abrir <strong>Alcance</strong>.
-            </p>
+            {needsDealChoice ? (
+              <p className="text-[11px] text-[#c2410c] font-semibold">
+                Elige si es uno de los negocios que ya están en HubSpot.
+              </p>
+            ) : (
+              <p className="text-[11px] text-[#64748b] italic">
+                El líder decidirá si usar plantilla o hacer a medida al abrir <strong>Alcance</strong>.
+              </p>
+            )}
 
             <div className="flex items-center gap-2 ml-auto">
               <button
