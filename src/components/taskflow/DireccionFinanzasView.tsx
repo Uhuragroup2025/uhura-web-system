@@ -416,7 +416,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
       {/* 2. BLOQUE 1: PANEL COMERCIAL (META ANUAL + TIRA DE MESES + CONTRASTE MES VS YTD) */}
       <div className="bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-6 shadow-xs space-y-5">
         {/* Cabecera del Bloque: Título y Configuración de Meta Anual */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
+        <div data-tour="finanzas-metas" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
           <div className="flex items-center gap-2.5">
             <span className="p-2 rounded-xl bg-[#501f92]/10 text-[#501f92] shrink-0">
               <Target className="w-5 h-5" />
@@ -506,7 +506,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
+          <div data-tour="finanzas-meses" className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
             {monthsData.map((m) => {
               const isSelected = m.key === selectedMonth;
               const isSuccess = m.status === 'verde';
@@ -556,7 +556,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
         </div>
 
         {/* CONTRASTE: MES SELECCIONADO VS AÑO ACUMULADO (YTD) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 pt-1">
+        <div data-tour="finanzas-mes" className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 pt-1">
           {/* PANEL A: MES SELECCIONADO (7 cols) */}
           <div className="lg:col-span-7 p-4 sm:p-5 rounded-2xl bg-[#faf8ff] border border-[#f0e6ff] flex flex-col justify-between">
             <div>
@@ -766,7 +766,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
         </div>
 
         {/* ALEGRA: facturado, vendido como indicador, por cobrar y por conciliar (1 Dic 2026, §34.35) */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2">
+        <div data-tour="finanzas-alegra" className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <PlugZap className="w-4 h-4 text-[#047857]" />
             <span className="text-xs font-bold text-[#0f172a]">Alegra · el cumplimiento se mide sobre lo facturado</span>
@@ -784,7 +784,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
         </div>
 
         {/* MARGEN AGREGADO (§34.33): facturado − costo de las horas registradas. Sin costo por persona. */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Margen agregado">
+        <div data-tour="finanzas-margen" className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Margen agregado">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[#0f172a] flex items-center gap-2 flex-wrap">Margen agregado por proyecto (desde que ECO está en uso)
               {isTrialMonth && <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-[#fef3c7] text-[#92400e] uppercase" title="Enero es mes de ensayo de los indicadores de rentabilidad: sirven para ajustar, no para evaluar.">Mes de ensayo</span>}
@@ -879,7 +879,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
       {/* 3. FILA DE 2 COLUMNAS: TOP CLIENTES (CLICKEABLE) Y PROYECTOS SEMÁFORO (CLICKEABLE) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
         {/* BLOQUE 2: TOP CLIENTES ACTIVOS (5 cols) - CLICKEABLE */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-6 shadow-xs flex flex-col justify-between">
+        <div data-tour="finanzas-clientes" className="lg:col-span-5 bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-6 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#f1f5f9] mb-4">
               <div className="flex items-center gap-2">
@@ -961,7 +961,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
         </div>
 
         {/* BLOQUE 3: PROYECTOS · SEMÁFORO DE CONSUMO (7 cols) - CLICKEABLE */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-6 shadow-xs flex flex-col justify-between">
+        <div data-tour="finanzas-semaforo" className="lg:col-span-7 bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-6 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#f1f5f9] mb-4">
               <div className="flex items-center gap-2">

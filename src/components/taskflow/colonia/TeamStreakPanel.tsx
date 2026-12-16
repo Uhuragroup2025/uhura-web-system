@@ -112,7 +112,7 @@ export const TeamStreakPanel: React.FC<Props> = ({ users, timeLogs, absenceEvent
   }
 
   return (
-    <section aria-label="Racha del equipo" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4">
+    <section data-tour="colonia-racha" aria-label="Racha del equipo" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4">
       <div className="bg-white rounded-2xl p-5 border border-[#e2e8f0] shadow-xs space-y-3">
         <div className="flex items-center gap-2">
           <Flame className="w-4 h-4 text-[#ea580c]" aria-hidden="true" />

@@ -215,7 +215,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             Clientes
           </h1>
           {/* Resumen ejecutivo en una sola línea */}
-          <div className="flex items-center flex-wrap gap-2 text-xs text-[#64748b] mt-1 font-medium">
+          <div data-tour="clientes-resumen" className="flex items-center flex-wrap gap-2 text-xs text-[#64748b] mt-1 font-medium">
             <span className="font-bold text-[#0f172a]">{clients.length} cuentas</span>
             <span className="text-[#cbd5e1]">·</span>
             <span className="text-emerald-700 font-semibold">{activeClients.length} activas</span>
@@ -234,7 +234,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div data-tour="clientes-nueva" className="flex items-center gap-2">
           {(!currentUser || can(currentUser, 'create', 'clientes')) && <button
             onClick={() => setIsCreateModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs transition-all cursor-pointer shrink-0"
@@ -246,7 +246,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       </div>
 
       {/* 2. BARRA ÚNICA DE FILTROS LIMPIA: [Buscar cliente...] [Estado ▾] [Salud ▾] */}
-      <div className="bg-white p-2.5 sm:p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div data-tour="clientes-filtros" className="bg-white p-2.5 sm:p-3 rounded-2xl border border-[#e2e8f0] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         {/* Search input */}
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -301,7 +301,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 3. CARDS DE CLIENTE: MÁS BAJAS, ESCANEABLES (3 COLUMNAS EN DESKTOP) */}
       {displayClients.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-[#e2e8f0] p-12 text-center text-[#94a3b8] space-y-2">
+        <div data-tour="clientes-lista" className="bg-white rounded-2xl border border-[#e2e8f0] p-12 text-center text-[#94a3b8] space-y-2">
           <Building2 className="w-8 h-8 mx-auto text-[#cbd5e1]" />
           <p className="text-xs font-semibold">No se encontraron clientes con los filtros aplicados.</p>
           <button
@@ -316,7 +316,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div data-tour="clientes-lista" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {displayClients.map((cli) => {
             const primaryContact = cli.contacts?.find((con) => con.isPrimary) || cli.contacts?.[0];
             const isMenuOpen = activeMenuClientId === cli.id;

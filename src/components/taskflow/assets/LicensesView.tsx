@@ -163,16 +163,16 @@ export const LicensesView: React.FC<LicensesViewProps> = ({ licenses, users, pro
           <p className="text-sm text-[#64748b]">Licencias y suscripciones de software — costo directo de operación.</p>
         </div>
         {canEdit && (
-          <button onClick={() => setEditing(empty())} className="self-start px-4 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
+          <button data-tour="licencias-nuevo" onClick={() => setEditing(empty())} className="self-start px-4 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-bold cursor-pointer flex items-center gap-1.5">
             <Plus className="w-4 h-4" /> Nueva licencia
           </button>
         )}
       </div>
-      <div className="relative max-w-md">
+      <div data-tour="licencias-buscar" className="relative max-w-md">
         <Search className="w-4 h-4 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por aplicación, plan o área…" className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#e2e8f0] bg-white text-xs" />
       </div>
-      <div className="bg-white rounded-2xl border border-[#e2e8f0] overflow-x-auto">
+      <div data-tour="licencias-tabla" className="bg-white rounded-2xl border border-[#e2e8f0] overflow-x-auto">
         <table className="w-full text-xs min-w-[900px]">
           <thead>
             <tr className="text-[10px] uppercase font-bold text-[#64748b] bg-[#f8fafc] border-b border-[#f1f5f9]">
