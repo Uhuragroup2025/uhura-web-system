@@ -104,7 +104,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={() => setDetailStatusFilter('all')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 detailStatusFilter === 'all'
-                  ? 'bg-[#501f92] text-white shadow-2xs'
+                  ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                   : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]'
               }`}
             >
@@ -114,7 +114,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={() => setDetailStatusFilter('To Do')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 detailStatusFilter === 'To Do'
-                  ? 'bg-[#501f92] text-white shadow-2xs'
+                  ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                   : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]'
               }`}
             >
@@ -124,7 +124,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={() => setDetailStatusFilter('In Progress')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 detailStatusFilter === 'In Progress'
-                  ? 'bg-[#501f92] text-white shadow-2xs'
+                  ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                   : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]'
               }`}
             >
@@ -134,7 +134,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={() => setDetailStatusFilter('Review')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 detailStatusFilter === 'Review'
-                  ? 'bg-[#501f92] text-white shadow-2xs'
+                  ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                   : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]'
               }`}
             >
@@ -144,7 +144,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               onClick={() => setDetailStatusFilter('Done')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 detailStatusFilter === 'Done'
-                  ? 'bg-[#501f92] text-white shadow-2xs'
+                  ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                   : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f172a]'
               }`}
             >

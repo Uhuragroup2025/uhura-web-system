@@ -94,7 +94,7 @@ export const ExternalResourcesEditor: React.FC<ExternalResourcesEditorProps> = (
 
   const input = 'w-full px-3 py-2 rounded-xl border border-[#cbd5e1] text-xs text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92]';
   const pill = (active: boolean) =>
-    `px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${active ? 'bg-[#501f92] text-white' : 'text-[#64748b] hover:text-[#0f172a]'}`;
+    `px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${active ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]' : 'text-[#64748b] hover:text-[#0f172a]'}`;
 
   const detail = (i: ExternalResourceItem) => {
     const parts: string[] = [];

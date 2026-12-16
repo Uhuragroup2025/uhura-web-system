@@ -2351,7 +2351,7 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 | Proyectos | Buscar y filtrar · Nuevo proyecto · Cada tarjeta es un proyecto |
 | Tareas | Mis tareas, Siguiendo y Equipo · Nueva tarea · Buscar · Estados y proyecto · Tu lista, en orden |
 | Capacidad | Qué estás mirando · Los números clave · La carga en detalle · Dónde se va tu tiempo · Horas sin asignar |
-| New Business | Nuevo negocio · Cómo va el embudo · Buscar y filtrar · Los negocios |
+| New Business | Nuevo negocio · Filtrar y buscar (barra única de §37.19) · Los negocios |
 | Clientes | La cartera en cifras · Nueva cuenta · Buscar y filtrar · Las cuentas |
 | Servicios | ¿Cómo funciona? · Buscar y filtrar · Las plantillas |
 | Dirección y Finanzas | La meta del año · Mes a mes · El mes y el año · Alegra · Margen por proyecto · Clientes más activos · Semáforo de consumo |
@@ -2489,7 +2489,7 @@ Hallazgo del 15 Dic 2026 (Pao): la pestaña Cotización tenía demasiados botone
 |---|---|---|---|
 | Sin guardar, editando o desactualizada frente al alcance | 1 | «Por cotizar» (línea discreta) | (el de guardar está abajo, junto a los campos) |
 | Margen o aprobación pendiente | 1 | «Esperando aprobación de Dirección» y el porqué | «Aprobar cotización», solo para quien puede aprobar |
-| Guardada, sin negocios en HubSpot | 2 | «Crea los negocios en HubSpot». Si la empresa no está vinculada, pide vincularla primero | «Crear negocios en HubSpot» (o «Crear N faltantes») |
+| Guardada, sin negocios en HubSpot | 2 | **Reemplazado el 16 Dic (§37.15):** un solo módulo «HubSpot · un negocio por servicio» que dice qué va a pasar. Si la empresa no está vinculada, pide vincularla primero | «⟳ Sincronizar con HubSpot» |
 | Con negocios creados | 3 | «Esperando respuesta del cliente: cambia la etapa de cada servicio» | — |
 | Sin HubSpot (modo manual) | 2 | «Cuando el cliente acepte, márcala como ganada» | «Marcar como ganada 🏆» |
 | Ganada | 4 | «¡Ganada! Conviértela en proyecto» | «Convertir a Cliente & Proyecto» |
@@ -2499,7 +2499,7 @@ Hallazgo del 15 Dic 2026 (Pao): la pestaña Cotización tenía demasiados botone
 La columna «Paso» es solo para backend: no se muestra. Quien no es Comercial ni Dirección ve la línea discreta, sin botón.
 
 **2. «Servicios».** Una sola lista con el nombre, el valor y el **desplegable de etapa** de cada servicio (§37.7):
-* El estado de HubSpot va **junto al título «Cotización Comercial»** (antes «Cotización Comercial & Pricing Oficial»): punto de color, «HubSpot» ⓘ, empresa, «N de N negocios» y «Actualizar». Ya no hay tarjeta de HubSpot aparte; solo aparece la caja para vincular la empresa cuando falta.
+* El estado de HubSpot va **junto al título «Cotización Comercial»** (antes «Cotización Comercial & Pricing Oficial»): punto de color, «HubSpot» ⓘ, empresa, «N de N negocios» y «⟳ Sincronizar con HubSpot». **Cambió el 16 Dic (§37.15):** mientras falten negocios en HubSpot, en vez de esa línea va un solo módulo de HubSpot con el botón «Sincronizar con HubSpot»; la línea vuelve cuando todos los servicios tienen su negocio.
 * La modalidad solo se muestra si la propuesta mezcla proyecto y fee.
 * Las semanas y el código del negocio de HubSpot salen del renglón.
 * **Total:** si no hay fee, una sola línea: «Total de la cotización $X · COP, sin IVA». Con fee siguen las tres cifras (proyectos, fee mensual, valor del contrato). El «Total con IVA 19 %» del Resumen no cambia.
@@ -2517,12 +2517,13 @@ La columna «Paso» es solo para backend: no se muestra. Quien no es Comercial n
 * Menos texto (15 Dic, pedido de Pao):
   * Quien puede cotizar no ve la barra «Por cotizar»: ya tiene los campos y «Guardar cotización» a la vista. Quien no puede cotizar sigue viendo «Por cotizar. La llena Comercial (nombre).».
   * En edición, «Servicios» va sin subtítulo. En lectura queda «Valor y etapa de cada servicio. La etapa se cambia aquí.».
-  * El paso «Crea los negocios en HubSpot» va sin ayuda debajo; solo dice «Primero vincula la empresa…» cuando falta.
+  * ~~El paso «Crea los negocios en HubSpot» va sin ayuda debajo~~ Reemplazado por el módulo de HubSpot (§37.15), que sí dice qué va a pasar.
   * En el modal «Crear negocios en HubSpot», el aviso de privacidad ya no es una caja fija: es un tooltip ⓘ «Privacidad y separación de datos» junto a «Datos comerciales comunes en HubSpot». La regla no cambia: a HubSpot solo van nombre, empresa, contacto, valor, moneda, pipeline y etapa.
-* **Enlaces que se rescatan de producción** (15 Dic, aprobado por Pao): (1) el nombre de la empresa, junto a «HubSpot» en el título, abre la empresa en HubSpot; (2) cada servicio con negocio creado muestra «Ver en HubSpot ↗», que abre ese negocio; (3) la línea de HubSpot dice «Actualizado hoy, 8:57 p. m.» (o «15 Dic, 8:57 p. m.» si no es de hoy) con la última sincronización, y «Actualizar» renueva la hora; (4) con la cotización guardada, «Detalles internos» muestra «Abrir planilla ↗» sin tener que abrirlo. Los enlaces usan el portal de HubSpot de la conexión (en el prototipo es un marcador). No se rescatan los fondos de color grandes ni la etapa repetida en pastilla y desplegable. Con «Editar cotización» pasa lo mismo que en la cabecera: va arriba a la derecha, en la línea del título; en panel angosto queda solo el lápiz.
+* **Enlaces que se rescatan de producción** (15 Dic, aprobado por Pao): (1) el nombre de la empresa, junto a «HubSpot» en el título, abre la empresa en HubSpot; (2) cada servicio con negocio creado muestra «Ver en HubSpot ↗», que abre ese negocio; (3) la línea de HubSpot dice «Sincronizado hoy, 8:57 p. m.» (o «15 Dic, 8:57 p. m.» si no es de hoy) con la última sincronización, y «Sincronizar con HubSpot» la renueva (16 Dic: se llama igual que en producción, antes «Actualizar»); (4) con la cotización guardada, «Detalles internos» muestra «Abrir planilla ↗» sin tener que abrirlo. Los enlaces usan el portal de HubSpot de la conexión (en el prototipo es un marcador). No se rescatan los fondos de color grandes ni la etapa repetida en pastilla y desplegable. Con «Editar cotización» pasa lo mismo que en la cabecera: va arriba a la derecha, en la línea del título; en panel angosto queda solo el lápiz.
 * **Tablet y celular** (15 Dic): los totales y las filas de servicios se acomodan al ancho real del panel, no al de la pantalla. Panel angosto (menos de ~576 px, celular o tablet con menú abierto): los tres totales van uno debajo del otro. Más ancho: tres columnas. Las cifras no se parten («$ 32.456.723» siempre en una línea; «/ mes» puede bajar). En la fila del servicio, valor, vigencia y total estimado van a la izquierda y bajan de línea si no caben.
 * **«Ganado» y «No ganado» en la barra** (15 Dic, pedido de Pao: el desplegable de etapa no se entendía como el siguiente paso):
   * Cuando ya existen los negocios en HubSpot, quien puede cotizar ve «¿El cliente respondió?» con dos botones: **«Ganado 🏆»** y **«No ganado»**.
+  * «Ganado» va en el **verde lima de Uhura** (`#d4ff4a`, token `uhura.lime` del design system; al pasar el mouse `#c5f03a`) con letra morado oscuro (`#140b24`). «No ganado» queda blanco con borde (16 Dic, pedido por Pao).
   * «Ganado» abre «Confirmar servicios ganados»: todos los servicios vienen marcados y los que se desmarquen pasan a «Cierre perdido». Mismo flujo que §37.7 (un solo festejo y un solo aviso).
   * «No ganado» pide el motivo y las notas, pasa **todos** los servicios a «Cierre perdido» en HubSpot y deja el negocio en «No ganado» con ese motivo. Si solo se perdió una parte, se usa «Ganado» y se desmarcan los perdidos; el modal lo dice.
   * Quien no puede cotizar ve «Esperando respuesta del cliente. Lo marca Comercial (nombre)…».
@@ -2739,3 +2740,117 @@ Decidido por Pao el 15 y 16 Dic: «Nuevo proyecto» ya no pide el alcance ni el 
 * Producción hoy tiene el alcance y el líder dentro de «Nuevo proyecto»: el alcance pasa a la pestaña Tareas y el líder sale del modal.
 
 Prototipo: `NewProjectModal.tsx`, `projects/ProjectScopeImporter.tsx` (nuevo: `scopeFromTemplate` y `ProjectCatalogImportBar`), `projects/ProjectTasksTab.tsx`, `ProjectsView.tsx` (encabezado, Presupuesto y catálogo), `TaskFlowPrototype.tsx`, `types.ts` (`ProjectSummaryItem.soldHoursFixed`).
+
+### 37.15 Negocio que Comercial ya creó en HubSpot: elegirlo en «Nuevo negocio» y no pedir «Unir» (16 Dic 2026)
+Caso real (reunión de Pao con Cata, 16 Dic): Lu creó en HubSpot el negocio de 3T Medical antes que en ECO y lo dejó sin valores. Al crear el negocio en ECO, Comercial vinculó la empresa, y en la Cotización igual le tocó «Unir negocio existente» pegando el número. Lo normal sigue igual: Cata crea el negocio cuando le pasan el alcance, y ECO lo crea en HubSpot desde la Cotización. Esto es para cuando alguien se adelanta en HubSpot.
+
+**Tres capas, de la primera a la última**
+1. **Llega solo (ya existe, §35.13).** Un negocio creado directamente en HubSpot debería aparecer en New Business como «De HubSpot · sin alcance en ECO». Revisado en producción (Pao, 16 Dic): hay un solo 3T Medical y ya quedó unido a su negocio de HubSpot. No hay duplicado.
+2. **«Nuevo negocio» pregunta (nuevo).** Al elegir la empresa de HubSpot, ECO muestra sus negocios **abiertos** (sin «Cierre ganado», «Cierre perdido» ni «Información enviada para facturación»):
+   * Título: «Danone S.A. ya tiene un negocio abierto en HubSpot» (o «… 2 negocios abiertos …»), con un tooltip que explica por qué.
+   * Cada negocio: «Usar «Danone - Ecommerce Bonafont»» con su etapa, valor («sin valor» si no tiene), responsable y fecha de creación.
+   * Última opción: «Es otro negocio · ECO lo crea en HubSpot cuando la cotización esté lista».
+   * **Elegir una opción es obligatorio** cuando hay negocios abiertos libres. Mientras no se elija, «Crear negocio» queda inactivo y abajo dice «Elige si es uno de los negocios que ya están en HubSpot».
+   * **Nombre del negocio automático:** lo pone ECO («Propuesta Danone S.A.» o el nombre del negocio de HubSpot elegido) y cambia si se cambia la empresa o el negocio, hasta que la persona lo escriba a mano. Antes, al cambiar de empresa se quedaba el de la primera («Danone S.A. · Propuesta GeoTours Colombia»).
+   * Al elegir uno, el nombre del negocio toma el de HubSpot (si no lo habían cambiado) y aparece: «Al crear los negocios desde la Cotización, el primer servicio queda en «…». No se crea otro.».
+   * Un negocio de HubSpot que ya está en un negocio de ECO sale en gris, «Ya está en ECO», con **«Abrir»**: cierra la ventana y abre ese negocio, para no duplicarlo.
+   * Si la empresa no tiene negocios abiertos, la ventana queda como antes.
+3. **La Cotización no pide «Unir» (nuevo).**
+   * **Sin franja de aviso** (revisado con Pao el 16 Dic: el naranja de alerta, a todo el ancho y en todas las pestañas, parecía un problema y le hablaba también a quien arma el alcance). El dato va donde ya vive HubSpot:
+     * Encabezado del negocio: el chip «HubSpot · Ecommerce Bonafont ↗» (nombre sin la empresa delante; abre el negocio en HubSpot). Al pasar el mouse: «Ya existía en HubSpot («…», etapa). Al crear los negocios, el primer servicio queda en este.». Sin negocio pendiente, el chip muestra la empresa («HubSpot · Danone S.A. ↗») y no el código interno (antes «HubSpot: hs-comp-danone»).
+     * Cotización, línea de HubSpot junto al título: «1 negocio ya existe: Ecommerce Bonafont» en vez de «Sin negocios».
+     * Servicio que lo va a usar (el primero sin negocio y no perdido): «Usará: Ecommerce Bonafont» en vez de «Sin negocio en HubSpot».
+     * La franja naranja queda solo para los que llegaron solos desde HubSpot (§35.13), porque ahí sí hay algo que resolver (unirlo o completarlo).
+   * **Un solo módulo de HubSpot en la Cotización** (16 Dic, Pao: «hoy se ve como dos módulos y debe ser uno solo, que se entienda que se sincroniza o se crea en HubSpot»):
+     * Mientras falten negocios en HubSpot, la línea «HubSpot · empresa · Sin negocios» bajo el título y la barra «Crea los negocios en HubSpot» se reemplazan por **un solo módulo**, igual al de producción: punto naranja, «HubSpot · un negocio por servicio», «Empresa vinculada: GeoTours Colombia ↗ · contacto …» y el botón con ícono de sincronizar **«⟳ Sincronizar con HubSpot»**.
+     * El texto dice qué va a pasar: «Sin negocios todavía. Al sincronizar se crea 1 negocio en «Elaboración de propuesta y cotización», con el valor de la cotización.» / «1 de 2 negocios. Falta 1 negocio: al sincronizar se crea.» / si ya existe: «Se usa «Ecommerce Bonafont», que ya existe en HubSpot, y queda con el valor de la cotización. No se crea otro.» (con más servicios: «El primer servicio usa «…». Para los demás se crean 2 negocios.»). Sin empresa vinculada, el botón se apaga y dice «Primero vincula la empresa de HubSpot».
+     * Cuando todos los servicios tienen su negocio, el módulo se quita y vuelve la línea corta bajo el título («HubSpot · 1 de 1 negocio(s) · Sincronizado … · ⟳ Sincronizar con HubSpot»).
+     * **Una sola palabra: «sincronizar».** El botón se llama «Sincronizar con HubSpot» antes y después de crear los negocios, como en producción. En producción hace las dos cosas: crea los que faltan y trae las etapas de los que existen. La ventana también se llama «Sincronizar con HubSpot» y todos los textos dicen «al sincronizar con HubSpot» (antes «al crear los negocios»).
+     * La ventana que abre se llama «Sincronizar con HubSpot», la lista «Servicios para HubSpot», cada tarjeta muestra el nombre que el negocio tiene en HubSpot y el botón dice «Confirmar: usar el negocio existente →».
+     * Al confirmar: «✅ Se usó el negocio que ya existía, ahora con el valor de la cotización. El negocio queda «Cotizado».» (o «Se creó 1 negocio en HubSpot (1 por servicio) y se usó el negocio que ya existía…»). Nunca dice «se crearon» de uno que ya estaba.
+   * Ventana «Crear negocios en HubSpot»: si la empresa tiene negocios abiertos libres, arriba dice «Danone S.A. ya tiene 2 negocios en HubSpot. En cada servicio elige si usa uno de esos o se crea uno nuevo.», y cada servicio trae **«Negocio en HubSpot: [Crear uno nuevo ▾]»** con la lista de esos negocios. **Reemplaza pegar el número a mano** («Unir negocio existente»).
+   * El negocio elegido en «Nuevo negocio» (o el que llegó solo, §35.13) viene marcado en el primer servicio, «(el de este negocio)». Se puede cambiar a otro servicio o a «Crear uno nuevo».
+   * Un negocio de HubSpot se ofrece a un solo servicio: si ya lo eligió otro servicio de la ventana, o está unido a otro negocio de ECO, no aparece (regla 1:1:1, §12.1).
+   * Cada servicio dice «Usa el que ya existe» o «Se creará en HubSpot», y el botón «Confirmar: 1 nuevo(s) y 1 que ya existe(n) →».
+   * Al confirmar, el negocio que ya existía queda en «Elaboración de propuesta y cotización» si venía de una etapa anterior (Cita programada, Reunión presentación…); si ya iba más adelante, conserva su etapa. ECO le escribe el valor del servicio, como a los nuevos. Si ya estaba ganado, el servicio queda ganado.
+
+**Pendiente de decisión ⚠ (Cata / Ana)**
+* Si el negocio de HubSpot ya está unido a otro negocio de ECO, hoy no se ofrece. Queda pendiente si se agrega «moverlo aquí» (ligado a la pregunta de varias cotizaciones por negocio, reunión del 16 Dic).
+
+**Para backend**
+* Endpoint para listar los negocios de una empresa en HubSpot (por ejemplo `GET /api/hubspot/companies/:id/deals?open=true`), con nombre, etapa, valor, responsable y fecha de creación. Sale de las asociaciones empresa–negocio de HubSpot. Marca los que ya están unidos en ECO (a un negocio por `hubspot_orphan_deal.deal_id` o a un servicio por `hubspot_deal_id`) con el id del negocio de ECO.
+* `hubspot_orphan_deal.source` (nuevo): `'webhook'` (llegó solo, §35.13) o `'nuevo_negocio'` (elegido al crear). Con `'nuevo_negocio'` no se muestra como huérfano ni se ofrece «Únelo con un negocio de ECO».
+* Crear negocio en ECO con un negocio de HubSpot elegido: se guarda igual que el que llega por webhook (§35.13), con `source = 'nuevo_negocio'`. Si después HubSpot cambia la etapa, el webhook lo encuentra por `deal_id` y lo actualiza; no crea otro.
+* «Crear negocios»: por cada servicio, `deal_id` opcional. Con `deal_id`, ECO **actualiza** ese negocio (valor, nombre del servicio si aplica, etapa mínima «Elaboración de propuesta y cotización») en vez de crearlo. Rechazar si ese `deal_id` ya está unido a otro servicio.
+* Producción hoy: «Unir negocio existente» por servicio pide pegar el número (#207). Se reemplaza por la lista.
+
+Prototipo: `newbusiness/NewOpportunityModal.tsx` (bloque «… ya tiene un negocio abierto en HubSpot»), `newbusiness/HubSpotCreateDealsModal.tsx` («Negocio en HubSpot» por servicio; la ventana se monta al abrirla), `newbusiness/NewBusinessView.tsx` (chip de HubSpot, línea de la Cotización, «Usará:» y unión del servicio elegido), `newbusiness/hubspotSimulatedData.ts` (`HUBSPOT_SIMULATED_DEALS`, `getOpenHubspotDealsForCompany`, `stageAtLeastInitial`), `types.ts` (`HubSpotOrphanDeal.source`). Para probar: «Nuevo negocio» › Danone S.A. (tiene «Ecommerce Bonafont» sin valor y «Pauta Q1 2027»).
+
+### 37.16 «Guardar cotización» dice qué falta (16 Dic 2026)
+Pedido por Pao: al pulsar «Guardar cotización» sin el margen operativo no pasaba nada a la vista. El aviso salía arriba de la página, fuera de la pantalla. Regla general: **siempre que falte algo, el sistema lo dice junto al botón y señala el campo.**
+* Junto al botón, en rojo: «No se guardó. Falta el margen operativo (%) de la calculadora.». Si falta más de un dato: «No se guardó. Faltan 3 datos (en rojo):» y la lista.
+* Cada campo que falta queda en rojo con su mensaje debajo (margen: «Falta el margen de la calculadora.»; ya existía para valor, meses y enlace de la calculadora).
+* La pantalla se mueve hasta el primer campo que falta y lo deja listo para escribir (sin animación si la persona pidió reducir movimiento).
+* El aviso se actualiza mientras se corrige y desaparece cuando ya no falta nada.
+* Se revisa todo de una vez: valor, modalidad y meses de cada servicio, moneda, enlace de la calculadora, margen y, si se marcó «Requiere aprobación de Dirección», el motivo. Antes se revisaba por partes y solo se veía el primer faltante.
+* **Para producción:** aplicar el mismo patrón a los demás formularios con «Guardar» o «Crear» (campos con `aria-invalid`, mensaje junto al botón con `role="alert"`). En «Nuevo negocio» y «Nuevo proyecto» el botón queda inactivo y abajo dice qué falta (§37.14, §37.15).
+
+Prototipo: `newbusiness/NewBusinessView.tsx` (`quoteSaveErrors`, `handleSaveQuote`, campo `nb-margen` y pie de la cotización).
+
+### 37.17 Varios responsables del alcance: cualquiera lo arma (16 Dic 2026)
+
+**Qué pasaba en el prototipo:** si un negocio tenía dos responsables del alcance (por ejemplo «Ana María Giraldo, Paola Monsalve»), ninguno de los dos podía armar el alcance. La regla comparaba el nombre de la persona con el texto completo de los dos nombres, y nunca coincidía. Solo funcionaba con un responsable.
+
+**Regla:** todos los responsables del alcance tienen la misma responsabilidad (`leadUserIds`), así que **cualquiera de ellos puede armar y editar el alcance**. Un líder que no es responsable no puede. Si el negocio no tiene responsable, puede cualquier líder. Comercial puede siempre, como antes.
+
+* **Producción ya funciona bien** (confirmado por Pao el 16 Dic): permite varios responsables y todos pueden armar el alcance. El error era solo del prototipo. **No va ticket.**
+
+Prototipo: `auth/permissions.ts` (`canEditOpportunityScoping`).
+
+### 37.18 «Pedir ajuste de alcance» avisa en la campana (16 Dic 2026)
+
+**Qué pasaba en el prototipo:** cuando Comercial pedía un ajuste de alcance, el aviso amarillo salía en Alcance técnico y la tarea volvía a Mi Día, pero a los responsables del alcance no les llegaba nada a la campana (lo notó Pao cuando Cata pidió un ajuste).
+
+**Regla:** al pulsar «Avisar a los líderes», a **cada responsable del alcance** (todos los de `leadUserIds`, menos quien lo pide) le llega un aviso en la campana:
+
+| Campo | Texto |
+|---|---|
+| Título | «Catalina Tejada pide ajustar el alcance de {negocio}» |
+| Detalle | «{nota de Comercial}». Edita los servicios y vuelve a «Marcar alcance listo» para avisar a Comercial. |
+| Al hacer clic | Abre el negocio en la pestaña **Alcance** |
+
+* La ventana para pedir el ajuste y el mensaje de confirmación dicen que el aviso llega a la campana y a Mi Día.
+* **Ya se le había pedido a Indunova** en §31 y §31.3 (19 Nov: «Pedir ajuste de alcance → notificación obligatoria a todos los líderes del alcance») y en §34.1 (solo Comercial lo pide). El prototipo no tenía el aviso; ahora sí.
+* **Producción hoy:** «Pedir ajuste de alcance» no existe (Pao, 16 Dic). **Va en el ticket de mejora** completo: botón, nota obligatoria, el alcance vuelve a «en elaboración», tarea en Mi Día y este aviso.
+
+**Y al revés: «Marcar alcance listo» avisa a Comercial** (16 Dic, Pao: «¿y cuando vuelva a marcarse listo, avisa a Comercial?»). Antes solo salía el mensaje verde en pantalla de quien lo marcaba.
+
+| Cuándo | Título | Detalle |
+|---|---|---|
+| Primera vez | «Alcance listo para cotizar: {negocio}» | «Paola Monsalve marcó el alcance listo (42 h). Ya puedes cotizar.» |
+| Otra vez (tras un ajuste o un cambio) | «Alcance actualizado: {negocio}» | «Paola Monsalve volvió a marcar el alcance listo (se agregó X · se quitó Y · 42 h → 50 h). Revisa y ajusta la cotización.» Si no cambió nada: «… sin cambios en los servicios». |
+
+* Le llega al responsable comercial del negocio (si hay varios, a todos). Si no tiene, a todo Comercial. Quien marca listo no recibe su propio aviso.
+* **Producción ya avisa a Comercial la primera vez** (§33, «la notificación le llegó a Comercial»). Lo nuevo es el aviso «Alcance actualizado» cuando se vuelve a marcar listo, con lo que cambió; va junto con «Pedir ajuste de alcance».
+* Al hacer clic abre la **Cotización** del negocio.
+
+Prototipo: `sections/TaskFlowPrototype.tsx` (`onUpdateOpportunity` de New Business), `types.ts` (`OperationalAlert.opportunityTab`), `newbusiness/NewBusinessView.tsx` (`handleRequestScopeChange`).
+
+### 37.19 Lista de New Business: una sola barra con filtros por etapa e íconos (16 Dic 2026)
+
+Pedido por Pao: «así como prototipamos la visual de Proyectos (la barra de Tareas, §37.14), mejora esta con íconos».
+
+| Antes | Ahora |
+|---|---|
+| Dos módulos: una línea de conteos («0 por dimensionar · 0 en scoping…») y otra con búsqueda, filtros «Todas / En Scoping / Ganadas» y «Tabla / Tarjetas» en texto | **Una sola barra:** búsqueda «Buscar empresa, negocio o contacto…», vistas como íconos (tabla y tarjetas, con tooltip) y debajo **cuatro filtros con ícono y número**: **Abiertos |** En alcance · Ganados · No ganados. Una raya separa «Abiertos» (reúne todo lo abierto) de los demás, para que no parezca una etapa más. Los conteos ya son los filtros. Simplificado con Pao el 16 Dic: se quitaron «Por dimensionar» (quedó dentro de «En alcance»; la columna Estado dice cuál es), «Esperando respuesta» (se ve en «Abiertos») y «Todos» (lo reemplaza la búsqueda). |
+| Se veían todos los negocios | **Por defecto, «Abiertos»** (Pao: «si no, vamos a ver una lista muy grande»): todo lo que aún pide algo (falta el alcance, se cotiza, espera respuesta del cliente o está ganado y falta convertirlo en proyecto). Los no ganados, archivados y ganados ya convertidos se ven con su filtro. **La búsqueda mira todos los negocios**, también los cerrados, sin importar el filtro (mientras se busca, ningún filtro se ve elegido y dice «Buscando en todos los negocios, también los cerrados»). Si un filtro no tiene resultados, dice «Puede estar en otra etapa o ya cerrado. Para encontrar uno en particular, búscalo arriba» y trae «Ver abiertos». |
+| «Todas / En Scoping / Ganadas» («En Scoping» mostraba todo lo no ganado) | Cada filtro es exacto: Abiertos = todo menos `lost`, `archived` y ganados ya convertidos en proyecto; En alcance (antes «En scoping») = `discovery` + `quoting` + `internal_review`; Ganados = `won` + `partial_won`; No ganados = `lost` + `archived`. Cada uno se explica al pasar el mouse. |
+| Filtro elegido en morado sólido, igual a un botón | **Regla global:** el filtro elegido va con fondo suave, texto y borde morado, nunca como botón de acción (`ai-context.md` › Filtros). Se aplicó también a los filtros de estado de tareas, «Principal» de contactos e impuestos del cliente, origen del retrabajo, costos externos y el perfil del equipo. |
+| «Ganada», «Perdida», «¡Ganada! Conviértela», «Marcar como No Ganada» (restos de «oportunidad») | Todo en masculino, porque es «negocio» (#209): «Ganado», «No ganado», «¡Ganado! Conviértelo en proyecto», «Marcar como ganado 🏆», «Marcar como no ganado». |
+| «QA · Webhook HubSpot» y «¿Cómo funciona?» como botones con texto | Íconos con tooltip junto a «+ Nuevo negocio». El de QA es solo del prototipo. |
+| «Plazo del alcance: ~36 h hábiles» en la línea de conteos | Junto a la descripción, bajo el título. |
+| «¿Cómo funciona?» con términos técnicos (`QuoteProposal`, «SOW & Gates») | Cuatro pasos en palabras simples: negocio y brief, alcance, cotización y HubSpot, ganado y proyecto. |
+
+* En celular los filtros se deslizan de lado.
+
+Prototipo: `newbusiness/NewBusinessView.tsx` (lista de negocios, `statusFilter`, `isOppInProgress`); regla de filtros en `ai-context.md`, aplicada en `BoardView.tsx`, `CreateClientModal.tsx`, `EditClientModal.tsx`, `TaskDetailModal.tsx`, `copilot/TeamHumanProfileModal.tsx` y `newbusiness/ExternalResourcesEditor.tsx`.

@@ -5,7 +5,8 @@ import {
   ServiceCommercialItem,
   UserItem
 } from '../types';
-import { HUBSPOT_PIPELINE_NAME, generateSimulatedDealId } from './hubspotSimulatedData';
+import { HUBSPOT_PIPELINE_NAME, generateSimulatedDealId, getOpenHubspotDealsForCompany, stageAtLeastInitial } from './hubspotSimulatedData';
+import type { HubSpotDealStage } from '../types';
 import { formatCurrency } from '../../../utils/formatters';
 import { InfoTip } from '../ui/InfoTip';
 import {
@@ -28,20 +29,50 @@ interface HubSpotCreateDealsModalProps {
   activeQuote: QuoteProposal;
   commercialServices: ServiceCommercialItem[];
   currency: 'COP' | 'USD';
+  /** Todos los negocios de ECO: un negocio de HubSpot ya unido en otro lado no se ofrece (§37.15). */
+  allOpportunities?: NewBusinessOpportunity[];
   onClose: () => void;
   onConfirmCreateDeals: (updatedServices: ServiceCommercialItem[]) => void;
 }
 
-export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = ({
+// La ventana se monta al abrirla: así la selección (y el negocio de HubSpot marcado) arranca de cero cada vez
+// y React no ve cambiar el número de hooks entre abierto y cerrado.
+export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (props) =>
+  props.isOpen ? <HubSpotCreateDealsModalContent {...props} /> : null;
+
+export const HubSpotCreateDealsModalContent: React.FC<HubSpotCreateDealsModalProps> = ({
   isOpen,
   opportunity,
   activeQuote,
   commercialServices,
   currency,
+  allOpportunities = [],
   onClose,
   onConfirmCreateDeals
 }) => {
-  if (!isOpen) return null;
+  // Negocios que ya existen en HubSpot y se pueden usar (16 Dic 2026, §37.15): el que llegó solo o se eligió
+  // en «Nuevo negocio», más los abiertos de la empresa que no estén unidos a otro servicio de ECO.
+  type ExistingDeal = { id: string; name: string; stage: HubSpotDealStage; amount?: number; ownerName?: string; fromOpportunity?: boolean };
+  const usedDealIds = new Set<string>([
+    ...allOpportunities
+      .filter((o) => o.id !== opportunity.id)
+      .flatMap((o) => [o.hubspotOrphanDeal?.dealId, o.hubspotDealId, ...o.quotes.flatMap((q) => (q.commercialStructure || []).map((sv) => sv.hubspotDealId))]),
+    ...commercialServices.map((sv) => sv.hubspotDealId)
+  ].filter(Boolean) as string[]);
+  const pendingOrphan = opportunity.hubspotOrphanDeal && !opportunity.hubspotOrphanDeal.linkedServiceId ? opportunity.hubspotOrphanDeal : null;
+  const existingDeals: ExistingDeal[] = [
+    ...(pendingOrphan ? [{ id: pendingOrphan.dealId, name: pendingOrphan.dealName, stage: pendingOrphan.stage, amount: pendingOrphan.amount, ownerName: pendingOrphan.ownerName, fromOpportunity: true }] : []),
+    ...getOpenHubspotDealsForCompany(opportunity.hubspotCompanyId)
+      .filter((d) => d.id !== pendingOrphan?.dealId && !usedDealIds.has(d.id))
+      .map((d) => ({ id: d.id, name: d.name, stage: d.stage, amount: d.amount, ownerName: d.ownerName }))
+  ];
+
+  // Qué negocio existente usa cada servicio ('' = crear uno nuevo). El del negocio viene marcado en el primer servicio.
+  const [dealUse, setDealUse] = React.useState<Record<string, string>>(() => {
+    if (!pendingOrphan) return {};
+    const first = commercialServices.find((sv) => !sv.hubspotDealId && sv.hubspotDealStage !== 'Cierre perdido');
+    return first ? { [first.serviceId]: pendingOrphan.dealId } : {};
+  });
 
   const clientName = opportunity.prospectAccountName || 'Cliente';
   const companyId = opportunity.hubspotCompanyId || 'hs-comp-default';
@@ -94,7 +125,8 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
   });
 
   const selectedCount = selectedServiceIds.size;
-  const newDealsCount = servicesSummary.filter((s) => !s.isExisting && selectedServiceIds.has(s.service.serviceId)).length;
+  const reuseCount = servicesSummary.filter((s) => !s.isExisting && selectedServiceIds.has(s.service.serviceId) && dealUse[s.service.serviceId]).length;
+  const newDealsCount = servicesSummary.filter((s) => !s.isExisting && selectedServiceIds.has(s.service.serviceId)).length - reuseCount;
   const existingDealsCount = servicesSummary.filter((s) => s.isExisting && selectedServiceIds.has(s.service.serviceId)).length;
 
   const handleConfirm = () => {
@@ -108,19 +140,21 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
       }
 
       const summary = servicesSummary.find((s) => s.service.serviceId === svc.serviceId);
-      const dealId = svc.hubspotDealId || generateSimulatedDealId(svc.serviceName);
-      const dealName = svc.hubspotDealName || `${svc.serviceName} — ${clientName}`;
+      const reuse = !svc.hubspotDealId ? existingDeals.find((d) => d.id === dealUse[svc.serviceId]) : undefined;
+      const dealId = svc.hubspotDealId || reuse?.id || generateSimulatedDealId(svc.serviceName);
+      const dealName = svc.hubspotDealName || reuse?.name || `${svc.serviceName} — ${clientName}`;
 
       return {
         ...svc,
         hubspotDealId: dealId,
         hubspotDealName: dealName,
-        hubspotDealStage: svc.hubspotDealStage || 'Elaboración de propuesta y cotización',
+        // Un negocio que ya existía queda al menos en «Elaboración de propuesta y cotización» (o más adelante si ya iba)
+        hubspotDealStage: svc.hubspotDealStage || (reuse ? stageAtLeastInitial(reuse.stage) : 'Elaboración de propuesta y cotización'),
         hubspotLastSyncedAt: nowIso,
         hubspotSyncedValue: summary?.dealValue || 0,
         hubspotSyncedCurrency: currency,
         // Si ya estaba aprobado o en stage ganado, conservarlo
-        approved: svc.hubspotDealStage === 'Cierre ganado' || svc.hubspotDealStage === 'Información enviada para facturación'
+        approved: [svc.hubspotDealStage, reuse?.stage].some((st) => st === 'Cierre ganado' || st === 'Información enviada para facturación')
       };
     });
 
@@ -145,7 +179,7 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-extrabold tracking-tight">Crear negocios en HubSpot</h3>
+                <h3 className="text-base font-extrabold tracking-tight">Sincronizar con HubSpot</h3>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#ff5c35]/20 text-[#fed7aa] border border-[#ff5c35]/30">
                   Regla 1:1
                 </span>
@@ -211,7 +245,7 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-[#0f172a]">
-                  Negocios a crear en HubSpot ({selectedCount} de {commercialServices.length} seleccionados):
+                  {existingDeals.length > 0 ? 'Servicios para HubSpot' : 'Negocios a crear en HubSpot'} ({selectedCount} de {commercialServices.length} seleccionados):
                 </span>
               </div>
               <div className="flex items-center gap-2 text-[11px]">
@@ -232,6 +266,12 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
                 </button>
               </div>
             </div>
+
+            {existingDeals.length > 0 && (
+              <p className="p-2.5 rounded-xl border border-[#fed7aa] bg-[#fff7ed] text-[11px] text-[#9a3412]">
+                {clientName} ya tiene {existingDeals.length === 1 ? 'un negocio' : `${existingDeals.length} negocios`} en HubSpot. En cada servicio elige si usa uno de esos o se crea uno nuevo.
+              </p>
+            )}
 
             <div className="space-y-2.5">
               {servicesSummary.map((item, idx) => {
@@ -263,7 +303,8 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
 
                         <div>
                           <strong className="text-xs text-[#0f172a] block">
-                            {item.dealName}
+                            {/* Si usa un negocio que ya existe, se muestra el nombre que tiene en HubSpot */}
+                            {(!item.isExisting && existingDeals.find((d) => d.id === dealUse[item.service.serviceId])?.name) || item.dealName}
                           </strong>
                           <span className="text-[10.5px] text-[#64748b]">
                             Servicio base en ECO: {item.service.serviceName}
@@ -303,6 +344,11 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Ya vinculado: {item.existingDealId}</span>
                           </span>
+                        ) : dealUse[item.service.serviceId] ? (
+                          <span className="font-bold text-[#16a34a] flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Usa el que ya existe</span>
+                          </span>
                         ) : (
                           <span className="font-bold text-[#ea580c] flex items-center gap-1">
                             <Sparkles className="w-3.5 h-3.5" />
@@ -315,6 +361,28 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
                         </span>
                       )}
                     </div>
+
+                    {/* Unir sin escribir el número: lista de los negocios de la empresa en HubSpot (§37.15) */}
+                    {isChecked && !item.isExisting && existingDeals.length > 0 && (
+                      <label className="flex items-center gap-2 flex-wrap text-[11px] text-[#475569]" onClick={(e) => e.stopPropagation()}>
+                        <span className="font-semibold">Negocio en HubSpot:</span>
+                        <select
+                          aria-label={`Negocio en HubSpot para ${item.service.serviceName}`}
+                          value={dealUse[item.service.serviceId] || ''}
+                          onChange={(e) => setDealUse((prev) => ({ ...prev, [item.service.serviceId]: e.target.value }))}
+                          className="flex-1 min-w-[220px] p-1.5 rounded-lg border border-[#cbd5e1] bg-white text-[#0f172a] text-[11px]"
+                        >
+                          <option value="">Crear uno nuevo</option>
+                          {existingDeals
+                            .filter((d) => d.id === dealUse[item.service.serviceId] || !Object.entries(dealUse).some(([sid, did]) => sid !== item.service.serviceId && did === d.id && selectedServiceIds.has(sid)))
+                            .map((d) => (
+                              <option key={d.id} value={d.id}>
+                                Usar «{d.name}» · {d.stage} · {d.amount ? formatCurrency(d.amount, 'COP') : 'sin valor'}{d.fromOpportunity ? ' (el de este negocio)' : ''}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
                   </div>
                 );
               })}
@@ -345,6 +413,10 @@ export const HubSpotCreateDealsModal: React.FC<HubSpotCreateDealsModalProps> = (
             <span>
               {selectedCount === 0
                 ? 'Selecciona al menos 1 servicio'
+                : reuseCount > 0 && newDealsCount === 0
+                ? (reuseCount === 1 ? 'Confirmar: usar el negocio existente →' : `Confirmar: usar los ${reuseCount} negocios existentes →`)
+                : reuseCount > 0
+                ? `Confirmar: ${newDealsCount} nuevo(s) y ${reuseCount} que ya existe(n) →`
                 : selectedCount === commercialServices.length
                 ? 'Confirmar y sincronizar con HubSpot →'
                 : `Confirmar y sincronizar ${selectedCount} negocio(s) en HubSpot →`}

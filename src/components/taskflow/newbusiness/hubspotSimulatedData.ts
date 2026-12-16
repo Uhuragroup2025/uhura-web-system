@@ -227,3 +227,39 @@ export const generateSimulatedDealId = (serviceName: string): string => {
   const hash = Math.floor(10000 + Math.random() * 90000);
   return `hs-deal-${hash}`;
 };
+
+/**
+ * Negocios que ya existen en HubSpot para una empresa (16 Dic 2026, §37.15). Caso real: 3T Medical, donde
+ * Comercial creó el negocio en HubSpot antes que en ECO y lo dejó sin valores. En producción salen de la API
+ * de HubSpot (negocios asociados a la empresa); aquí son de ejemplo.
+ */
+export interface HubSpotCompanyDeal {
+  id: string;
+  companyId: string;
+  name: string;
+  stage: HubSpotDealStage;
+  amount?: number;
+  ownerName?: string;
+  createdAt: string; // ISO
+}
+
+export const HUBSPOT_SIMULATED_DEALS: HubSpotCompanyDeal[] = [
+  { id: 'hs-deal-70114', companyId: 'hs-comp-danone', name: 'Danone - Ecommerce Bonafont', stage: 'Reunión presentación UHURA y captura de necesidad', ownerName: 'Luisa Fernanda Urazán', createdAt: '2026-12-02T15:00:00-05:00' },
+  { id: 'hs-deal-70388', companyId: 'hs-comp-danone', name: 'Danone - Pauta Q1 2027', stage: 'Cita programada', amount: 18000000, ownerName: 'Catalina Tejada', createdAt: '2026-12-10T10:30:00-05:00' },
+  { id: 'hs-deal-69021', companyId: 'hs-comp-danone', name: 'Danone - Landing Navidad 2025', stage: 'Cierre perdido', amount: 6000000, ownerName: 'Catalina Tejada', createdAt: '2025-11-03T09:00:00-05:00' },
+  { id: 'hs-deal-70452', companyId: 'hs-comp-bambu', name: 'Bambú BPO - Campaña LinkedIn B2B', stage: 'Elaboración de propuesta y cotización', ownerName: 'Catalina Tejada', createdAt: '2026-12-12T11:00:00-05:00' }
+];
+
+/** Negocios abiertos de la empresa en HubSpot (sin «Cierre ganado», «Cierre perdido» ni «enviado a facturación»). */
+export const getOpenHubspotDealsForCompany = (companyId?: string | null): HubSpotCompanyDeal[] => {
+  if (!companyId) return [];
+  return HUBSPOT_SIMULATED_DEALS.filter(
+    (d) => d.companyId === companyId && d.stage !== 'Cierre perdido' && !isWonHubSpotStage(d.stage)
+  );
+};
+
+/** La etapa más avanzada entre la que trae el negocio y «Elaboración de propuesta y cotización». */
+export const stageAtLeastInitial = (stage: HubSpotDealStage): HubSpotDealStage => {
+  const order = HUBSPOT_STAGES.map((s) => s.stage);
+  return order.indexOf(stage) < order.indexOf(HUBSPOT_INITIAL_STAGE) ? HUBSPOT_INITIAL_STAGE : stage;
+};

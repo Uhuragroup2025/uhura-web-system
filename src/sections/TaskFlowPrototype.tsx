@@ -3559,7 +3559,7 @@ export const TaskFlowPrototype: React.FC = () => {
                   const alert = activeAlerts.find((a) => a.id === alertId);
                   if (!alert?.opportunityId) { handleSelectView('dashboard'); return; }
                   handleSelectView('new-business');
-                  setNewBusinessFocus({ id: alert.opportunityId, tab: 'cotizacion', nonce: Date.now() });
+                  setNewBusinessFocus({ id: alert.opportunityId, tab: alert.opportunityTab || 'cotizacion', nonce: Date.now() });
                 }}
                 onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
                 onStartTour={startTour}
@@ -3891,6 +3891,80 @@ export const TaskFlowPrototype: React.FC = () => {
                         if (scopeOpen && isDone) return { ...t, status: 'todo', completed: false };
                         return t;
                       }));
+                      // Aviso en la campana cuando Comercial pide un ajuste de alcance (16 Dic 2026, Pao: «Cata pidió
+                      // un ajuste y no me llegó notificación»). Le llega a cada responsable del alcance y abre Alcance.
+                      const prevOpp = opportunities.find((o) => o.id === updatedOpp.id);
+                      const req = updatedOpp.scopeChangeRequest;
+                      if (req && req.requestedAt !== prevOpp?.scopeChangeRequest?.requestedAt) {
+                        const leaders = (updatedOpp.leadUserIds?.length ? updatedOpp.leadUserIds : [updatedOpp.leadUserId])
+                          .filter((id): id is string => Boolean(id) && id !== currentUser?.id);
+                        if (leaders.length) {
+                          const clientName = updatedOpp.prospectAccountName || clients.find((c) => c.id === updatedOpp.clientId)?.name || 'ECO';
+                          setActiveAlerts((prevAlerts) => [
+                            {
+                              id: `alt-scope-change-${updatedOpp.id}-${Date.now()}`,
+                              type: 'REVISIÓN',
+                              title: `${req.requestedByName} pide ajustar el alcance de ${updatedOpp.title}`,
+                              client: clientName,
+                              description: `«${req.note}». Edita los servicios y vuelve a «Marcar alcance listo» para avisar a Comercial.`,
+                              impactLevel: 'alto',
+                              severity: 'high',
+                              read: false,
+                              timeAgo: 'Ahora',
+                              date: 'Hoy',
+                              recipientUserIds: leaders,
+                              opportunityId: updatedOpp.id,
+                              opportunityTab: 'scoping'
+                            },
+                            ...prevAlerts
+                          ]);
+                        }
+                      }
+                      // Aviso a Comercial cuando el alcance se marca listo: la primera vez («ya puedes cotizar») y cada
+                      // vez que se vuelve a marcar tras un ajuste o un cambio (16 Dic 2026, Pao). Abre la Cotización.
+                      const markedReady = Boolean(updatedOpp.scopeReadySignature) && (
+                        updatedOpp.scopeReadySignature !== prevOpp?.scopeReadySignature ||
+                        (Boolean(prevOpp?.scopeChangeRequest) && !updatedOpp.scopeChangeRequest)
+                      );
+                      if (markedReady) {
+                        const ownerNames = (updatedOpp.commercialOwner || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean);
+                        const named = users.filter((u) => ownerNames.includes(u.name.toLowerCase())).map((u) => u.id);
+                        const recipients = (named.length ? named : users.filter((u) => u.accessLevel === 'commercial').map((u) => u.id))
+                          .filter((id) => id !== currentUser?.id);
+                        if (recipients.length) {
+                          const clientName = updatedOpp.prospectAccountName || clients.find((c) => c.id === updatedOpp.clientId)?.name || 'ECO';
+                          const again = Boolean(prevOpp?.scopeReadySignature);
+                          const notice = updatedOpp.scopeUpdateNotice;
+                          const hours = Math.round(updatedOpp.scopeReadyHours || 0);
+                          const changes = again && notice && notice.at !== prevOpp?.scopeUpdateNotice?.at
+                            ? [
+                                notice.added.length ? `se agregó ${notice.added.join(', ')}` : '',
+                                notice.removed.length ? `se quitó ${notice.removed.join(', ')}` : '',
+                                notice.hoursBefore != null ? `${Math.round(notice.hoursBefore)} h → ${Math.round(notice.hoursAfter || 0)} h` : ''
+                              ].filter(Boolean).join(' · ')
+                            : '';
+                          setActiveAlerts((prevAlerts) => [
+                            {
+                              id: `alt-scope-ready-${updatedOpp.id}-${Date.now()}`,
+                              type: 'COTIZAR',
+                              title: again ? `Alcance actualizado: ${updatedOpp.title}` : `Alcance listo para cotizar: ${updatedOpp.title}`,
+                              client: clientName,
+                              description: again
+                                ? `${currentUser?.name || 'El líder'} volvió a marcar el alcance listo${changes ? ` (${changes})` : ' sin cambios en los servicios'}. Revisa y ajusta la cotización.`
+                                : `${currentUser?.name || 'El líder'} marcó el alcance listo (${hours} h). Ya puedes cotizar.`,
+                              impactLevel: 'medio',
+                              severity: 'info',
+                              read: false,
+                              timeAgo: 'Ahora',
+                              date: 'Hoy',
+                              recipientUserIds: recipients,
+                              opportunityId: updatedOpp.id,
+                              opportunityTab: 'cotizacion'
+                            },
+                            ...prevAlerts
+                          ]);
+                        }
+                      }
                       setOpportunities((prev) =>
                         prev.map((o) => (o.id === updatedOpp.id ? updatedOpp : o))
                       );

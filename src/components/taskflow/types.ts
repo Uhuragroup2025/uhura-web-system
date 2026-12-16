@@ -1250,6 +1250,8 @@ export interface OperationalAlert {
   taskId?: string;
   /** Al hacer clic se abre la cotización de este negocio (aviso de margen, 4 Dic 2026). */
   opportunityId?: string;
+  /** Pestaña del negocio que se abre al hacer clic (por defecto, la cotización). */
+  opportunityTab?: 'resumen' | 'scoping' | 'cotizacion';
 }
 
 export interface TopClient {
@@ -1933,6 +1935,11 @@ export interface HubSpotOrphanDeal {
   history: { stage: HubSpotDealStage; at: string }[];
   /** Servicio de la cotización al que quedó unido (al crear los negocios no se crea otro en HubSpot). */
   linkedServiceId?: string;
+  /**
+   * De dónde salió (16 Dic 2026, §37.15). 'webhook': llegó solo desde HubSpot (§35.13). 'nuevo_negocio':
+   * Comercial lo eligió en «Nuevo negocio» porque ya existía en HubSpot. Sin valor = 'webhook'.
+   */
+  source?: 'webhook' | 'nuevo_negocio';
 }
 
 export interface NewBusinessOpportunity {

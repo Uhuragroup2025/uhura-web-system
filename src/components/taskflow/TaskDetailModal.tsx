@@ -4134,7 +4134,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           onClick={() => { setReworkOrigin('client'); setReworkCause('client_feedback'); }}
                           className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             reworkOrigin === 'client'
-                              ? 'bg-[#501f92] text-white shadow-xs'
+                              ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                               : 'bg-white text-[#64748b] border border-[#e2e8f0] hover:bg-[#f1f5f9]'
                           }`}
                         >
@@ -4145,7 +4145,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           onClick={() => { setReworkOrigin('internal'); setReworkCause('internal_error'); }}
                           className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             reworkOrigin === 'internal'
-                              ? 'bg-[#501f92] text-white shadow-xs'
+                              ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]'
                               : 'bg-white text-[#64748b] border border-[#e2e8f0] hover:bg-[#f1f5f9]'
                           }`}
                         >
