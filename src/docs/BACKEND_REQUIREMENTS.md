@@ -2983,9 +2983,10 @@ Acuerdo de Ana (Dirección) del 3 Dic 2026, con copia a Laura (Administración).
 
 | Qué | Regla |
 |---|---|
-| Dónde se carga | Ana pidió que el tiempo de gestión (correos, reuniones) se cargue a los **proyectos internos** (§31.3): las reuniones de equipo en «Rituales del equipo» (§37.2). |
+| Dónde se carga | Ana pidió que el tiempo de gestión (correos, reuniones) se cargue a los **proyectos internos** (§31.3). **Cuentan como gestión** (Ana, confirmado por Pao el 16 Dic): las reuniones de equipo en «Rituales del equipo» (§37.2), lo **administrativo** (Administrativo, Finanzas, RR. HH.; en producción hoy «Gerencia UHURA») e **«Innovación y retos»**. |
 | Indicador | Horas registradas en los proyectos internos de gestión ÷ horas registradas en total, por mes, por persona y para todo el equipo. Meta: **menos del 15 %**. |
-| ⚠ Por confirmar con Ana | Qué proyectos internos cuentan como gestión: ¿solo «Rituales del equipo» y los administrativos, o también «New Business · Prospección» e «Innovación y retos»? ¿Y los seguimientos de un cliente, que hoy se cargan al proyecto de ese cliente («Gestión y seguimiento con el cliente», §31.3)? |
+| No cuentan | «New Business · Prospección» (en producción hoy «APOYO NEW BUSINESS»), que es trabajo comercial, y los seguimientos de un cliente, que se cargan al proyecto de ese cliente («Gestión y seguimiento con el cliente», §31.3). ⚠ Si Ana dice otra cosa, se ajusta. |
+| Antes del 1 Ene 2027 | Producción todavía no tiene el proyecto interno «Rituales del equipo» ni «Innovación y retos» (revisado el 16 Dic). Hay que crearlos para que el tiempo se cargue ahí desde enero. |
 
 **3. Costo de la holgura (pedido de Ana para Dirección y Finanzas)**
 
