@@ -245,7 +245,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
       {activeTabMode === 'fichas' && (
         <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
           {/* Banner Superior "Conoce La Colonia" */}
-          <div className="bg-white rounded-3xl p-5 border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div data-tour="colonia-intro" className="bg-white rounded-3xl p-5 border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-[#faf5ff] border border-[#ede9fe] flex items-center justify-center text-2xl shadow-2xs shrink-0">
                 🦫
@@ -262,7 +262,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
 
             {/* Filtros: [ Todos ] [ Cumpleaños del mes ] [ Aniversarios del mes ] + [ Mi Ficha ] */}
             <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
-              <div className="inline-flex items-center p-1 bg-[#f1f5f9] rounded-xl text-xs font-bold text-[#64748b]">
+              <div data-tour="colonia-filtros" className="inline-flex items-center p-1 bg-[#f1f5f9] rounded-xl text-xs font-bold text-[#64748b]">
                 <button
                   type="button"
                   onClick={() => setSelectedFilter('todos')}
@@ -301,6 +301,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
               {/* Toggle a Jugar en La Colonia */}
               <button
                 type="button"
+                data-tour="colonia-jugar"
                 onClick={() => setActiveTabMode('habitat')}
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#2e1859] hover:bg-[#1a0f30] text-white text-xs font-bold transition-all shadow-xs cursor-pointer shrink-0 ml-1"
                 title="Jugar en La Colonia · Minijuegos de ECO"
@@ -315,7 +316,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
           <TeamStreakPanel users={teamUsers} timeLogs={timeLogs} absenceEvents={absenceEvents} currentUser={currentUser} />
 
           {/* Cuadrícula de Tarjetas de Colaboradores (3 Columnas, Exacto a Staging) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div data-tour="colonia-fichas" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredUsers.map((user) => {
               const birthdayDisplay = user.birthDateFormatted || (user.birthDate ? user.birthDate.split('-').slice(1).join('/') : 'Sin registrar');
               const joinedDisplay = formatJoinedInfo(user);
@@ -392,7 +393,7 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Contenido Cultural: Le gusta & Mascotas */}
+                    {/* Contenido Cultural: Le gusta, propósito y mascotas */}
                     <div className="mt-4 space-y-2 text-xs">
                       {user.hobbies ? (
                         <p className="text-[#334155] leading-relaxed line-clamp-3">
@@ -402,6 +403,14 @@ export const LaColoniaView: React.FC<LaColoniaViewProps> = ({
                       ) : (
                         <p className="text-[#94a3b8] italic text-[11px]">
                           Sin pasatiempos registrados aún
+                        </p>
+                      )}
+
+                      {/* Propósito (lo responde en la «Bienvenida a ECO», §36.6) */}
+                      {user.personalDream && (
+                        <p className="text-[#334155] leading-relaxed text-xs line-clamp-3">
+                          <strong className="text-[#0f172a] font-bold">Su propósito: </strong>
+                          <span className="text-[#475569] italic">«{user.personalDream}»</span>
                         </p>
                       )}
 

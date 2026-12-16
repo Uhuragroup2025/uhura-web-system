@@ -110,6 +110,24 @@ import { userRoleLabel } from '../components/taskflow/userRoleLabel';
 import { getTaskStatusLabel } from '../components/taskflow/tasks/taskEngine';
 import { isColombianHoliday } from '../components/taskflow/health/projectHealthEngine';
 import { formatMillions } from '../utils/formatters';
+import { GuidedTour } from '../components/taskflow/onboarding/GuidedTour';
+import { WelcomeFlow } from '../components/taskflow/onboarding/WelcomeFlow';
+import {
+  needsWelcome,
+  saveWelcomeProfile,
+  useWelcomeLaunchAt,
+  withWelcomeProfile,
+  type WelcomeAnswers
+} from '../components/taskflow/onboarding/welcome';
+import {
+  buildModuleGuide,
+  buildTourSteps,
+  hasSeenModuleGuide,
+  isModuleGuideView,
+  markModuleGuideSeen,
+  tourSkippedKey,
+  type ModuleGuideView
+} from '../components/taskflow/onboarding/tourSteps';
 const PRIORITY_LABEL_ES: Record<string, string> = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente', critical: 'Urgente' };
 
 // Datos de prueba limpios (19 Nov 2026): un proyecto único en curso y un fee mensual que vence el
@@ -333,10 +351,11 @@ export const TaskFlowPrototype: React.FC = () => {
   // en el navegador para que sobreviva a una recarga. En producción manda el backend.
   const [tasks, setTasks] = useState<TaskItem[]>(() => applyTaskPatches(initialTasks));
   useEffect(() => { saveTaskPatches(initialTasks, tasks); }, [tasks]);
-  const [users, setUsers] = useState<UserItem[]>(initialUsers);
+  // Prototipo: lo que cada persona respondió en la «Bienvenida a ECO» se guarda en el navegador (§36.6).
+  const [users, setUsers] = useState<UserItem[]>(() => initialUsers.map(withWelcomeProfile));
   // Default session user: Paola Monsalve (Product Lead / Leader)
   const [currentUser, setCurrentUser] = useState<UserItem>(
-    () => initialUsers.find((u) => u.id === 'u-2') || initialUsers[0]
+    () => withWelcomeProfile(initialUsers.find((u) => u.id === 'u-2') || initialUsers[0])
   );
   const [clients, setClients] = useState<ClientProfile[]>(orbitClientsData);
   const [projectsList, setProjectsList] = useState<ProjectSummaryItem[]>(INITIAL_PROJECTS_LIST);
@@ -3068,6 +3087,114 @@ export const TaskFlowPrototype: React.FC = () => {
   // Update user profile and permissions
   const handleUpdateUser = (updatedUser: UserItem) => {
     setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+    // Prototipo: si la persona ya hizo la bienvenida, lo que edite después en su perfil o su ficha también se recuerda.
+    if (updatedUser.welcomeCompletedAt) {
+      saveWelcomeProfile(updatedUser.id, {
+        hobbies: updatedUser.hobbies,
+        personalDream: updatedUser.personalDream,
+        petNames: updatedUser.petNames,
+        welcomeCompletedAt: updatedUser.welcomeCompletedAt
+      });
+    }
+  };
+
+  // «Bienvenida a ECO» (§36.6): sale antes de Mi Día y de la guía si la persona no la ha hecho
+  // o si system_admin la lanzó de nuevo para el equipo después de que la hizo.
+  const welcomeLaunchAt = useWelcomeLaunchAt();
+  const welcomeUser = withWelcomeProfile(users.find((u) => u.id === currentUser.id) || currentUser);
+  const welcomeOpen = needsWelcome(welcomeUser, welcomeLaunchAt);
+
+  // Guías de ECO (§36). «welcome» = bienvenida en Mi Día (marca la inducción); el resto = guía de un módulo.
+  const [activeGuide, setActiveGuide] = useState<'welcome' | ModuleGuideView | null>(null);
+  const tourOpen = activeGuide !== null;
+  // Usuarios de prueba del Simulador QA que no están en la lista: su guía terminada se recuerda aquí.
+  const tourDoneIds = useRef<Set<string>>(new Set());
+  const tourSteps = useMemo(
+    () => buildTourSteps(currentUser, (m) => canAccessModule(currentUser, m)),
+    [currentUser]
+  );
+  const currentModuleGuide = useMemo(() => buildModuleGuide(currentView), [currentView]);
+  const openGuide = useMemo(() => {
+    if (activeGuide === 'welcome') return { label: 'Guía de ECO', steps: tourSteps };
+    if (activeGuide) return buildModuleGuide(activeGuide);
+    return null;
+  }, [activeGuide, tourSteps]);
+  const startTour = () => {
+    handleSelectView('mi-dia');
+    setActiveGuide('welcome');
+  };
+  const startModuleGuide = () => {
+    if (isModuleGuideView(currentView)) setActiveGuide(currentView);
+  };
+  // ¿La bienvenida está pendiente? (inducción sin completar y no la saltó en este navegador)
+  const isWelcomePending = () => {
+    const me = users.find((u) => u.id === currentUser.id) || currentUser;
+    if (me.inductionCompletedAt || tourDoneIds.current.has(currentUser.id)) return false;
+    try {
+      return localStorage.getItem(tourSkippedKey(currentUser.id)) !== '1';
+    } catch {
+      return true;
+    }
+  };
+  useEffect(() => {
+    setActiveGuide(null);
+    // Con la «Bienvenida a ECO» pendiente, la guía se abre al terminarla («Conocer ECO»).
+    if (welcomeOpen || !isWelcomePending()) return;
+    const t = window.setTimeout(startTour, 900);
+    return () => window.clearTimeout(t);
+    // Solo al cambiar de persona (Simulador QA o nuevo ingreso).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id]);
+  // ¿Terminó la guía de bienvenida? (no basta con saltarla)
+  const hasFinishedTour = () => {
+    const me = users.find((u) => u.id === currentUser.id) || currentUser;
+    return Boolean(me.inductionCompletedAt) || tourDoneIds.current.has(currentUser.id);
+  };
+  // Guía de un módulo: se abre sola la primera vez que la persona entra a ese módulo, solo si ya terminó la guía
+  // de bienvenida. Quien la saltó no recibe guías sueltas en cada módulo: las tiene en su foto (QA de diseño, 12 Dic 2026).
+  useEffect(() => {
+    if (activeGuide || !isModuleGuideView(currentView)) return;
+    if (welcomeOpen || hasSeenModuleGuide(currentUser.id, currentView) || !hasFinishedTour()) return;
+    const view = currentView;
+    const t = window.setTimeout(() => setActiveGuide((prev) => prev ?? view), 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentView, currentUser.id]);
+  // «Conocer ECO»: guarda las respuestas y la fecha, abre Mi Día y arranca la guía (aunque la inducción ya estuviera completa).
+  const completeWelcome = (answers: WelcomeAnswers) => {
+    const patch = { ...answers, welcomeCompletedAt: new Date().toISOString() };
+    saveWelcomeProfile(currentUser.id, patch);
+    const me = users.find((u) => u.id === currentUser.id) || currentUser;
+    handleUpdateUser({ ...me, ...patch });
+    setCurrentUser((prev) => ({ ...prev, ...patch }));
+    startTour();
+  };
+  const finishTour = () => {
+    if (activeGuide && activeGuide !== 'welcome') {
+      markModuleGuideSeen(currentUser.id, activeGuide);
+      setActiveGuide(null);
+      return;
+    }
+    setActiveGuide(null);
+    const completedAt = new Date().toISOString();
+    tourDoneIds.current.add(currentUser.id);
+    const me = users.find((u) => u.id === currentUser.id) || currentUser;
+    handleUpdateUser({ ...me, inductionCompletedAt: completedAt });
+    setCurrentUser((prev) => ({ ...prev, inductionCompletedAt: completedAt }));
+  };
+  const skipTour = () => {
+    if (activeGuide && activeGuide !== 'welcome') {
+      // Saltar la guía de un módulo también la da por vista: se puede repetir desde la foto.
+      markModuleGuideSeen(currentUser.id, activeGuide);
+      setActiveGuide(null);
+      return;
+    }
+    setActiveGuide(null);
+    try {
+      localStorage.setItem(tourSkippedKey(currentUser.id), '1');
+    } catch {
+      /* sin almacenamiento: la guía vuelve a salir en el próximo ingreso */
+    }
   };
 
   // Calculate live logged hours today from timesheets (strictly currentUser + today)
@@ -3411,6 +3538,9 @@ export const TaskFlowPrototype: React.FC = () => {
                   setNewBusinessFocus({ id: alert.opportunityId, tab: 'cotizacion', nonce: Date.now() });
                 }}
                 onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
+                onStartTour={startTour}
+                moduleGuideLabel={currentModuleGuide?.name}
+                onStartModuleGuide={currentModuleGuide ? startModuleGuide : undefined}
                 onSelectTask={(task) => {
                   setSelectedTaskForDetail(task);
                   setIsTaskDetailModalOpen(true);
@@ -4058,6 +4188,8 @@ export const TaskFlowPrototype: React.FC = () => {
       />
 
       {/* Floating Beaver Mascot Companion (Codex-Style Interactive Character with Vida Propia) */}
+      {/* Durante la guía de bienvenida, Bucky habla desde la guía (no dos Buckys a la vez). */}
+      <div className={tourOpen || welcomeOpen ? 'hidden' : undefined}>
       <FloatingBeaverWidget
         currentView={currentView}
         loggedHoursToday={loggedHoursToday}
@@ -4075,6 +4207,7 @@ export const TaskFlowPrototype: React.FC = () => {
         onUpdateUser={handleUpdateUser}
         currentUser={currentUser}
       />
+      </div>
 
       {/* Modal de Perfil Personal (Solo usuario autenticado, desde Header) */}
       <TeamHumanProfileModal
@@ -4096,6 +4229,18 @@ export const TaskFlowPrototype: React.FC = () => {
           onKeepTaskOnly={() => setPhaseOverflowPrompt(null)}
         />
       )}
+
+      {openGuide && (
+        <GuidedTour
+          key={`${currentUser.id}-${activeGuide}`}
+          label={openGuide.label}
+          steps={openGuide.steps}
+          onFinish={finishTour}
+          onSkip={skipTour}
+        />
+      )}
+
+      {welcomeOpen && <WelcomeFlow key={currentUser.id} user={welcomeUser} onComplete={completeWelcome} />}
 
       <DevQaRoleSimulator
         currentUser={currentUser}

@@ -3,6 +3,7 @@ import { UserItem, UserRole, UserStatus, OrbitAccessLevel, TeamAbsenceEvent } fr
 import { GoogleCalendarIntegrationCard, CalendarSyncState, UnmatchedCalendarEvent } from './integrations/GoogleCalendarIntegrationCard';
 import { UserProfileView } from './UserProfileView';
 import { UserAvatar } from './UserAvatar';
+import { launchWelcome, needsWelcome, useWelcomeLaunchAt } from './onboarding/welcome';
 import {
   User,
   UserCheck,
@@ -21,7 +22,8 @@ import {
   CheckCircle2,
   XCircle,
   Lock,
-  Plug
+  Plug,
+  Rocket
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, getUserAccessLevel } from './auth/permissions';
 import { userRoleLabel } from './userRoleLabel';
@@ -90,6 +92,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
   // Inducción (§35): marca en Usuarios, sin bloquear el acceso. La marcan el administrador del sistema y el comité operativo.
   const [inductionFilter, setInductionFilter] = useState<'all' | 'pending' | 'done'>('all');
   const canMarkInduction = !currentUser || ['system_admin', 'executive', 'leader', 'commercial'].includes(currentUser.accessLevel || '');
+  // «Bienvenida a ECO» (§36.6): solo system_admin la lanza de nuevo para todo el equipo.
+  const welcomeLaunchAt = useWelcomeLaunchAt();
+  const [confirmLaunchOpen, setConfirmLaunchOpen] = useState(false);
+  const welcomePendingCount = users.filter((u) => u.status !== 'Inactive' && needsWelcome(u, welcomeLaunchAt)).length;
+  const formatLaunch = (iso: string) =>
+    new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   // Sincronizar si cambia desde props
   useEffect(() => {
@@ -185,7 +193,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
             Equipo & Accesos
           </h1>
           {/* Resumen ejecutivo en una sola línea */}
-          <div className="flex items-center flex-wrap gap-2 text-xs text-[#64748b] mt-1 font-medium">
+          <div data-tour="usuarios-resumen" className="flex items-center flex-wrap gap-2 text-xs text-[#64748b] mt-1 font-medium">
             <span className="font-bold text-[#0f172a]">{totalUsers} colaboradores</span>
             <span className="text-[#cbd5e1]">·</span>
             <span className="text-emerald-700 font-semibold">{activeUsers} activos</span>
@@ -202,7 +210,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0 self-start sm:self-auto">
           {/* Tab Switcher */}
-          <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
+          <div data-tour="usuarios-pestanas" className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
             <button
               onClick={() => setActiveTab('directory')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
@@ -241,9 +249,22 @@ export const UsersView: React.FC<UsersViewProps> = ({
             )}
           </div>
 
+          {/* Lanzar la «Bienvenida a ECO» para todo el equipo: solo el administrador del sistema (§36.6) */}
+          {activeTab === 'directory' && viewerLevel === 'system_admin' && (
+            <button
+              type="button"
+              onClick={() => setConfirmLaunchOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#501f92] border border-[#ddd6fe] text-xs font-bold hover:bg-[#f5f3ff] shadow-2xs transition-all cursor-pointer"
+            >
+              <Rocket className="w-4 h-4" />
+              <span>Lanzar bienvenida al equipo</span>
+            </button>
+          )}
+
           {/* Invitar personas: solo el administrador del sistema (30 Nov 2026) */}
           {activeTab === 'directory' && viewerLevel === 'system_admin' && (
             <button
+              data-tour="usuarios-invitar"
               onClick={onInviteUser}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#501f92] text-white text-xs font-bold hover:bg-[#381566] shadow-2xs transition-all cursor-pointer"
             >
@@ -269,8 +290,17 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </div>
       ) : activeTab === 'directory' ? (
         <>
+          {welcomeLaunchAt && viewerLevel === 'system_admin' && (
+            <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#f5f3ff] border border-[#ede9fe] text-xs text-[#4c1d95]">
+              <Rocket className="w-4 h-4 shrink-0" />
+              <span>
+                Bienvenida lanzada el <strong>{formatLaunch(welcomeLaunchAt)}</strong> ·{' '}
+                {welcomePendingCount === 0 ? 'todo el equipo ya la hizo' : `${welcomePendingCount} ${welcomePendingCount === 1 ? 'persona la tiene pendiente' : 'personas la tienen pendiente'}`}
+              </span>
+            </div>
+          )}
           {/* Filter Row */}
-          <div className="bg-white p-4 rounded-2xl border border-[#e5e7eb] shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div data-tour="usuarios-filtros" className="bg-white p-4 rounded-2xl border border-[#e5e7eb] shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="relative w-full sm:max-w-md">
               <Search className="w-4 h-4 text-[#9ca3af] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -331,7 +361,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           </div>
 
           {/* Users Data Table */}
-          <div className="bg-white rounded-2xl border border-[#e5e7eb] shadow-xs overflow-hidden">
+          <div data-tour="usuarios-tabla" className="bg-white rounded-2xl border border-[#e5e7eb] shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -413,6 +443,11 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         </td>
 
                         <td className="py-4 px-6 text-xs" onClick={(e) => e.stopPropagation()}>
+                          <span className={`block text-[10px] font-semibold mb-1 ${needsWelcome(user, welcomeLaunchAt) ? 'text-[#b45309]' : 'text-[#16a34a]'}`}>
+                            {needsWelcome(user, welcomeLaunchAt)
+                              ? 'Bienvenida pendiente'
+                              : `Bienvenida ✓ ${user.welcomeCompletedAt ? new Date(user.welcomeCompletedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) : ''}`}
+                          </span>
                           {user.inductionCompletedAt ? (
                             <span className="inline-flex flex-col gap-0.5">
                               <span className="px-2.5 py-1 rounded-full font-medium bg-[#f0fdf4] text-[#16a34a] w-fit">Completa</span>
@@ -547,6 +582,48 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+      {confirmLaunchOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#0f0620]/50" onClick={() => setConfirmLaunchOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="launch-welcome-title"
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-11 h-11 rounded-2xl bg-[#f5f3ff] text-[#501f92] flex items-center justify-center">
+              <Rocket className="w-5 h-5" />
+            </div>
+            <div className="space-y-2">
+              <h2 id="launch-welcome-title" className="text-lg font-bold text-[#0f172a]">¿Lanzar la bienvenida al equipo?</h2>
+              <p className="text-sm text-[#475569] leading-relaxed">
+                A todas las personas, menos administración del sistema, les vuelve a salir la «Bienvenida a ECO» y la guía en su próximo ingreso, aunque ya hayan entrado.
+              </p>
+              <p className="text-sm text-[#475569] leading-relaxed">Lo que ya respondieron viene lleno: solo lo confirman.</p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmLaunchOpen(false)}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  launchWelcome();
+                  setConfirmLaunchOpen(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#501f92] hover:bg-[#381566] cursor-pointer"
+              >
+                <Rocket className="w-4 h-4" />
+                Lanzar bienvenida
+              </button>
+            </div>
           </div>
         </div>
       )}

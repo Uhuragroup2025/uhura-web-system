@@ -502,9 +502,10 @@ select option {
 
 /* Modals and light panels default text safeguard.
    Excluye fondos translúcidos de baja opacidad (bg-white/5…/20, también en hover) que se usan sobre paneles oscuros:
-   allí el texto debe seguir siendo claro (p. ej. ventana de la mascota). */
-.bg-white,
-[class*="bg-white"]:not([class~="bg-white/5"]):not([class~="bg-white/10"]):not([class~="bg-white/15"]):not([class~="bg-white/20"]):not([class~="bg-white/[0.07]"]):not([class~="hover:bg-white/5"]):not([class~="hover:bg-white/10"]):not([class~="hover:bg-white/15"]):not([class~="hover:bg-white/20"]):not([class~="hover:bg-white/[0.07]"]) {
+   allí el texto debe seguir siendo claro (p. ej. ventana de la mascota).
+   La «Bienvenida a ECO» queda por fuera: cada texto trae su color de marca (QA de diseño, 12 Dic 2026). */
+.bg-white:not(:where(.eco-welcome *)),
+[class*="bg-white"]:not(:where(.eco-welcome *)):not([class~="bg-white/5"]):not([class~="bg-white/10"]):not([class~="bg-white/15"]):not([class~="bg-white/20"]):not([class~="bg-white/[0.07]"]):not([class~="hover:bg-white/5"]):not([class~="hover:bg-white/10"]):not([class~="hover:bg-white/15"]):not([class~="hover:bg-white/20"]):not([class~="hover:bg-white/[0.07]"]) {
   color: #0f172a;
 }
 
@@ -580,4 +581,112 @@ select option {
 .eco-orbit-ring { animation: eco-spin 18s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .eco-star, .eco-float, .eco-orbit-ring { animation: none; }
+}
+
+/* ───────────── Bienvenida a ECO (§36.6): «Amanecer ECO» y carnet de la Colonia ───────────── */
+/* Solo se animan transform y opacity (regla de motion de ai-context.md). */
+@keyframes eco-aurora {
+  0%, 100% { transform: translate3d(-6%, -3%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(5%, 4%, 0) rotate(7deg) scale(1.12); }
+}
+@keyframes eco-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.75); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes eco-shooting-star {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-28deg); }
+  4% { opacity: 1; }
+  16% { opacity: 0; transform: translate3d(-360px, 190px, 0) rotate(-28deg); }
+  100% { opacity: 0; transform: translate3d(-360px, 190px, 0) rotate(-28deg); }
+}
+@keyframes eco-bubble-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -2.5px, 0); }
+}
+@keyframes eco-fly-in {
+  from { opacity: 0; transform: translate3d(var(--fx, 0px), var(--fy, 48px), 0) scale(0.55) rotate(var(--fr, 0deg)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes eco-card-in {
+  from { opacity: 0; transform: translate3d(0, 36px, 0) scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes eco-lime-bloom {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.35); }
+  45% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+  100% { opacity: 0.6; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes eco-sky-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes eco-sky-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: none; }
+}
+/* Amanecer → app: la bienvenida se desvanece y la guía aparece suave sobre Mi Día. */
+@keyframes eco-welcome-out {
+  to { opacity: 0; }
+}
+@keyframes eco-tour-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes eco-tour-bubble-in {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.eco-aurora { animation: eco-aurora 26s cubic-bezier(0.4, 0, 0.2, 1) infinite; will-change: transform; }
+.eco-star { animation: eco-twinkle var(--d, 3.2s) ease-in-out var(--delay, 0s) infinite; }
+.eco-shooting-star { opacity: 0; animation: eco-shooting-star 9s cubic-bezier(0, 0, 0.2, 1) var(--delay, 1.2s) infinite; }
+.eco-sky-fade { animation: eco-sky-fade 1.2s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.eco-bubble { animation: eco-bubble-float var(--d, 4s) ease-in-out var(--delay, 0s) infinite; }
+.eco-fly { animation: eco-fly-in 0.75s cubic-bezier(0.34, 1.3, 0.64, 1) var(--delay, 0s) both; }
+.eco-card-in { animation: eco-card-in 0.6s cubic-bezier(0, 0, 0.2, 1) both; }
+.eco-lime-bloom { animation: eco-lime-bloom 1.6s cubic-bezier(0, 0, 0.2, 1) 0.2s both; }
+.eco-sky-in { animation: eco-sky-in 0.6s cubic-bezier(0, 0, 0.2, 1) both; }
+.eco-welcome-out { animation: eco-welcome-out 0.45s cubic-bezier(0.4, 0, 1, 1) both; }
+/* Ondas holográficas del propósito (12 Dic 2026): se deslizan en bucle, solo con transform. */
+@keyframes eco-wave-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+.eco-wave { animation: eco-wave-scroll var(--d, 14s) linear infinite; will-change: transform; }
+.eco-tour-in { animation: eco-tour-in 0.45s cubic-bezier(0, 0, 0.2, 1) both; }
+.eco-tour-bubble-in { animation: eco-tour-bubble-in 0.5s cubic-bezier(0, 0, 0.2, 1) 0.1s both; }
+
+/* Gustos que suben a la constelación: transición de vista (si el navegador la tiene). */
+html.eco-vt::view-transition-old(root) { animation: none; opacity: 0; }
+html.eco-vt::view-transition-new(root) { animation: none; }
+html.eco-vt::view-transition-group(*) { animation-duration: 0.55s; animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .eco-aurora, .eco-star, .eco-shooting-star, .eco-bubble, .eco-fly, .eco-card-in, .eco-lime-bloom, .eco-sky-in, .eco-sky-fade,
+  .eco-welcome-out, .eco-tour-in, .eco-tour-bubble-in, .eco-wave { animation: none !important; }
+  .eco-shooting-star { opacity: 0; }
+}
+
+/* Campos de la bienvenida sobre cielo oscuro: le ganan a la regla global de contraste de formularios. */
+input.eco-field-dark:not([type="checkbox"]):not([type="radio"]),
+textarea.eco-field-dark {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #d4ff4a !important;
+  color-scheme: dark !important;
+}
+input.eco-field-dark::placeholder,
+textarea.eco-field-dark::placeholder {
+  color: rgba(255, 255, 255, 0.45) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.45) !important;
+}
+input.eco-field-dark::-webkit-input-placeholder,
+textarea.eco-field-dark::-webkit-input-placeholder {
+  color: rgba(255, 255, 255, 0.45) !important;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.45) !important;
+}
+input.eco-field-dark::selection,
+textarea.eco-field-dark::selection {
+  background-color: rgba(212, 255, 74, 0.35) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
 }

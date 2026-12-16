@@ -771,7 +771,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     <div className="space-y-6 animate-in fade-in duration-200">
       <PageHeader title="Capacidad" description={`Disponibilidad y carga · ${timeframe === 'month' ? monthGridLabel.charAt(0).toUpperCase() + monthGridLabel.slice(1) : timeframe === 'today' ? `Hoy, ${Number(todayIsoP.slice(8))} ${MONTHS_ES[Number(todayIsoP.slice(5, 7)) - 1]}` : weekRangeLabel}`} />
       {/* 1. Header Superior de Control de Capacidad */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+      <div data-tour="capacidad-controles" className="bg-white p-3 sm:p-4 rounded-2xl border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         {/* Izquierda: Selector de Perspectiva (Mi Capacidad vs Equipo vs Organización) */}
         <div className="flex items-center overflow-x-auto pb-1 md:pb-0 scrollbar-none w-full md:w-auto">
           <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0 w-full sm:w-auto justify-between sm:justify-start gap-1">
@@ -873,7 +873,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       </div>
 
       {/* 2. KPIs Esenciales de Capacidad (3 Tarjetas Clave sin Ruido) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div data-tour="capacidad-kpis" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* KPI 1: Balance de Capacidad */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
           <div className="flex items-center justify-between">
@@ -1107,7 +1107,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       {perspective === 'personal' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Columna Izquierda / Central: Matriz de la Semana (Lunes a Viernes) */}
-          <div className="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
+          <div data-tour="capacidad-detalle" className="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#f1f5f9]">
               <div>
                 <h3 className="text-sm font-bold text-[#0f172a] inline-flex items-center gap-1">
@@ -1401,7 +1401,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
           </div>
 
           {/* Columna Derecha: Concentración de Carga por Proyecto y Clientes */}
-          <div className="bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
+          <div data-tour="capacidad-proyectos" className="bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
             <div className="pb-3 border-b border-[#f1f5f9]">
               <h3 className="text-sm font-bold text-[#0f172a]">Concentración de Horas</h3>
               <p className="text-xs text-[#64748b]">¿En qué proyectos se concentra mi tiempo?</p>
@@ -1448,7 +1448,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
       {/* Demanda sin asignar (solo Organización) */}
       {perspective === 'org' && unassignedDemand.rows.length > 0 && (
-        <div className="bg-white p-5 rounded-2xl border border-[#fde68a] shadow-xs space-y-3" aria-label="Horas sin asignar">
+        <div data-tour="capacidad-sin-asignar" className="bg-white p-5 rounded-2xl border border-[#fde68a] shadow-xs space-y-3" aria-label="Horas sin asignar">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-[#b45309] mt-0.5 shrink-0" />
@@ -1483,7 +1483,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
       {/* PERSPECTIVA B: MI EQUIPO / ORGANIZACIÓN */}
       {(perspective === 'team' || perspective === 'org') && (
-        <div className="bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
+        <div data-tour="capacidad-detalle" className="bg-white p-5 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
             <div>
               <h3 className="text-sm font-bold text-[#0f172a]">
