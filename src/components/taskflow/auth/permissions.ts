@@ -69,7 +69,9 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // D. DIRECTORA COMERCIAL
   commercial: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'own' },
-    'proyectos': { allowedActions: ['view', 'create'], scope: 'all' }, // crea proyectos vigentes y convierte negocios (30 Nov 2026)
+    // Crea, edita, ajusta y cierra proyectos; en fees genera las tareas del mes y pasa horas no usadas (18 Dic 2026, §39).
+    // No reasigna personas (#145).
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     // #145 (en producción, orbit-00092-jns): crea tareas en proyectos y las actualiza (comentarios,
     // @menciones, adjuntos, horas, cronograma, estado). No reasigna personas.
     'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
