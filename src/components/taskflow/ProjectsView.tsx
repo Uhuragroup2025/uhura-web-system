@@ -471,6 +471,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const isFeeProject = normalizeProjectType(currentProject?.projectType) === 'fee_monthly';
   // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición)
   const canEditProject = !currentUser || can(currentUser, 'edit', 'proyectos');
+  // Comercial edita, ajusta y cierra proyectos, pero no reasigna personas (#145, §39)
+  const canReassignPeople = canEditProject && currentUser?.accessLevel !== 'commercial';
+  // Eliminar un proyecto no se le da a Comercial por ahora (pendiente de decidir, §39)
+  const canDeleteProject = canEditProject && currentUser?.accessLevel !== 'commercial';
+  // «Agregar carpeta» de Drive: todos menos colaboradores (18 Dic 2026, §39)
+  const canAddDriveFolder = !currentUser || !['collaborator', 'pending'].includes(currentUser.accessLevel || '');
   // Ronda 2: «Iniciar proyecto» lo hacen Comercial y Relación con clientes (saben cuándo se firma y
   // agendan el kickoff), además de líderes, Dirección y administración.
   const canStartProject =
@@ -1612,7 +1618,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 >
                   <FolderOpen className="w-3.5 h-3.5" /> Ver carpeta
                 </a>
-              ) : canEditProject && onUpdateProject && (
+              ) : canAddDriveFolder && onUpdateProject && (
                 <div className="relative shrink-0">
                   <button
                     type="button"
@@ -1727,6 +1733,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <span>{currentProject.status === 'Archivado' ? 'Desarchivar proyecto' : 'Archivar proyecto'}</span>
                     </button>
 
+                    {canDeleteProject && (
                     <button
                       onClick={() => {
                         setProjectPendingDelete(currentProject);
@@ -1737,6 +1744,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <Trash2 className="w-3.5 h-3.5 text-[#dc2626]" />
                       <span>Eliminar proyecto</span>
                     </button>
+                    )}
                     </>
                     )}
                   </div>
@@ -2046,7 +2054,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             </button>
                             <span className="block text-[10.5px] text-[#64748b]">{x.hours}h · {formatDate(x.windowStart)} → {formatDate(x.windowEnd)} · {x.overHours}h por encima de su jornada</span>
                           </span>
-                          {!canEditProject ? (
+                          {!canReassignPeople ? (
                             <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto">
                               {x.to ? `Sugerido: ${x.to.user.name.split(' ')[0]} (${x.to.freeHours}h libres) · lo decide el líder` : 'Nadie más del rol tiene espacio · lo decide el líder'}
                             </span>
@@ -3243,7 +3251,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               {conflict.person} · {conflict.hours}h · libre {conflict.freeInWindow}h entre {formatDate(conflict.windowStart)} y {formatDate(conflict.windowEnd)}
                             </span>
                           </span>
-                          {suggestion && !canEditProject ? (
+                          {suggestion && !canReassignPeople ? (
                             <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto en «Carga del equipo»">
                               Sugerido: {suggestion.user.name.split(' ')[0]} · lo decide el líder
                             </span>
@@ -3658,6 +3666,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <span>{prj.status === 'Archivado' ? 'Desarchivar proyecto' : 'Archivar proyecto'}</span>
                           </button>
 
+                          {canDeleteProject && (
                           <button
                             onClick={() => {
                               setProjectPendingDelete(prj);
@@ -3668,6 +3677,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <Trash2 className="w-3.5 h-3.5 text-[#dc2626]" />
                             <span>Eliminar proyecto</span>
                           </button>
+                          )}
                           </>
                           )}
                         </div>

@@ -3002,3 +3002,38 @@ Acuerdo de Ana (Dirección) del 3 Dic 2026, con copia a Laura (Administración).
 * Exponer los tres indicadores por mes (enero, febrero y marzo de 2027), para la revisión del 23 Mar 2027.
 * No hace falta pantalla nueva para los dos primeros: basta con poder consultarlos (por ejemplo, un reporte en Dirección y Finanzas o un export). El costo de la holgura sí va en Dirección y Finanzas, como pidió Ana.
 * Este acuerdo todavía no está en el prototipo. Es solo documentación.
+
+## 39. Comercial edita proyectos y «Agregar carpeta» para todos menos colaboradores (18 Dic 2026)
+
+Decidido por Pao el 18 Dic, al ver que Catalina Tejada (Comercial) no podía agregar la carpeta de Drive en Yamaha. Precisa §37.11 y la matriz de `ORBIT_PRODUCT_STATUS.md` §10.5.
+
+### 39.1 Qué puede hacer Comercial en un proyecto
+
+| Acción | Antes | Ahora |
+|---|---|---|
+| Ver todos los proyectos, crear, convertir un negocio e «Iniciar proyecto» | ✅ | ✅ |
+| Crear tareas y actualizarlas (#145) | ✅ | ✅ |
+| **Editar proyecto** (nombre, fechas, líder…) | ❌ | ✅ |
+| **Ajustar** el arranque o recalcular el cronograma | ❌ | ✅ |
+| **Cerrar proyecto** | ❌ | ✅ |
+| Archivar o desarchivar un proyecto | ❌ | ✅ |
+| **Eliminar proyecto** | ❌ | ❌ ⚠ Pendiente de decidir: es irreversible |
+| Fee: **generar las tareas del mes** y **pasar horas no usadas** | ❌ | ✅ |
+| Dependencias e insumos del cliente | ❌ | ✅ |
+| Reasignar personas en las tareas | ❌ | ❌ Sigue igual (#145): lo decide el líder del proyecto |
+
+En la matriz: `commercial › proyectos` pasa de `view, create` a `view, create, edit`, alcance `all`.
+
+### 39.2 Quién ve «Agregar carpeta»
+
+* «Agregar carpeta» (proyecto sin carpeta de Drive, §37.11) lo ven y lo usan **todos menos los colaboradores**: Comercial, Relación con clientes, líderes, Administrativa, Dirección y admin de sistema.
+* Antes dependía de poder editar el proyecto, y Comercial, Administrativa y Dirección no lo veían.
+* «Ver carpeta» no cambia: lo ve todo el que ve el proyecto.
+
+### 39.3 Para backend
+
+* Permiso de proyecto para Comercial: `edit` en todos los proyectos, con las mismas validaciones que un líder (estado del proyecto, ciclo cerrado, etc.).
+* Reasignar el responsable de una tarea y eliminar un proyecto siguen rechazados para Comercial.
+* Guardar `project.drive_folder_url` desde el proyecto: permitido a todo nivel de acceso menos `collaborator` y `pending`.
+
+Prototipo: `auth/permissions.ts` (matriz) y `ProjectsView.tsx` (`canReassignPeople`, `canDeleteProject`, `canAddDriveFolder`).
