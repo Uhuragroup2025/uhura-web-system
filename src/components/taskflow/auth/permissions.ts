@@ -41,8 +41,10 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // B. LÍDERES DE ÁREA (Técnico / Creativo / Growth - e.g. Paola)
   leader: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'team' },
-    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
-    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
+    // Ven todos los proyectos y los crean. Editan y eliminan (proyecto, entregables y tareas) solo en los
+    // proyectos donde están: `canManageProject` (21 Dic 2026, §39)
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
+    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
     'clientes': { allowedActions: ['view'], scope: 'team' },
@@ -69,11 +71,10 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // D. DIRECTORA COMERCIAL
   commercial: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'own' },
-    // Crea, edita, ajusta y cierra proyectos; en fees genera las tareas del mes y pasa horas no usadas (18 Dic 2026, §39).
-    // No reasigna personas (#145).
+    // Crea, edita, ajusta, cierra y elimina proyectos; en fees genera las tareas del mes y pasa horas no usadas (18 Dic 2026, §39).
     'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     // #145 (en producción, orbit-00092-jns): crea tareas en proyectos y las actualiza (comentarios,
-    // @menciones, adjuntos, horas, cronograma, estado). No reasigna personas.
+    // @menciones, adjuntos, horas, cronograma, estado). Desde el 18 Dic 2026 (§39) también reasigna personas.
     'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'own' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
@@ -102,9 +103,9 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // F. CEO / DIRECCIÓN (Lectura transversal - No superusuario operativo)
   executive: {
     'mi-dia': { allowedActions: ['view'], scope: 'all' },
-    'proyectos': { allowedActions: ['view'], scope: 'all' },
-    // Dirección también crea tareas (decisión de Uhura, 28 Nov 2026)
-    'tareas': { allowedActions: ['view', 'create'], scope: 'all' },
+    // Dirección crea, edita y elimina proyectos, entregables y tareas (18 Dic 2026, §39)
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
+    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view'], scope: 'all' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
     'clientes': { allowedActions: ['view'], scope: 'all' },
@@ -296,11 +297,55 @@ export function can(
  */
 export function canEditMasterCatalog(user: UserItem | null | undefined): boolean {
   if (!user) return false;
-  const accessLevel = getUserAccessLevel(user);
-  if (accessLevel === 'leader' && (user.professionalRole === 'Product Lead' || user.officialRole === 'Product Lead')) {
-    return true;
-  }
-  return false;
+  // Plantillas de servicio: las crean y editan líderes, Comercial, Dirección y admin (18 Dic 2026, §39)
+  return ['leader', 'commercial', 'executive', 'system_admin'].includes(getUserAccessLevel(user));
+}
+
+/** Nombre sin el rol entre paréntesis y en minúsculas, para comparar personas. */
+const personKey = (name?: string | null) => (name || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+
+type PersonRef = { name?: string | null } | null | undefined;
+type TaskPeople = {
+  assignee?: PersonRef;
+  reviewer?: PersonRef;
+  projectLead?: PersonRef;
+  collaborators?: PersonRef[];
+  followers?: PersonRef[];
+  reviewers?: PersonRef[];
+};
+
+/**
+ * ¿La persona está en el proyecto? (21 Dic 2026, §39): es su Project Lead, o lidera, revisa, hace o
+ * acompaña alguna de sus tareas.
+ */
+export function belongsToProject(
+  user: UserItem | null | undefined,
+  project: { leadName?: string | null; tasks?: TaskPeople[] } | null | undefined
+): boolean {
+  if (!user || !project) return false;
+  const me = personKey(user.name);
+  if (!me) return false;
+  if (personKey(project.leadName) === me) return true;
+  return (project.tasks || []).some((t) =>
+    [t.assignee, t.reviewer, t.projectLead, ...(t.collaborators || []), ...(t.followers || []), ...(t.reviewers || [])]
+      .some((p) => personKey(p?.name) === me)
+  );
+}
+
+/**
+ * Editar y eliminar dentro de un proyecto (proyecto, entregables y tareas), 21 Dic 2026 (§39):
+ * - Dirección, Comercial y admin: en todos los proyectos.
+ * - Líderes: ven todos, pero solo guardan y eliminan en los proyectos donde están (`belongsToProject`).
+ * Sin usuario en sesión, el prototipo asume que sí.
+ */
+export function canManageProject(
+  user: UserItem | null | undefined,
+  project: { leadName?: string | null; tasks?: TaskPeople[] } | null | undefined
+): boolean {
+  if (!user) return true;
+  if (!can(user, 'edit', 'proyectos')) return false;
+  if (getUserAccessLevel(user) !== 'leader') return true;
+  return belongsToProject(user, project);
 }
 
 /**

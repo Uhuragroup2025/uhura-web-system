@@ -3003,37 +3003,61 @@ Acuerdo de Ana (Dirección) del 3 Dic 2026, con copia a Laura (Administración).
 * No hace falta pantalla nueva para los dos primeros: basta con poder consultarlos (por ejemplo, un reporte en Dirección y Finanzas o un export). El costo de la holgura sí va en Dirección y Finanzas, como pidió Ana.
 * Este acuerdo todavía no está en el prototipo. Es solo documentación.
 
-## 39. Comercial edita proyectos y «Agregar carpeta» para todos menos colaboradores (18 Dic 2026)
+## 39. Líderes, Dirección y Comercial arman cualquier proyecto, y «Agregar carpeta» para todos menos colaboradores (18 Dic 2026)
 
-Decidido por Pao el 18 Dic, al ver que Catalina Tejada (Comercial) no podía agregar la carpeta de Drive en Yamaha. Precisa §37.11 y la matriz de `ORBIT_PRODUCT_STATUS.md` §10.5.
+Decidido por Pao el 18 Dic, el día del lanzamiento: Catalina Tejada (Comercial) no podía agregar la carpeta de Drive en Yamaha, y ni ella ni Camilo Vélez (líder) podían crear entregables ni plantillas para montar los proyectos de 2027. Precisa §37.11, cambia lo que quedó de #145 y la matriz de `ORBIT_PRODUCT_STATUS.md` §10.5. En el portal: comentario en #236, comentario en #145 y ticket urgente de permisos (18 Dic).
 
-### 39.1 Qué puede hacer Comercial en un proyecto
+### 39.1 Qué pueden hacer Líder, Dirección, Comercial y Admin de sistema
 
-| Acción | Antes | Ahora |
-|---|---|---|
-| Ver todos los proyectos, crear, convertir un negocio e «Iniciar proyecto» | ✅ | ✅ |
-| Crear tareas y actualizarlas (#145) | ✅ | ✅ |
-| **Editar proyecto** (nombre, fechas, líder…) | ❌ | ✅ |
-| **Ajustar** el arranque o recalcular el cronograma | ❌ | ✅ |
-| **Cerrar proyecto** | ❌ | ✅ |
-| Archivar o desarchivar un proyecto | ❌ | ✅ |
-| **Eliminar proyecto** | ❌ | ❌ ⚠ Pendiente de decidir: es irreversible |
-| Fee: **generar las tareas del mes** y **pasar horas no usadas** | ❌ | ✅ |
-| Dependencias e insumos del cliente | ❌ | ✅ |
-| Reasignar personas en las tareas | ❌ | ❌ Sigue igual (#145): lo decide el líder del proyecto |
+Los cuatro niveles, en **cualquier proyecto** (no solo los de «su equipo»). **Ajuste del 21 Dic (§39.4):** los líderes ven todos, pero solo guardan y eliminan en los proyectos donde están.
 
-En la matriz: `commercial › proyectos` pasa de `view, create` a `view, create, edit`, alcance `all`.
+| Acción | Líder | Dirección | Comercial | Admin |
+|---|---|---|---|---|
+| Ver todos los proyectos | ✅ (antes: su equipo) | ✅ | ✅ | ✅ |
+| **Editar proyecto** (nombre, fechas, líder, ajustar arranque o cronograma, cerrar, archivar) | ✅ (antes: su equipo) | ✅ (antes: no) | ✅ (antes: no) | ✅ |
+| **Eliminar proyecto** (con confirmación) | ✅ | ✅ | ✅ | ✅ |
+| Fee: generar las tareas del mes y pasar horas no usadas | ✅ | ✅ | ✅ | ✅ |
+| **Crear, editar y eliminar entregables** | ✅ | ✅ | ✅ | ✅ |
+| **Crear, editar, reasignar y eliminar tareas** | ✅ | ✅ | ✅ (antes no reasignaba, #145) | ✅ |
+| Dependencias e insumos del cliente | ✅ | ✅ | ✅ | ✅ |
+| **Crear y editar plantillas de servicio** | ✅ (antes: solo el Product Lead) | ✅ (antes: no) | ✅ (antes: no) | ✅ |
+
+* Eliminar una plantilla de servicio sigue siendo de Admin de sistema.
+* Relación con clientes, Administrativa y Colaborador no cambian.
+
+En la matriz: `leader › proyectos/tareas` pasan a alcance `all`; `executive › proyectos/tareas` y `commercial › proyectos` pasan a `view, create, edit`; las plantillas (`plantillas-producto`) las crean y editan los cuatro niveles.
 
 ### 39.2 Quién ve «Agregar carpeta»
 
 * «Agregar carpeta» (proyecto sin carpeta de Drive, §37.11) lo ven y lo usan **todos menos los colaboradores**: Comercial, Relación con clientes, líderes, Administrativa, Dirección y admin de sistema.
-* Antes dependía de poder editar el proyecto, y Comercial, Administrativa y Dirección no lo veían.
+* Antes dependía de poder editar el proyecto.
 * «Ver carpeta» no cambia: lo ve todo el que ve el proyecto.
 
 ### 39.3 Para backend
 
-* Permiso de proyecto para Comercial: `edit` en todos los proyectos, con las mismas validaciones que un líder (estado del proyecto, ciclo cerrado, etc.).
-* Reasignar el responsable de una tarea y eliminar un proyecto siguen rechazados para Comercial.
+* Proyectos y tareas: `edit` y eliminar para `leader`, `executive`, `commercial` y `system_admin` en **todos** los proyectos, con las mismas validaciones de hoy (estado del proyecto, ciclo cerrado, confirmación al eliminar).
+* Reasignar el responsable, el Project Lead o los seguidores de una tarea: permitido a esos cuatro niveles.
+* Plantillas de servicio: crear y editar para esos cuatro niveles; eliminar solo `system_admin`.
 * Guardar `project.drive_folder_url` desde el proyecto: permitido a todo nivel de acceso menos `collaborator` y `pending`.
+* Ingreso: el bloqueo por intentos fallidos («Account locked») es por usuario; un admin de sistema debe poder desbloquear a una persona desde su perfil.
 
-Prototipo: `auth/permissions.ts` (matriz) y `ProjectsView.tsx` (`canReassignPeople`, `canDeleteProject`, `canAddDriveFolder`).
+Prototipo: `auth/permissions.ts` (matriz y `canEditMasterCatalog`), `ProjectsView.tsx` (`canAddDriveFolder`) y `deletePermissions.ts` (comité operativo).
+
+### 39.4 Ajuste del 21 Dic: los líderes guardan y eliminan solo en sus proyectos
+
+Decidido por Pao el 21 Dic, al revisar los fees de Danone. Reemplaza lo de 39.1 para los líderes.
+
+| Quién | Ver proyectos | Guardar y eliminar (proyecto, entregables y tareas) |
+|---|---|---|
+| Dirección (Ana María Giraldo), Comercial (Catalina Tejada) y Admin de sistema | Todos | En **todos** los proyectos |
+| Líderes (Camilo Vélez, Diego Cadavid, Paola Monsalve) | Todos | Solo en los proyectos **donde están** |
+
+* **Estar en el proyecto** = ser su Project Lead, o liderar, revisar, hacer o acompañar alguna de sus tareas.
+* En un proyecto donde no está, el líder lo ve en solo lectura: no ve «Editar», «Cerrar», «Archivar» ni «Eliminar», ni «+ Entregable», «+ Tarea» o la 🗑. Si creó una tarea ahí, aplica la regla del creador (puede borrarla mientras no tenga horas ni esté entregada).
+* Crear proyectos y plantillas de servicio no cambia: los líderes los siguen creando.
+
+**Para backend**
+* Al guardar o eliminar un proyecto, entregable o tarea, si el nivel es `leader`, validar que la persona esté en el proyecto (`project.lead` o alguna tarea con ella como `project_lead`, revisor, responsable, colaborador o seguidor). Si no, 403 con el mensaje «Solo puedes cambiar proyectos donde estás».
+* Lo mismo en la API, no solo ocultar los botones.
+
+Prototipo: `auth/permissions.ts` (`belongsToProject` y `canManageProject`), `ProjectsView.tsx` (menús del proyecto y de la lista), `projects/ProjectTasksTab.tsx` (`canManageProject`), `deletePermissions.ts` (`inProject`) y `TaskDetailModal.tsx` (`canManageTask`).

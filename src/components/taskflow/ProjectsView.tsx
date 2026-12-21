@@ -28,7 +28,7 @@ import { ProjectNotificationsModal } from './integrations/ProjectNotificationsMo
 import { CloseProjectModal } from './projects/CloseProjectModal';
 import { canViewProjectNotifications } from './integrations/googleChat';
 import { calculateBusinessDays } from './health/projectHealthEngine';
-import { can } from './auth/permissions';
+import { can, canManageProject } from './auth/permissions';
 import { suggestedClientInputs, pickPhaseId, inputsToDependencies, type ClientInputTemplate } from './schedule/clientInputs';
 import { UserAvatar } from './UserAvatar';
 import { InfoTip } from './ui/InfoTip';
@@ -469,12 +469,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   // Selected project details
   const currentProject = enrichedProjects.find((p) => p.id === selectedProjectId);
   const isFeeProject = normalizeProjectType(currentProject?.projectType) === 'fee_monthly';
-  // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición)
-  const canEditProject = !currentUser || can(currentUser, 'edit', 'proyectos');
-  // Comercial edita, ajusta y cierra proyectos, pero no reasigna personas (#145, §39)
-  const canReassignPeople = canEditProject && currentUser?.accessLevel !== 'commercial';
-  // Eliminar un proyecto no se le da a Comercial por ahora (pendiente de decidir, §39)
-  const canDeleteProject = canEditProject && currentUser?.accessLevel !== 'commercial';
+  // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición).
+  // Líderes: solo guardan y eliminan en los proyectos donde están (21 Dic 2026, §39).
+  const projectPeople = (p: { name: string; id: string; leadName?: string }) => ({
+    leadName: p.leadName,
+    tasks: tasks.filter((t) => t.projectId === p.id || t.projectName?.toLowerCase() === p.name.toLowerCase()),
+  });
+  const canEditProject = !currentUser || (currentProject ? canManageProject(currentUser, projectPeople(currentProject)) : can(currentUser, 'edit', 'proyectos'));
   // «Agregar carpeta» de Drive: todos menos colaboradores (18 Dic 2026, §39)
   const canAddDriveFolder = !currentUser || !['collaborator', 'pending'].includes(currentUser.accessLevel || '');
   // Ronda 2: «Iniciar proyecto» lo hacen Comercial y Relación con clientes (saben cuándo se firma y
@@ -1733,7 +1734,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <span>{currentProject.status === 'Archivado' ? 'Desarchivar proyecto' : 'Archivar proyecto'}</span>
                     </button>
 
-                    {canDeleteProject && (
                     <button
                       onClick={() => {
                         setProjectPendingDelete(currentProject);
@@ -1744,7 +1744,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <Trash2 className="w-3.5 h-3.5 text-[#dc2626]" />
                       <span>Eliminar proyecto</span>
                     </button>
-                    )}
                     </>
                     )}
                   </div>
@@ -2054,8 +2053,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             </button>
                             <span className="block text-[10.5px] text-[#64748b]">{x.hours}h · {formatDate(x.windowStart)} → {formatDate(x.windowEnd)} · {x.overHours}h por encima de su jornada</span>
                           </span>
-                          {!canReassignPeople ? (
-                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto">
+                          {!canEditProject ? (
+                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Reasignar lo hace quien puede editar el proyecto">
                               {x.to ? `Sugerido: ${x.to.user.name.split(' ')[0]} (${x.to.freeHours}h libres) · lo decide el líder` : 'Nadie más del rol tiene espacio · lo decide el líder'}
                             </span>
                           ) : (
@@ -2140,6 +2139,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         {/* TAB 1: TAREAS (NORMALIZADO PASO 4 - ATOMIC UNIT) */}
         {activeTab === "tasks" && (
           <ProjectTasksTab
+            canManageProject={canEditProject}
             onDependencyReceived={handleDependencyReceived}
             project={currentProject}
             tasks={currentProject.tasks}
@@ -3251,8 +3251,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               {conflict.person} · {conflict.hours}h · libre {conflict.freeInWindow}h entre {formatDate(conflict.windowStart)} y {formatDate(conflict.windowEnd)}
                             </span>
                           </span>
-                          {suggestion && !canReassignPeople ? (
-                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto en «Carga del equipo»">
+                          {suggestion && !canEditProject ? (
+                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Reasignar lo hace quien puede editar el proyecto en «Carga del equipo»">
                               Sugerido: {suggestion.user.name.split(' ')[0]} · lo decide el líder
                             </span>
                           ) : suggestion ? (
@@ -3630,7 +3630,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             const item = 'w-full px-3 py-1.5 text-left text-xs font-semibold text-[#334155] hover:bg-[#f8fafc] flex items-center gap-2 cursor-pointer transition-colors';
                             return (
                               <>
-                                {canEditProject && (
+                                {canManageProject(currentUser, projectPeople(prj)) && (
                                   <button onClick={() => openIn('edit')} className={item}>
                                     <Pencil className="w-3.5 h-3.5 text-[#501f92]" />
                                     <span>Editar proyecto</span>
@@ -3642,7 +3642,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                     <span>Notificaciones</span>
                                   </button>
                                 )}
-                                {canEditProject && !prjPending && !prjClosed && !prjArchived && (
+                                {canManageProject(currentUser, projectPeople(prj)) && !prjPending && !prjClosed && !prjArchived && (
                                   <button onClick={() => openIn('close')} className={item}>
                                     <Flag className="w-3.5 h-3.5 text-[#501f92]" />
                                     <span>Cerrar proyecto</span>
@@ -3651,7 +3651,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               </>
                             );
                           })()}
-                          {canEditProject && (
+                          {canManageProject(currentUser, projectPeople(prj)) && (
                           <>
                           <button
                             onClick={() => {
@@ -3666,7 +3666,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <span>{prj.status === 'Archivado' ? 'Desarchivar proyecto' : 'Archivar proyecto'}</span>
                           </button>
 
-                          {canDeleteProject && (
                           <button
                             onClick={() => {
                               setProjectPendingDelete(prj);
@@ -3677,7 +3676,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <Trash2 className="w-3.5 h-3.5 text-[#dc2626]" />
                             <span>Eliminar proyecto</span>
                           </button>
-                          )}
                           </>
                           )}
                         </div>
