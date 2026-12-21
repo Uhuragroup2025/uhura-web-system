@@ -289,7 +289,7 @@ export function buildSowPlainText(params: {
   const clientNitText = renderPlaceholder(params.clientNit, 'NIT del Cliente', 'text');
   const ocText = params.orderNumber?.trim() ? params.orderNumber.trim() : renderPlaceholder(params.orderNumber, 'No. Orden de Compra (OC)', 'text');
   const supervisorClientText = renderPlaceholder(params.supervisorClient, 'Nombre y Cargo del Supervisor del Cliente', 'text');
-  const supervisorProviderText = params.supervisorProvider?.trim() || 'Luisa Fernanda Urazán Prieto (Especialista en Relacionamiento) / Catalina Tejada';
+  const supervisorProviderText = params.supervisorProvider?.trim() || 'Catalina Tejada (Directora Comercial)';
   const clientRepText = renderPlaceholder(params.clientRepresentative, 'Nombre Representante Legal del Cliente', 'text');
   const clientRepIdText = renderPlaceholder(params.clientRepresentativeId, 'C.C. / ID Representante Legal del Cliente', 'text');
   const clientRepRoleText = params.clientRepresentativeRole?.trim() || 'Representante Legal / Gerente General';
@@ -476,7 +476,7 @@ export function buildSowHtml(params: {
   const clientNitHtml = renderPlaceholder(params.clientNit, 'NIT del Cliente', 'html');
   const ocHtml = params.orderNumber?.trim() ? params.orderNumber.trim() : renderPlaceholder(params.orderNumber, 'No. Orden de Compra (OC)', 'html');
   const supervisorClientHtml = renderPlaceholder(params.supervisorClient, 'Nombre y Cargo del Supervisor del Cliente', 'html');
-  const supervisorProviderText = params.supervisorProvider?.trim() || 'Luisa Fernanda Urazán Prieto (Especialista en Relacionamiento) / Catalina Tejada';
+  const supervisorProviderText = params.supervisorProvider?.trim() || 'Catalina Tejada (Directora Comercial)';
   const clientRepHtml = renderPlaceholder(params.clientRepresentative, 'Nombre Representante Legal del Cliente', 'html');
   const clientRepIdHtml = renderPlaceholder(params.clientRepresentativeId, 'C.C. / ID Representante Legal del Cliente', 'html');
   const clientRepRoleText = params.clientRepresentativeRole?.trim() || 'Representante Legal / Gerente General';

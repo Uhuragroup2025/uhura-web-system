@@ -1636,8 +1636,8 @@ Solo existen 5 alcances autorizados:
 | Módulo / Vista | Collaborator | Leader | Client Relationship | Commercial | Administrative | Executive (CEO) | System Admin |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Mi Día (`mi-dia`)** | own (view/edit) | own + team (view/edit) | own (view/edit) | own (view/edit) | own (view/edit) | own + all (view/edit) | own (view/edit) |
-| **Proyectos (`proyectos`)** | assigned (view) | all (view/create) · edit/eliminar solo donde está (§39.4) | accounts (view/edit) | all (view/create/edit/eliminar · §39) | all (view) | all (view/create/edit/eliminar/approve · §39) | all (administer) |
-| **Tareas (`tareas`)** | assigned (view/edit/create) | all (view/create) · edit/reasignar/eliminar/approve solo donde está (§39.4) | accounts (view/create) | all (view/create/edit/reasignar/eliminar · §39, cambia #145) | all (view) | all (view/create/edit/reasignar/eliminar · §39) | all (administer) |
+| **Proyectos (`proyectos`)** | assigned (view) | create · view/edit/eliminar solo donde está (§39.4) | accounts: solo donde es Responsable de cliente o está (view/edit, §39.4) | all (view/create/edit/eliminar · §39) | all (view) | all (view/create/edit/eliminar/approve · §39) | all (administer) |
+| **Tareas (`tareas`)** | assigned (view/edit/create) | create · edit/reasignar/eliminar/approve solo en proyectos donde está (§39.4) | accounts (view/create) | all (view/create/edit/reasignar/eliminar · §39, cambia #145) | all (view) | all (view/create/edit/reasignar/eliminar · §39) | all (administer) |
 | **Timesheets (`timesheets`)** | own (view/create) | team (view/edit) | accounts (view) | all (view) | all (view) | all (view) | all (administer) |
 | **Clientes (`clientes`)** | Denegado | team (view) | accounts (view/edit) | all (view/create/edit) | all (view/edit) | all (view) | all (administer) |
 | **Catálogo (`plantillas-producto`)** | **Denegado** | all (view/create/edit · §39) | all (view) | all (view/create/edit · §39) | Denegado | all (view/create/edit · §39) | all (view/administer) |

@@ -93,7 +93,7 @@ export const SOWModal: React.FC<SOWModalProps> = ({
   const [supervisorClient, setSupervisorClient] = useState<string>(opportunity.sowData?.supervisorClient || '');
   const [supervisorClientRole, setSupervisorClientRole] = useState<string>(opportunity.sowData?.supervisorClientRole || '');
   const [supervisorProvider, setSupervisorProvider] = useState<string>(
-    opportunity.sowData?.supervisorProvider || 'Luisa Fernanda Urazán Prieto (Especialista en Relacionamiento) / Catalina Tejada'
+    opportunity.sowData?.supervisorProvider || 'Catalina Tejada (Directora Comercial)'
   );
 
   // Representación Legal Cliente

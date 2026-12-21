@@ -51,7 +51,7 @@ export const HUBSPOT_SIMULATED_COMPANIES: HubSpotCompanyItem[] = [
       {
         id: 'hs-note-dan-101',
         date: '24 Oct 2026',
-        author: 'Luisa Fernanda Urazán (Comercial)',
+        author: 'Catalina Tejada (Comercial)',
         snippet: 'Reunión Discovery: Requieren rediseño completo de ecommerce Bonafont B2C y módulo corporativo con Pasarela PayU...',
         fullContent: 'Reunión Discovery: Requieren rediseño completo de ecommerce Bonafont B2C y módulo corporativo con Pasarela PayU. Necesitan lanzar en 6 semanas para temporada navideña. Presupuesto aprobado preliminar de 45M COP.'
       },
@@ -89,7 +89,7 @@ export const HUBSPOT_SIMULATED_COMPANIES: HubSpotCompanyItem[] = [
       {
         id: 'hs-note-geo-201',
         date: '25 Oct 2026',
-        author: 'Luisa Fernanda Urazán (Comercial)',
+        author: 'Catalina Tejada (Comercial)',
         snippet: 'Briefing técnico: Portal turístico con motor de reservas sincronizado a Booking API y pagos en dólares y pesos...',
         fullContent: 'Briefing técnico: Portal turístico con motor de reservas sincronizado a Booking API y pagos en dólares y pesos. Duración estimada 8 semanas. Requieren cotización urgente.'
       }
@@ -137,7 +137,7 @@ export const HUBSPOT_SIMULATED_COMPANIES: HubSpotCompanyItem[] = [
       {
         id: 'hs-note-acr-401',
         date: '26 Oct 2026',
-        author: 'Luisa Fernanda Urazán (Comercial)',
+        author: 'Catalina Tejada (Comercial)',
         snippet: 'Nota de reunión: Rediseño del portal de afiliados y revista digital con sistema de suscripción y acceso privado...',
         fullContent: 'Nota de reunión: Rediseño del portal de afiliados y revista digital con sistema de suscripción y acceso privado. Alcance en 5 semanas.'
       }
@@ -244,7 +244,7 @@ export interface HubSpotCompanyDeal {
 }
 
 export const HUBSPOT_SIMULATED_DEALS: HubSpotCompanyDeal[] = [
-  { id: 'hs-deal-70114', companyId: 'hs-comp-danone', name: 'Danone - Ecommerce Bonafont', stage: 'Reunión presentación UHURA y captura de necesidad', ownerName: 'Luisa Fernanda Urazán', createdAt: '2026-12-02T15:00:00-05:00' },
+  { id: 'hs-deal-70114', companyId: 'hs-comp-danone', name: 'Danone - Ecommerce Bonafont', stage: 'Reunión presentación UHURA y captura de necesidad', ownerName: 'Catalina Tejada', createdAt: '2026-12-02T15:00:00-05:00' },
   { id: 'hs-deal-70388', companyId: 'hs-comp-danone', name: 'Danone - Pauta Q1 2027', stage: 'Cita programada', amount: 18000000, ownerName: 'Catalina Tejada', createdAt: '2026-12-10T10:30:00-05:00' },
   { id: 'hs-deal-69021', companyId: 'hs-comp-danone', name: 'Danone - Landing Navidad 2025', stage: 'Cierre perdido', amount: 6000000, ownerName: 'Catalina Tejada', createdAt: '2025-11-03T09:00:00-05:00' },
   { id: 'hs-deal-70452', companyId: 'hs-comp-bambu', name: 'Bambú BPO - Campaña LinkedIn B2B', stage: 'Elaboración de propuesta y cotización', ownerName: 'Catalina Tejada', createdAt: '2026-12-12T11:00:00-05:00' }

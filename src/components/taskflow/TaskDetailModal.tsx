@@ -111,7 +111,6 @@ const STATUS_CANON: Record<string, TaskStatus> = { todo: 'To Do', in_progress: '
 
 /** Solo si no llegan usuarios (pruebas aisladas). En la app se usan los usuarios reales (`users`). */
 const FALLBACK_MEMBERS_POOL: TeamMemberProfile[] = [
-  { name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', role: 'Client Relationship Strategist' },
   { name: 'Diego Cadavid', initials: 'DC', avatarBg: 'bg-[#dc2626]', role: 'Creative Strategy Lead' },
   { name: 'Esmeralda Duque Ramírez', initials: 'ED', avatarBg: 'bg-[#8b5cf6]', role: 'Content Creator' },
   { name: 'Nayeliz Brunal', initials: 'NB', avatarBg: 'bg-[#14b8a6]', role: 'Digital Content Specialist' },

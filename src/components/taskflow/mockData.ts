@@ -228,7 +228,7 @@ export const initialTimeLogs: TimeLog[] = [];
 type SeedPerson = { id: string; name: string; initials: string; avatarBg: string; role: string };
 const SEED_PEOPLE: Record<string, SeedPerson> = {
   paola: { id: 'u-2', name: 'Paola Monsalve', initials: 'PM', avatarBg: 'bg-[#501f92]', role: 'Product Lead' },
-  luisa: { id: 'u-3', name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', role: 'Client Relationship Strategist' },
+  relacionClientes: { id: 'u-3', name: 'Ejecutiva de Relación con clientes', initials: 'RC', avatarBg: 'bg-[#0284c7]', role: 'Client Relationship Strategist' },
   esmeralda: { id: 'u-5', name: 'Esmeralda Duque Ramírez', initials: 'ED', avatarBg: 'bg-[#8b5cf6]', role: 'Content Creator' },
   nayeliz: { id: 'u-6', name: 'Nayeliz Brunal', initials: 'NB', avatarBg: 'bg-[#14b8a6]', role: 'Digital Content Specialist' },
   laura: { id: 'u-7', name: 'Laura Isabel Gómez', initials: 'LG', avatarBg: 'bg-[#0284c7]', role: 'Digital Designer' },
@@ -355,7 +355,7 @@ const P = SEED_PEOPLE;
 // 1) Proyecto único en curso
 const battsaverTasks: TaskItem[] = [
   // Entregable 1 · Arquitectura de la tienda aprobada (terminado)
-  seedTask(SEED_BATT, { id: 't-bs-1', title: 'Kickoff con el cliente', role: 'Client Relationship Strategist', who: P.luisa, hours: 2, start: '2026-11-03', due: '2026-11-03', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.luisa, 2, '2026-11-03']] }),
+  seedTask(SEED_BATT, { id: 't-bs-1', title: 'Kickoff con el cliente', role: 'Client Relationship Strategist', who: P.relacionClientes, hours: 2, start: '2026-11-03', due: '2026-11-03', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.relacionClientes, 2, '2026-11-03']] }),
   seedTask(SEED_BATT, { id: 't-bs-2', title: 'Mapa del sitio y flujo de compra', role: 'Product Lead', who: P.paola, hours: 8, start: '2026-11-04', due: '2026-11-06', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.paola, 5, '2026-11-04'], [P.paola, 3, '2026-11-05']] }),
   // Entregable 2 · Diseño de la tienda aprobado por el cliente (en curso)
   seedTask(SEED_BATT, { id: 't-bs-3', title: 'Wireframes y flujo de checkout', role: 'Digital Designer', who: P.laura, hours: 12, start: '2026-11-09', due: '2026-11-12', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 10, '2026-11-11'], [P.oscar, 2, '2026-11-12']] }),
@@ -525,13 +525,13 @@ export const initialUsers: UserItem[] = [
   },
   {
     id: 'u-3',
-    name: 'Luisa Fernanda Urazán',
-    email: 'luisa@uhuragroup.com',
-    initials: 'LU',
+    // Cupo vacante de Relación con clientes (21 Dic 2026): aún no hay nadie. Sirve para probar ese nivel en el
+    // Simulador QA. Inactiva: no cuenta en la bienvenida ni en «La Colonia en vivo» ni sale en los selectores.
+    name: 'Ejecutiva de Relación con clientes',
+    email: 'relacion.clientes@uhuragroup.com',
+    initials: 'RC',
     avatarBg: 'bg-[#0284c7]',
-    avatarUrl: '/assets/team/luisa-fernanda-urazan.webp',
     role: 'Member',
-    // Ya no trabaja en Uhura (12 Dic 2026): inactiva, no cuenta en la bienvenida ni en «La Colonia en vivo».
     status: 'Inactive',
     tasksCount: 5,
     joinedDate: '04 Abr 2022',
@@ -1013,9 +1013,9 @@ export const initialAbsenceEvents: TeamAbsenceEvent[] = [
   {
     id: 'abs-lu-vac-1',
     userId: 'u-3',
-    userName: 'Luisa Fernanda Urazán',
+    userName: 'Ejecutiva de Relación con clientes',
     type: 'vacation',
-    title: 'Vacaciones programadas — Luisa Urazán',
+    title: 'Vacaciones programadas — Relación con clientes',
     startDate: '2026-10-21',
     endDate: '2026-10-28',
     allDay: true,
@@ -1275,7 +1275,7 @@ export const orbitClientsData: ClientProfile[] = [
     receivableCOP: '$0',
     receivableStatus: 'al día',
     accountManagerId: 'u-3',
-    accountManagerName: 'Luisa Fernanda Urazán',
+    accountManagerName: 'Ejecutiva de Relación con clientes',
     taxEntities: [
       {
         id: 'tax-rnr-1',

@@ -3043,21 +3043,35 @@ En la matriz: `leader › proyectos/tareas` pasan a alcance `all`; `executive �
 
 Prototipo: `auth/permissions.ts` (matriz y `canEditMasterCatalog`), `ProjectsView.tsx` (`canAddDriveFolder`) y `deletePermissions.ts` (comité operativo).
 
-### 39.4 Ajuste del 21 Dic: los líderes guardan y eliminan solo en sus proyectos
+### 39.4 Ajuste del 21 Dic: cada quien ve y cambia los proyectos donde está
 
-Decidido por Pao el 21 Dic, al revisar los fees de Danone. Reemplaza lo de 39.1 para los líderes.
+Decidido por Pao el 21 Dic, al revisar los fees de Danone. Reemplaza lo de 39.1 para los líderes. Producción (#238, 18 Dic) dio a los líderes todos los proyectos: hay que ajustarlo.
 
-| Quién | Ver proyectos | Guardar y eliminar (proyecto, entregables y tareas) |
+| Quién | Ve | Guarda y elimina (proyecto, entregables y tareas), reasigna |
 |---|---|---|
-| Dirección (Ana María Giraldo), Comercial (Catalina Tejada) y Admin de sistema | Todos | En **todos** los proyectos |
-| Líderes (Camilo Vélez, Diego Cadavid, Paola Monsalve) | Todos | Solo en los proyectos **donde están** |
+| Dirección (Ana María Giraldo) y Admin de sistema | Todos los proyectos | En **todos** |
+| Comercial (Catalina Tejada) | Todos los proyectos, sin que la asignen | En **todos** |
+| Relación con clientes (la nueva persona, cuando entre; hoy no hay nadie) | Solo los de **sus cuentas** (es el Responsable de cliente) | En esos mismos |
+| Líderes (Camilo Vélez, Diego Cadavid, Paola Monsalve) | Solo los proyectos **donde están** | En esos mismos |
+| Colaboradores | Solo los proyectos donde tienen tareas (como antes) | Sus tareas, como antes |
 
-* **Estar en el proyecto** = ser su Project Lead, o liderar, revisar, hacer o acompañar alguna de sus tareas.
-* En un proyecto donde no está, el líder lo ve en solo lectura: no ve «Editar», «Cerrar», «Archivar» ni «Eliminar», ni «+ Entregable», «+ Tarea» o la 🗑. Si creó una tarea ahí, aplica la regla del creador (puede borrarla mientras no tenga horas ni esté entregada).
-* Crear proyectos y plantillas de servicio no cambia: los líderes los siguen creando.
+* **Estar en el proyecto** = ser uno de sus **líderes** (el líder del proyecto u «Otros líderes del proyecto»), ser su **Responsable de cliente**, o liderar, revisar, hacer o seguir alguna de sus tareas.
+* Un proyecto donde la persona no está no le sale en la lista de Proyectos ni en sus conteos.
+* Si un líder entra a una tarea suelta de un proyecto ajeno (por ejemplo, desde una notificación), la ve en solo lectura. Si creó una tarea ahí, aplica la regla del creador (puede borrarla mientras no tenga horas ni esté entregada).
+* Crear proyectos y plantillas de servicio no cambia: los líderes los siguen creando. Quien crea un proyecto queda como su líder, así que lo ve.
+
+**Al ganar un negocio** no se asigna a nadie a mano:
+* El «Responsable comercial» del negocio pasa como comercial del proyecto. Comercial ya ve todos los proyectos.
+* El responsable del cliente (o la persona de Relación con clientes; si no hay, el comercial) pasa como «Responsable de cliente» (§34). Así la ejecutiva ve los proyectos de sus cuentas.
+* Los responsables del alcance entran como Project Lead de sus tareas.
+
+**Sumar a alguien a un proyecto en curso:** Proyecto › ⋮ › **Editar › «Otros líderes del proyecto»** (uno o varios líderes; ven, editan y eliminan igual que el líder). Para la ejecutiva, cambiar el «Responsable de cliente». No hace falta crear una tarea solo para dar acceso.
 
 **Para backend**
-* Al guardar o eliminar un proyecto, entregable o tarea, si el nivel es `leader`, validar que la persona esté en el proyecto (`project.lead` o alguna tarea con ella como `project_lead`, revisor, responsable, colaborador o seguidor). Si no, 403 con el mensaje «Solo puedes cambiar proyectos donde estás».
-* Lo mismo en la API, no solo ocultar los botones.
+* Proyecto: `co_leads` (lista de usuarios, opcional), editable en «Editar proyecto» por quien puede editar el proyecto.
+* Listados y detalle de proyectos: si el nivel es `leader`, `client_relationship` o `collaborator`, devolver solo los proyectos donde la persona está (`lead`, `co_leads`, `account_manager` o alguna tarea con ella como `project_lead`, revisor, responsable, colaborador o seguidor). Abrir uno ajeno por enlace: 404.
+* Al guardar o eliminar un proyecto, entregable o tarea, si el nivel es `leader` o `client_relationship`, validar lo mismo. Si no, 403 con el mensaje «Solo puedes cambiar proyectos donde estás».
+* Validarlo en la API, no solo ocultar los botones.
+* «Responsable comercial» y «Responsable de cliente»: mostrar solo personas activas de Comercial y Relación con clientes, sin usuarios de prueba ni de Indunova (#231).
 
-Prototipo: `auth/permissions.ts` (`belongsToProject` y `canManageProject`), `ProjectsView.tsx` (menús del proyecto y de la lista), `projects/ProjectTasksTab.tsx` (`canManageProject`), `deletePermissions.ts` (`inProject`) y `TaskDetailModal.tsx` (`canManageTask`).
+Prototipo: `auth/permissions.ts` (`belongsToProject`, `canViewProject` y `canManageProject`), `types.ts` (`coLeadNames`), `ProjectsView.tsx` (lista filtrada, menús y «Otros líderes del proyecto» en Editar), `projects/ProjectTasksTab.tsx` (`canManageProject`), `deletePermissions.ts` (`inProject`) y `TaskDetailModal.tsx` (`canManageTask`).

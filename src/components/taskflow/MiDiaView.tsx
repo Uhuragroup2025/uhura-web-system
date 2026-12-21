@@ -134,7 +134,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const [isLogsAccordionOpen, setIsLogsAccordionOpen] = useState(false);
   const [isHumanProfileModalOpen, setIsHumanProfileModalOpen] = useState(false);
   const [selectedTeamUserId, setSelectedTeamUserId] = useState<string | undefined>(undefined);
-  const [isLuisaHandoffModalOpen, setIsLuisaHandoffModalOpen] = useState(false);
+  const [isAccountHandoffModalOpen, setIsAccountHandoffModalOpen] = useState(false);
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(false);
 
   // 1. RBAC & Identity Resolution
@@ -525,11 +525,11 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const upcomingBirthdays = useMemo(() => upcomingTeamDates('birthDate'), [effectiveUsers]);
   const upcomingAnniversaries = useMemo(() => upcomingTeamDates('anniversaryDate').filter((x) => x.years > 0), [effectiveUsers]);
 
-  // Cuentas y proyectos liderados por Luisa para coordinación de traspasos
-  const luisaAccounts = useMemo(() => {
+  // Cuentas de Relación con clientes para coordinar traspasos
+  const relationshipAccounts = useMemo(() => {
     return clients.filter((c) => {
       const mgr = (c.accountManagerName || '').toLowerCase();
-      return mgr.includes('luisa') || c.accountManagerId === 'u-3' || c.accountManagerId === 'u-18';
+      return mgr.includes('relación con clientes') || c.accountManagerId === 'u-3' || c.accountManagerId === 'u-18';
     });
   }, [clients]);
 
@@ -1349,7 +1349,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
               )}
             </div>
 
-            {/* CASO ESPECIAL VACACIONES DE LUISA / ALERTAS PRÓXIMAS */}
+            {/* CASO ESPECIAL VACACIONES DE RELACIÓN CON CLIENTES / ALERTAS PRÓXIMAS */}
             {upcomingVacations.length > 0 ? (
               <div className="space-y-3">
                 {upcomingVacations.map((vac) => {
@@ -1492,8 +1492,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         </aside>
       </div>
 
-      {/* MODAL DE COORDINACIÓN DE TRASPASO POR VACACIONES DE LUISA */}
-      {isLuisaHandoffModalOpen && (
+      {/* MODAL DE COORDINACIÓN DE TRASPASO POR VACACIONES DE RELACIÓN CON CLIENTES */}
+      {isAccountHandoffModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 border border-[#e2e8f0] shadow-2xl animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
@@ -1503,7 +1503,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-[#0f172a] text-sm">
-                    Traspaso de Cuentas — Vacaciones de Luisa
+                    Traspaso de cuentas — Vacaciones de Relación con clientes
                   </h3>
                   <p className="text-xs text-[#64748b]">
                     Del 21 al 28 de Octubre 2026 (8 días de descanso aprobados)
@@ -1512,7 +1512,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setIsLuisaHandoffModalOpen(false)}
+                onClick={() => setIsAccountHandoffModalOpen(false)}
                 className="w-8 h-8 rounded-xl bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#64748b] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1521,11 +1521,11 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
             <div className="space-y-3 text-xs">
               <p className="text-[#334155] leading-relaxed">
-                Antes de salir el <strong>miércoles 21 de Octubre</strong>, estas son las cuentas activas asignadas a Luisa en ECO:
+                Antes de salir el <strong>miércoles 21 de Octubre</strong>, estas son las cuentas activas asignadas a la ejecutiva de Relación con clientes en ECO:
               </p>
 
               <div className="space-y-2">
-                {luisaAccounts.map((c) => (
+                {relationshipAccounts.map((c) => (
                   <div
                     key={c.id}
                     className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex items-center justify-between"
@@ -1533,7 +1533,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                     <div>
                       <span className="font-bold text-[#0f172a]">{c.name}</span>
                       <span className="text-[10px] text-[#64748b] block mt-0.5">
-                        Líder de cuenta: Luisa Urazán • NIT: {c.nit || 'Activo'}
+                        Líder de cuenta: Relación con clientes • NIT: {c.nit || 'Activo'}
                       </span>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#059669]">
@@ -1550,7 +1550,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 <ul className="space-y-1.5 text-[11px] text-[#78350f]">
                   <li className="flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5 text-[#059669]" />
-                    <span>Designar contacto de soporte para clientes de Luisa durante su ausencia.</span>
+                    <span>Designar contacto de soporte para sus clientes durante su ausencia.</span>
                   </li>
                   <li className="flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5 text-[#059669]" />
@@ -1569,18 +1569,18 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 type="button"
                 onClick={() => {
                   setSelectedTeamUserId('u-3');
-                  setIsLuisaHandoffModalOpen(false);
+                  setIsAccountHandoffModalOpen(false);
                   setIsHumanProfileModalOpen(true);
                 }}
                 className="px-4 py-2 rounded-xl bg-[#faf5ff] border border-[#ddd6fe] text-[#501f92] text-xs font-bold hover:bg-[#ede9fe] transition-colors cursor-pointer"
               >
-                Ver Ficha de Luisa
+                Ver ficha
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setIsLuisaHandoffModalOpen(false);
-                  showToast('Coordinación de vacaciones con Luisa registrada.');
+                  setIsAccountHandoffModalOpen(false);
+                  showToast('Coordinación de vacaciones registrada.');
                 }}
                 className="px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold transition-colors cursor-pointer"
               >
