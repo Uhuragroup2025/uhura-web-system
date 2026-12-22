@@ -43,6 +43,7 @@ import { businessDaysInRange } from './schedule/scheduleEngine';
 import { formatDate, formatMillions } from '../../utils/formatters';
 import { MoneyInput } from './ui/MoneyInput';
 import { InfoTip } from './ui/InfoTip';
+import { ProjectResponsiblesField } from './projects/ProjectResponsiblesField';
 import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers, Plus, Trash2, Clock } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
 
@@ -58,6 +59,8 @@ export interface NewProjectPayload {
   serviceBase: string;
   areas?: string[];
   leadName: string;
+  /** Quienes ven el proyecto completo (§39.4). Incluye a quien lo crea. */
+  responsibleNames: string[];
   leadAvatarBg: string;
   leadRole?: string;
   accountManagerId?: string;
@@ -95,6 +98,8 @@ interface NewProjectModalProps {
   users?: UserItem[];
   templates?: ProductBacklogTemplate[];
   preselectedClientId?: string | null;
+  /** Quien crea el proyecto: queda como responsable (§39.4). */
+  currentUser?: UserItem | null;
   onAddProject: (projectData: NewProjectPayload) => void;
 }
 
@@ -120,6 +125,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   users = initialUsers,
   templates = [],
   preselectedClientId,
+  currentUser,
   onAddProject
 }) => {
   const people = users.length ? users : initialUsers;
@@ -132,6 +138,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [taxEntityId, setTaxEntityId] = useState('none');
   const [name, setName] = useState('');
   const [accountManagerId, setAccountManagerId] = useState('');
+  // Responsables del proyecto (§39.4): quien lo crea queda incluido y agrega a los demás
+  const [responsibleNames, setResponsibleNames] = useState<string[]>([]);
   const [projectType, setProjectType] = useState<'fixed_project' | 'fee_monthly'>('fixed_project');
   const [nonBillable, setNonBillable] = useState(false);
   const [startDate, setStartDate] = useState(today());
@@ -167,6 +175,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     setTaxEntityId('none');
     setName('');
     setAccountManagerId(first?.accountManagerId || '');
+    setResponsibleNames(currentUser ? [currentUser.name] : []);
     setProjectType('fixed_project');
     setNonBillable(Boolean(first?.isInternal));
     setStartDate(today());
@@ -351,6 +360,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       // Sin líder del proyecto (16 Dic 2026, §37.14): cada entregable o fee puede tener su líder. Lo define
       // el Project Lead de cada tarea (§37.9); quien importa o crea las tareas viene por defecto.
       leadName: '',
+      responsibleNames,
       leadAvatarBg: 'bg-[#501f92]',
       leadRole: undefined,
       accountManagerId: manager?.id,
@@ -524,6 +534,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     className={`${field} ${attempted && !nonBillable && !/^https?:\/\/\S+\.\S+/.test(driveFolderUrl.trim()) ? 'border-red-500 ring-2 ring-red-400/40' : ''}`}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className={label} htmlFor="np-responsibles">Responsables del proyecto *</label>
+                <ProjectResponsiblesField
+                  id="np-responsibles"
+                  value={responsibleNames}
+                  onChange={setResponsibleNames}
+                  users={people}
+                  currentUserName={currentUser?.name}
+                  lockCurrentUser
+                />
               </div>
 
               <div>

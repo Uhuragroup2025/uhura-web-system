@@ -4,6 +4,7 @@ import { GoogleChatIntegrationCard } from './integrations/GoogleChatIntegrationC
 import { canManageGoogleChat, canViewClientIntegrations, getProjectChatMode } from './integrations/googleChat';
 import { ClientRadarChart } from './ClientRadarChart';
 import { computeClientMetrics, HEALTH_STYLE, DIM_DOT } from './clientMetrics';
+import type { ProjectVisibility } from './clientMetrics';
 import {
   Building2,
   ChevronRight,
@@ -39,6 +40,8 @@ import { useAlegra, invoicesForClient, sumCop, receivableCop, invoicedCop, forma
 interface ClientDetailViewProps {
   client: ClientProfile;
   projects?: ProjectSummaryItem[];
+  /** Solo se listan los proyectos que la persona puede ver completos (§39.4). */
+  canSeeProject?: ProjectVisibility;
   onBack: () => void;
   onNavigateToDashboard?: () => void;
   onNavigateToProject?: (projectName: string) => void;
@@ -52,7 +55,8 @@ interface ClientDetailViewProps {
 
 export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   client,
-  projects = [],
+  projects: allProjects = [],
+  canSeeProject,
   onBack,
   onNavigateToDashboard,
   onNavigateToProject,
@@ -74,12 +78,13 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   const invoiced2025 = sumCop(clientInvoices.filter((i) => i.issueDate.startsWith('2025')));
   const invoiced2026 = sumCop(clientInvoices.filter((i) => i.issueDate.startsWith('2026')));
   const clientReceivable = sumCop(clientInvoices, receivableCop);
+  const projects = canSeeProject ? allProjects.filter(canSeeProject) : allProjects;
   const projectNameById: Record<string, string> = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   const [portalActive, setPortalActive] = useState(client.portalActive);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Métricas con datos reales (clientMetrics.ts): nunca se inventan valores.
-  const metrics = useMemo(() => computeClientMetrics(client, projects), [client, projects]);
+  const metrics = useMemo(() => computeClientMetrics(client, allProjects, canSeeProject), [client, allProjects, canSeeProject]);
   const effectiveProjects = metrics.rows;
   // Carpeta de Drive del cliente (§37.11): la suya o, si no tiene, la del proyecto más reciente con carpeta
   const clientFolderUrl = client.driveFolderUrl || projects.find((p) => p.driveFolderUrl)?.driveFolderUrl || null;
@@ -621,8 +626,17 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
         {effectiveProjects.length === 0 ? (
           <div className="p-8 rounded-xl bg-[#f8fafc] border border-dashed border-[#cbd5e1] text-center text-[#64748b] text-xs">
             <Briefcase className="w-6 h-6 mx-auto mb-2 text-[#94a3b8]" />
-            <p className="font-bold text-[#0f172a]">Esta cuenta no tiene proyectos asignados aún.</p>
-            <p className="mt-1">Crea un proyecto único o un fee mensual para iniciar el seguimiento de horas y entregables.</p>
+            {metrics.hiddenCount > 0 ? (
+              <>
+                <p className="font-bold text-[#0f172a]">No eres responsable de ningún proyecto de esta cuenta.</p>
+                <p className="mt-1">Pídele a un responsable que te agregue en Editar proyecto.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-bold text-[#0f172a]">Esta cuenta no tiene proyectos asignados aún.</p>
+                <p className="mt-1">Crea un proyecto único o un fee mensual para iniciar el seguimiento de horas y entregables.</p>
+              </>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

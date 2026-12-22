@@ -427,8 +427,8 @@ export interface ProjectSummaryItem {
   clientName: string;
   brand?: string;
   leadName: string;
-  /** Otros líderes del proyecto: ven, editan y eliminan en él igual que el líder (§39.4). */
-  coLeadNames?: string[];
+  /** «Responsables del proyecto»: ven el proyecto completo (22 Dic 2026, §39.4). Quien solo tiene una tarea ve esa tarea. */
+  responsibleNames?: string[];
   leadAvatarBg: string;
   /** Quien revisa por defecto las tareas del proyecto (§33.4). Si no hay, el líder del proyecto. */
   defaultReviewer?: { name: string; initials: string; avatarBg: string; role?: string; avatarUrl?: string | null };

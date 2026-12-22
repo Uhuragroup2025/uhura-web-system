@@ -96,7 +96,7 @@ import { checkAssigneeAvailability, isOnVacationOn } from './copilot/teamLifeEng
 import { UserAvatar } from './UserAvatar';
 import { userRoleLabel } from './userRoleLabel';
 import { todayLocalIso } from './schedule/scheduleEngine';
-import { belongsToProject, can } from './auth/permissions';
+import { can, isInTask } from './auth/permissions';
 import { getTaskStatusLabel } from './tasks/taskEngine';
 
 export interface TeamMemberProfile {
@@ -230,7 +230,10 @@ interface TaskDetailModalProps {
   /** Duplica la tarea y reparte las horas cotizadas a la mitad (trabajo en paralelo). */
   onDuplicateTask?: (taskId: string) => void;
   onNavigateToClient?: (clientName: string) => void;
+  /** Sin esta función la persona no ve el proyecto completo: el nombre sale como texto (§39.4). */
   onNavigateToProject?: (projectName: string) => void;
+  /** Puede editar el proyecto de esta tarea. */
+  canManageTaskProject?: boolean;
   onOpenManualLog?: (taskId: string) => void;
   onMoveTask?: (
     taskId: string,
@@ -268,6 +271,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   onDuplicateTask,
   onNavigateToClient,
   onNavigateToProject,
+  canManageTaskProject = false,
   onOpenManualLog,
   onUpdateBlockerInfo,
   users = [],
@@ -1454,8 +1458,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
    *  Antes un colaborador podía renombrar, archivar o duplicar tareas de otros. */
   const canManageTask = !currentUser ||
     (can(currentUser, 'create', 'tareas') &&
-      // Líderes: solo en los proyectos donde están; aquí, si están en esta tarea (21 Dic 2026, §39)
-      (currentUser.accessLevel !== 'leader' || belongsToProject(currentUser, { leadName: task.projectLead?.name, tasks: [task] }))) ||
+      // Líderes: en los proyectos donde son responsables o en las tareas donde están (22 Dic 2026, §39.4)
+      (currentUser.accessLevel !== 'leader' || canManageTaskProject || isInTask(currentUser, task))) ||
     (task as TaskItem & { createdByUserId?: string }).createdByUserId === currentUser.id;
   /** El líder del proyecto o Dirección: cambian quién revisa y pueden poner «Sin revisión». */
   const canManageReview = matchesCurrentUser(projectLead) || isDireccion;
@@ -1635,6 +1639,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
               <span className="text-[#cbd5e1]">›</span>
 
+              {!onNavigateToProject ? (
+                <span className="font-semibold text-[#0f172a]" title="Tienes acceso a esta tarea, no a todo el proyecto">
+                  {task.projectName || task.board}
+                </span>
+              ) : (
               <button
                 type="button"
                 onClick={() => {
@@ -1648,6 +1657,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               >
                 {task.projectName || task.board}
               </button>
+              )}
 
               {task.frente && (
                 <>

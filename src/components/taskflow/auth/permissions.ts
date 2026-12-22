@@ -7,6 +7,7 @@ import {
   UserItem,
   NewBusinessOpportunity
 } from '../types';
+import { isInternalProject } from '../types';
 
 /**
  * Regla de autorización por módulo para un nivel de acceso específico.
@@ -42,7 +43,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   leader: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'team' },
     // Crean proyectos. Ven, editan y eliminan (proyecto, entregables y tareas) solo los proyectos donde
-    // están: `canViewProject` y `canManageProject` (21 Dic 2026, §39.4)
+    // son responsables: `canViewProject` y `canManageProject` (22 Dic 2026, §39.4)
     'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
@@ -304,28 +305,31 @@ export function canEditMasterCatalog(user: UserItem | null | undefined): boolean
 /** Nombre sin el rol entre paréntesis y en minúsculas, para comparar personas. */
 const personKey = (name?: string | null) => (name || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
 
-type PersonRef = { name?: string | null } | null | undefined;
+type PersonRef = { id?: string; name?: string | null } | null | undefined;
 type TaskPeople = {
   assignee?: PersonRef;
+  assigneeIds?: string[];
   reviewer?: PersonRef;
   projectLead?: PersonRef;
   collaborators?: PersonRef[];
   followers?: PersonRef[];
   reviewers?: PersonRef[];
+  createdByUserId?: string;
 };
 
 type ProjectPeople = {
   leadName?: string | null;
-  /** Otros líderes del proyecto (Editar proyecto), 21 Dic 2026 (§39.4). */
-  coLeadNames?: string[] | null;
+  /** «Responsables del proyecto»: quienes tienen acceso al proyecto completo (22 Dic 2026, §39.4). */
+  responsibleNames?: string[] | null;
   /** Responsable de cliente (Relación con clientes o Comercial). */
   accountManagerName?: string | null;
-  tasks?: TaskPeople[];
+  projectType?: string | null;
+  nonBillable?: boolean;
 };
 
 /**
- * ¿La persona está en el proyecto? (21 Dic 2026, §39.4): es uno de sus líderes, es su Responsable de
- * cliente, o lidera, revisa, hace o sigue alguna de sus tareas.
+ * ¿La persona es responsable del proyecto? (22 Dic 2026, §39.4): está en «Responsables del proyecto» o es
+ * su Responsable de cliente. Tener una tarea NO la hace responsable (`isInTask`).
  */
 export function belongsToProject(
   user: UserItem | null | undefined,
@@ -334,18 +338,33 @@ export function belongsToProject(
   if (!user || !project) return false;
   const me = personKey(user.name);
   if (!me) return false;
-  if ([project.leadName, ...(project.coLeadNames || []), project.accountManagerName].some((n) => personKey(n) === me)) return true;
-  return (project.tasks || []).some((t) =>
-    [t.assignee, t.reviewer, t.projectLead, ...(t.collaborators || []), ...(t.followers || []), ...(t.reviewers || [])]
-      .some((p) => personKey(p?.name) === me)
-  );
+  // Proyectos sin el campo (anteriores al 22 Dic): cuenta su líder
+  const responsibles = project.responsibleNames ?? [project.leadName];
+  return [...responsibles, project.accountManagerName].some((n) => personKey(n) === me);
+}
+
+/** ¿Está en la tarea? La hace, la lidera, la revisa, la sigue o la creó. Da acceso solo a esa tarea. */
+export function isInTask(user: UserItem | null | undefined, task: TaskPeople | null | undefined): boolean {
+  if (!user || !task) return false;
+  const me = personKey(user.name);
+  if ((task.assigneeIds || []).includes(user.id) || (task.createdByUserId && task.createdByUserId === user.id)) return true;
+  return [task.assignee, task.reviewer, task.projectLead, ...(task.collaborators || []), ...(task.followers || []), ...(task.reviewers || [])]
+    .some((p) => Boolean(me) && personKey(p?.name) === me);
+}
+
+/** Alcance por nivel: Comercial, todos los de clientes; los internos, solo si es responsable. */
+function reachesProject(user: UserItem, project: ProjectPeople | null | undefined): boolean {
+  const level = getUserAccessLevel(user);
+  if (['leader', 'client_relationship', 'collaborator'].includes(level)) return belongsToProject(user, project);
+  if (level === 'commercial') return !isInternalProject(project) || belongsToProject(user, project);
+  return true;
 }
 
 /**
- * ¿Quién ve el proyecto? (21 Dic 2026, §39.4)
- * - Dirección, Comercial, Administrativa y admin de sistema: todos.
- * - Líderes, Relación con clientes y colaboradores: solo los proyectos donde están (`belongsToProject`).
- *   Relación con clientes entra por ser Responsable de cliente (sus cuentas).
+ * ¿Quién ve el proyecto completo? (22 Dic 2026, §39.4)
+ * - Dirección, admin de sistema y Administrativa: todos.
+ * - Comercial: todos los de clientes; los internos, solo si es responsable.
+ * - Líderes, Relación con clientes y colaboradores: solo donde son responsables (`belongsToProject`).
  * Sin usuario en sesión, el prototipo muestra todos.
  */
 export function canViewProject(
@@ -353,15 +372,12 @@ export function canViewProject(
   project: ProjectPeople | null | undefined
 ): boolean {
   if (!user) return true;
-  if (!can(user, 'view', 'proyectos')) return false;
-  if (!['leader', 'client_relationship', 'collaborator'].includes(getUserAccessLevel(user))) return true;
-  return belongsToProject(user, project);
+  return can(user, 'view', 'proyectos') && reachesProject(user, project);
 }
 
 /**
- * Editar y eliminar dentro de un proyecto (proyecto, entregables y tareas), 21 Dic 2026 (§39.4):
- * - Dirección, Comercial y admin: en todos los proyectos.
- * - Líderes y Relación con clientes: solo en los proyectos donde están (`belongsToProject`).
+ * Editar y eliminar dentro de un proyecto (proyecto, entregables y tareas): el mismo alcance que verlo,
+ * para los niveles que pueden editar proyectos (§39.4). Un colaborador responsable lo ve, no lo edita.
  * Sin usuario en sesión, el prototipo asume que sí.
  */
 export function canManageProject(
@@ -369,9 +385,17 @@ export function canManageProject(
   project: ProjectPeople | null | undefined
 ): boolean {
   if (!user) return true;
-  if (!can(user, 'edit', 'proyectos')) return false;
-  if (!['leader', 'client_relationship'].includes(getUserAccessLevel(user))) return true;
-  return belongsToProject(user, project);
+  return can(user, 'edit', 'proyectos') && reachesProject(user, project);
+}
+
+/** ¿Ve la tarea? Si ve el proyecto completo o si está en ella (§39.4). */
+export function canViewTask(
+  user: UserItem | null | undefined,
+  task: TaskPeople,
+  project: ProjectPeople | null | undefined
+): boolean {
+  if (!user) return true;
+  return isInTask(user, task) || canViewProject(user, project);
 }
 
 /**
