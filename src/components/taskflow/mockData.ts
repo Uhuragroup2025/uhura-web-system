@@ -953,7 +953,7 @@ export const initialUsers: UserItem[] = [
     city: 'Pereira',
     officialRole: undefined,
     professionalRole: 'Administrativa',
-    accessLevel: 'administrative',
+    accessLevel: 'system_admin', // como en producción (#238): crea y edita proyectos y tareas
     birthDate: '1994-01-30',
     birthDateFormatted: '30 de Ene',
     anniversaryDate: '2022-03-19',

@@ -46,6 +46,23 @@ const DEMO_SYSTEM_ADMIN_USER: UserItem = {
   accessLevel: 'system_admin'
 };
 
+// Nivel Administrativa: hoy nadie lo tiene (Laura es Admin de sistema, como en producción); se conserva para probarlo
+const DEMO_ADMINISTRATIVE_USER: UserItem = {
+  id: 'qa-administrative',
+  name: 'Administrativa Demo',
+  email: 'administrative.qa@uhuragroup.com',
+  initials: 'AD',
+  avatarBg: 'bg-[#b45309]',
+  role: 'Member',
+  status: 'Active',
+  tasksCount: 0,
+  joinedDate: 'Ene 2024',
+  capacityHours: 40,
+  utilizedPercent: 0,
+  jobTitle: 'Administrativa',
+  accessLevel: 'administrative'
+};
+
 /**
  * SIMULADOR DE ROLES Y PERMISOS (SOLO QA Y DESARROLLO)
  * 
@@ -88,6 +105,12 @@ export const DevQaRoleSimulator: React.FC<DevQaRoleSimulatorProps> = ({
       user: DEMO_COLLABORATOR_USER,
       badge: 'Front-End Dev · collaborator',
       badgeColor: 'bg-cyan-100 text-cyan-800 border-cyan-200'
+    },
+    {
+      label: 'Administrativa (Prueba RBAC)',
+      user: DEMO_ADMINISTRATIVE_USER,
+      badge: 'administrative',
+      badgeColor: 'bg-amber-100 text-amber-800 border-amber-200'
     },
     {
       label: 'Administrador del Sistema (Prueba RBAC)',

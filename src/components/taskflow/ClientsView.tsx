@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { computeClientMetrics, HEALTH_STYLE, type AccountHealth } from './clientMetrics';
+import type { ProjectVisibility } from './clientMetrics';
 import { ClientProfile, ClientStatus, UserItem, ProjectSummaryItem } from './types';
 import { ClientDetailView } from './ClientDetailView';
 import { EditClientModal } from './EditClientModal';
@@ -22,6 +23,8 @@ import { can } from './auth/permissions';
 interface ClientsViewProps {
   clients: ClientProfile[];
   projects?: ProjectSummaryItem[];
+  /** Solo se cuentan y listan los proyectos que la persona puede ver completos (§39.4). */
+  canSeeProject?: ProjectVisibility;
   currentUser?: UserItem;
   selectedClientId?: string | null;
   onSelectClient?: (clientId: string | null) => void;
@@ -37,6 +40,7 @@ interface ClientsViewProps {
 export const ClientsView: React.FC<ClientsViewProps> = ({
   clients,
   projects = [],
+  canSeeProject,
   currentUser,
   selectedClientId: initialSelectedClientId = null,
   onSelectClient,
@@ -138,6 +142,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         <ClientDetailView
           client={selectedClient}
           projects={projects}
+          canSeeProject={canSeeProject}
           onBack={handleBackToList}
           onNavigateToDashboard={onNavigateToDashboard}
           onNavigateToProject={onNavigateToProject}
@@ -168,8 +173,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const pausedClients = clients.filter((c) => c.status === 'paused');
   const archivedClients = clients.filter((c) => c.status === 'archived');
   // Métricas reales por cliente (clientMetrics.ts): mismas cifras que la ficha, sin inventar.
-  const metricsById = new Map(clients.map((c) => [c.id, computeClientMetrics(c, projects)]));
-  const metricsOf = (c: ClientProfile) => metricsById.get(c.id) || computeClientMetrics(c, projects);
+  const metricsById = new Map(clients.map((c) => [c.id, computeClientMetrics(c, projects, canSeeProject)]));
+  const metricsOf = (c: ClientProfile) => metricsById.get(c.id) || computeClientMetrics(c, projects, canSeeProject);
   const totalProjects = clients.reduce((acc, c) => acc + metricsOf(c).total, 0);
   const atRiskCount = clients.filter((c) => metricsOf(c).health === 'En riesgo').length;
 

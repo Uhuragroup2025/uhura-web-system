@@ -3009,7 +3009,7 @@ Decidido por Pao el 18 Dic, el día del lanzamiento: Catalina Tejada (Comercial)
 
 ### 39.1 Qué pueden hacer Líder, Dirección, Comercial y Admin de sistema
 
-Los cuatro niveles, en **cualquier proyecto** (no solo los de «su equipo»). **Ajuste del 21 Dic (§39.4):** los líderes ven todos, pero solo guardan y eliminan en los proyectos donde están.
+Los cuatro niveles, en **cualquier proyecto** (no solo los de «su equipo»). **Ajuste del 22 Dic (§39.4):** los líderes ven, guardan y eliminan solo en los proyectos donde son responsables; Comercial, en todos los de clientes.
 
 | Acción | Líder | Dirección | Comercial | Admin |
 |---|---|---|---|---|
@@ -3043,35 +3043,63 @@ En la matriz: `leader › proyectos/tareas` pasan a alcance `all`; `executive �
 
 Prototipo: `auth/permissions.ts` (matriz y `canEditMasterCatalog`), `ProjectsView.tsx` (`canAddDriveFolder`) y `deletePermissions.ts` (comité operativo).
 
-### 39.4 Ajuste del 21 Dic: cada quien ve y cambia los proyectos donde está
+### 39.4 Acceso al proyecto completo o solo a la tarea (22 Dic 2026)
 
-Decidido por Pao el 21 Dic, al revisar los fees de Danone. Reemplaza lo de 39.1 para los líderes. Producción (#238, 18 Dic) dio a los líderes todos los proyectos: hay que ajustarlo.
+Acordado por Pao con Dirección el 21 Dic. Reemplaza la primera versión de esta sección (21 Dic), en la que tener una tarea abría todo el proyecto, y lo de 39.1 para los líderes. Publicado en #238 el 22 Dic.
 
-| Quién | Ve | Guarda y elimina (proyecto, entregables y tareas), reasigna |
+Funciona como Drive: se comparte la carpeta o solo un archivo.
+
+| Acceso | Quién lo tiene | Qué ve |
 |---|---|---|
-| Dirección (Ana María Giraldo) y Admin de sistema | Todos los proyectos | En **todos** |
-| Comercial (Catalina Tejada) | Todos los proyectos, sin que la asignen | En **todos** |
-| Relación con clientes (la nueva persona, cuando entre; hoy no hay nadie) | Solo los de **sus cuentas** (es el Responsable de cliente) | En esos mismos |
-| Líderes (Camilo Vélez, Diego Cadavid, Paola Monsalve) | Solo los proyectos **donde están** | En esos mismos |
-| Colaboradores | Solo los proyectos donde tienen tareas (como antes) | Sus tareas, como antes |
+| **Proyecto completo** | Las personas de «Responsables del proyecto», el Responsable de cliente y Dirección | Todo el proyecto |
+| **Solo la tarea** | Quien la hace, la lidera, la revisa, la sigue o la creó, y no es responsable del proyecto | Esa tarea, no el resto del proyecto |
 
-* **Estar en el proyecto** = ser uno de sus **líderes** (el líder del proyecto u «Otros líderes del proyecto»), ser su **Responsable de cliente**, o liderar, revisar, hacer o seguir alguna de sus tareas.
-* Un proyecto donde la persona no está no le sale en la lista de Proyectos ni en sus conteos.
-* Si un líder entra a una tarea suelta de un proyecto ajeno (por ejemplo, desde una notificación), la ve en solo lectura. Si creó una tarea ahí, aplica la regla del creador (puede borrarla mientras no tenga horas ni esté entregada).
-* Crear proyectos y plantillas de servicio no cambia: los líderes los siguen creando. Quien crea un proyecto queda como su líder, así que lo ve.
+**Por nivel de acceso**
 
-**Al ganar un negocio** no se asigna a nadie a mano:
-* El «Responsable comercial» del negocio pasa como comercial del proyecto. Comercial ya ve todos los proyectos.
-* El responsable del cliente (o la persona de Relación con clientes; si no hay, el comercial) pasa como «Responsable de cliente» (§34). Así la ejecutiva ve los proyectos de sus cuentas.
-* Los responsables del alcance entran como Project Lead de sus tareas.
+| Nivel | Ve completos | Guarda y elimina (proyecto, entregables y tareas), reasigna |
+|---|---|---|
+| Dirección y Admin de sistema | Todos | En todos |
+| Comercial | Todos los de clientes. Los internos, solo si es responsable | En esos mismos |
+| Líderes | Donde son responsables | En esos mismos |
+| Relación con clientes | Donde es Responsable de cliente o responsable del proyecto | En esos mismos |
+| Administrativa | Todos, en solo lectura (no cambia) | No |
+| Colaboradores | Donde son responsables, en solo lectura | Sus tareas, como antes |
 
-**Sumar a alguien a un proyecto en curso:** Proyecto › ⋮ › **Editar › «Otros líderes del proyecto»** (uno o varios líderes; ven, editan y eliminan igual que el líder). Para la ejecutiva, cambiar el «Responsable de cliente». No hace falta crear una tarea solo para dar acceso.
+**Campo «Responsables del proyecto»**
+* Varias personas activas de cualquier nivel. Obligatorio: al menos una.
+* Está en **Nuevo proyecto** (paso 1) y en **Editar proyecto**. En Editar reemplaza «Líder del Proyecto» y «Otros líderes del proyecto».
+* Quien crea el proyecto queda incluido y no se puede quitar al crear. Después, en Editar, sí.
+* Si alguien se quita a sí mismo y va a perder el acceso, ECO le avisa antes de guardar.
+* Da acceso; lo que la persona puede hacer adentro depende de su nivel.
+* No cambia quién revisa: «Revisa por defecto» y el Project Lead de cada tarea siguen igual.
+
+**Al ganar un negocio:** los responsables del alcance entran como «Responsables del proyecto». El responsable del cliente pasa como «Responsable de cliente» (§34).
+
+**Con acceso solo a la tarea**
+* La tarea se abre desde Mi Día, Tareas, el buscador o una notificación. El nombre del proyecto sale como texto, sin enlace.
+* El proyecto no sale en Proyectos. Sus otras tareas no salen en Tareas ni en el buscador.
+* Un líder puede editar las tareas donde está. Solo las elimina si es responsable del proyecto, o si la creó y aún no tiene horas ni está entregada.
+
+**Dar acceso a alguien en un proyecto en curso:** Proyecto › ⋮ › Editar proyecto › «Responsables del proyecto» › «+ Agregar persona». Lo hace cualquier responsable que pueda editar, Comercial, Dirección o un Admin de sistema. Sirve igual para un proyecto que nació de un negocio ganado.
+
+**Reconciliación con producción (#238, versión orbit-00169-gqv, 22 Dic):** producción tiene la regla anterior: tener una tarea o estar en «Equipo asignado» abre el proyecto. Falta pasarla a esta. Se conserva lo que Indunova ya hizo:
+* Lo ajeno no sale en Proyectos, búsqueda, Tablero, Dirección y Finanzas ni el Muro, y el enlace directo responde que no existe.
+* Si el proyecto no tiene Responsable de cliente, se toma el del cliente.
+* No se registran horas en proyectos o tareas sin acceso.
+* Las casillas de «Líder del proyecto» en Editar pasan a ser «Responsables del proyecto».
+* Laura Salazar es Admin de sistema: crea y edita proyectos y tareas. El prototipo la tenía como Administrativa; ya quedó igual que producción.
+
+**Proyectos internos:** los ven sus responsables, Dirección, Admin de sistema y Administrativa. No hace falta la casilla «Proyecto privado» de #243.
+
+**Antes de activarlo en producción:** agregar como responsables a los líderes que hoy lideran tareas en cada proyecto, para que nadie pierda el acceso a los fees que arrancan el 4 de enero de 2027.
 
 **Para backend**
-* Proyecto: `co_leads` (lista de usuarios, opcional), editable en «Editar proyecto» por quien puede editar el proyecto.
-* Listados y detalle de proyectos: si el nivel es `leader`, `client_relationship` o `collaborator`, devolver solo los proyectos donde la persona está (`lead`, `co_leads`, `account_manager` o alguna tarea con ella como `project_lead`, revisor, responsable, colaborador o seguidor). Abrir uno ajeno por enlace: 404.
-* Al guardar o eliminar un proyecto, entregable o tarea, si el nivel es `leader` o `client_relationship`, validar lo mismo. Si no, 403 con el mensaje «Solo puedes cambiar proyectos donde estás».
+* Proyecto: `responsibles` (lista de usuarios, mínimo uno). Reemplaza `co_leads`. Al crear, agregar siempre a quien crea.
+* Listados y detalle de proyectos: aplicar la tabla por nivel. Abrir por enlace un proyecto sin acceso: 404.
+* Tareas (listado, detalle y buscador): devolver las de los proyectos con acceso completo más aquellas donde la persona está.
+* Ficha del cliente y directorio de Clientes: listar y contar (total, activos, valor vendido, margen) solo los proyectos que la persona puede ver. Si la cuenta tiene proyectos pero ninguno es suyo: «No eres responsable de ningún proyecto de esta cuenta».
+* Al guardar o eliminar sin acceso: 403 con «Solo puedes cambiar proyectos donde eres responsable».
 * Validarlo en la API, no solo ocultar los botones.
 * «Responsable comercial» y «Responsable de cliente»: mostrar solo personas activas de Comercial y Relación con clientes, sin usuarios de prueba ni de Indunova (#231).
 
-Prototipo: `auth/permissions.ts` (`belongsToProject`, `canViewProject` y `canManageProject`), `types.ts` (`coLeadNames`), `ProjectsView.tsx` (lista filtrada, menús y «Otros líderes del proyecto» en Editar), `projects/ProjectTasksTab.tsx` (`canManageProject`), `deletePermissions.ts` (`inProject`) y `TaskDetailModal.tsx` (`canManageTask`).
+Prototipo: `auth/permissions.ts` (`belongsToProject`, `isInTask`, `canViewProject`, `canManageProject` y `canViewTask`), `types.ts` (`responsibleNames`), `projects/ProjectResponsiblesField.tsx`, `NewProjectModal.tsx`, `ProjectsView.tsx`, `TaskDetailModal.tsx`, `deletePermissions.ts`, `auth/taskVisibility.ts`, `clientMetrics.ts` (`canSee`), `ClientsView.tsx`, `ClientDetailView.tsx` y `TaskFlowPrototype.tsx` (`visibleProjects`, `visibleTasks` y `canSeeProject`).

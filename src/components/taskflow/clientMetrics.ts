@@ -31,6 +31,8 @@ export interface ProjectRow extends Omit<ClientProjectHistoryItem, 'trafficLight
 export interface ClientMetrics {
   rows: ProjectRow[];
   total: number;
+  /** Proyectos de la cuenta que la persona no puede ver (§39.4). */
+  hiddenCount: number;
   active: number;
   closed: number;
   soldValueCOP: number;
@@ -59,8 +61,13 @@ const healthLight = (p: ProjectSummaryItem): ProjectRow['trafficLight'] => {
   return b === 'Saludable' ? 'verde' : b === 'Atención' ? 'amarillo' : b === 'Riesgo' ? 'rojo' : null;
 };
 
-export function computeClientMetrics(client: ClientProfile, projects: ProjectSummaryItem[] = []): ClientMetrics {
-  const own = projects.filter((p) => isClientProject(client, p));
+/** ¿La persona en sesión ve este proyecto completo? (§39.4). Sin función, se muestran todos. */
+export type ProjectVisibility = (p: Partial<ProjectSummaryItem>) => boolean;
+
+export function computeClientMetrics(client: ClientProfile, projects: ProjectSummaryItem[] = [], canSee: ProjectVisibility = () => true): ClientMetrics {
+  const allOwn = projects.filter((p) => isClientProject(client, p));
+  const own = allOwn.filter(canSee);
+  let hiddenCount = allOwn.length - own.length;
   const rows: ProjectRow[] = own.map((p) => ({
     id: p.id,
     name: p.name,
@@ -73,6 +80,9 @@ export function computeClientMetrics(client: ClientProfile, projects: ProjectSum
     isEcoProject: true
   }));
   for (const h of client.projectsHistory || []) {
+    if (allOwn.some((p) => (p.id === h.id || p.name === h.name) && !canSee(p))) continue; // ya contado como oculto
+    // Historial sin proyecto en ECO: solo para quien ve todos los de esa cuenta
+    if (!allOwn.some((p) => p.id === h.id || p.name === h.name) && !canSee({ nonBillable: Boolean(client.isInternal) })) { hiddenCount += 1; continue; }
     if (!rows.some((r) => r.id === h.id || r.name === h.name)) rows.push({ ...h, isEcoProject: false });
   }
 
@@ -156,7 +166,7 @@ export function computeClientMetrics(client: ClientProfile, projects: ProjectSum
     !enough ? 'Sin datos' : known.some((d) => d.status === 'rojo') ? 'En riesgo' : known.some((d) => d.status === 'amarillo') ? 'Atención' : 'Saludable';
   const healthScore = enough ? Math.round(known.reduce((a, d) => a + (d.score || 0), 0) / known.length) : null;
 
-  return { rows, total: rows.length, active, closed, soldValueCOP, soldProjectsCount: soldOwn.length, averageMargin, dims, health, healthScore };
+  return { rows, total: rows.length, hiddenCount, active, closed, soldValueCOP, soldProjectsCount: soldOwn.length, averageMargin, dims, health, healthScore };
 }
 
 export const HEALTH_STYLE: Record<AccountHealth, { text: string; dot: string }> = {

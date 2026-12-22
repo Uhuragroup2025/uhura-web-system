@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   OrbitView,
   TaskItem,
@@ -63,7 +63,7 @@ import { TeamHumanProfileModal } from '../components/taskflow/copilot/TeamHumanP
 import { FloatingBeaverWidget } from '../components/taskflow/FloatingBeaverWidget';
 import { DayCloseModal } from '../components/taskflow/time/DayCloseModal';
 import { hoursByDay, computeStreak, isDayClosed, markDayClosed, isOwnLog, logIsoDate, toIsoLocal, DAY_CLOSED_EVENT, streakLabel } from '../components/taskflow/time/dayStreak';
-import { makePersonMatcher, isTaskOwner, isScheduledForDay } from '../components/taskflow/auth/taskVisibility';
+import { makePersonMatcher, isTaskOwner, isScheduledForDay, makeTaskProjectResolver } from '../components/taskflow/auth/taskVisibility';
 import { TimerSummaryModal, TimerSummaryData } from '../components/taskflow/TimerSummaryModal';
 import { StopTimerRegisterModal } from '../components/taskflow/time/StopTimerRegisterModal';
 import { AssistedTimerRecoveryModal } from '../components/taskflow/time/AssistedTimerRecoveryModal';
@@ -78,7 +78,7 @@ import { MobileTimerMiniPlayer } from '../components/taskflow/MobileTimerMiniPla
 import { NewBusinessView, type MarginApprovalEvent } from '../components/taskflow/newbusiness/NewBusinessView';
 import { DireccionFinanzasView } from '../components/taskflow/DireccionFinanzasView';
 import { INITIAL_NEW_BUSINESS_OPPORTUNITIES } from '../components/taskflow/newbusiness/mockOpportunities';
-import { canAccessModule, viewToModule, can } from '../components/taskflow/auth/permissions';
+import { canAccessModule, viewToModule, can, canManageProject, canViewProject, canViewTask } from '../components/taskflow/auth/permissions';
 import { HardwareView } from '../components/taskflow/assets/HardwareView';
 import { LicensesView } from '../components/taskflow/assets/LicensesView';
 import type { HardwareAsset, SoftwareLicense } from '../components/taskflow/types';
@@ -147,6 +147,9 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     leadName: 'Paola (Lead PM)',
     leadAvatarBg: 'bg-[#501f92]',
     leadRole: 'Lead Project Manager',
+    responsibleNames: ['Paola Monsalve'],
+    accountManagerId: 'u-3',
+    accountManagerName: 'Ejecutiva de Relación con clientes',
     commercialOwnerName: 'Catalina Tejada',
     clientApproverName: 'Andrés Mejía',
     clientApproverBackupName: 'Valentina Ríos',
@@ -288,6 +291,9 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     leadName: 'Paola (Lead PM)',
     leadAvatarBg: 'bg-[#501f92]',
     leadRole: 'Lead Project Manager',
+    responsibleNames: ['Paola Monsalve', 'Diego Cadavid'],
+    accountManagerId: 'u-8',
+    accountManagerName: 'Catalina Tejada',
     commercialOwnerName: 'Catalina Tejada',
     clientApproverName: 'Mauricio Saldarriaga',
     clientApproverBackupName: 'Paula Restrepo',
@@ -1701,6 +1707,7 @@ export const TaskFlowPrototype: React.FC = () => {
       taxEntityId: projectData.taxEntityId || null,
       brand: projectData.brand,
       leadName: projectData.leadName,
+      responsibleNames: projectData.responsibleNames,
       leadAvatarBg: projectData.leadAvatarBg,
       leadRole: projectData.leadRole,
       accountManagerId: projectData.accountManagerId,
@@ -2045,6 +2052,8 @@ export const TaskFlowPrototype: React.FC = () => {
           taxEntityId: effectiveTaxEntityId || (clients.find(c => c.id === resolvedClientId)?.taxEntities?.[0]?.id) || null,
           brand: resolvedClientName,
           leadName: prjLeadName,
+          // Los responsables del alcance ven el proyecto completo desde que se gana (§39.4)
+          responsibleNames: Array.from(new Set([specificLeadUser?.name, ...leadUsers.map((u) => u.name), ...activeTeam.filter((u) => (opp.leadUserIds || []).includes(u.id)).map((u) => u.name)].filter(Boolean) as string[])),
           leadAvatarBg: prjLeadAvatarBg,
           leadRole: prjLeadRole,
           projectType: projItem.projectType,
@@ -3048,6 +3057,15 @@ export const TaskFlowPrototype: React.FC = () => {
   // Nuevo proyecto solo con `proyectos:create` (líder, system_admin); Comercial crea proyectos al convertir un negocio
   const canCreateProjects = !currentUser || can(currentUser, 'create', 'proyectos');
 
+  // Acceso (22 Dic 2026, §39.4): el proyecto completo lo ven sus responsables; quien solo tiene una tarea, esa tarea
+  const projectOfTask = useMemo(() => makeTaskProjectResolver(projectsList), [projectsList]);
+  const visibleProjects = useMemo(() => projectsList.filter((p) => canViewProject(currentUser, p)), [projectsList, currentUser]);
+  const canSeeProject = useCallback((p: Partial<ProjectSummaryItem>) => canViewProject(currentUser, p), [currentUser]);
+  const visibleTasks = useMemo(
+    () => tasks.filter((t) => canViewTask(currentUser, t, projectOfTask(t))),
+    [tasks, currentUser, projectOfTask]
+  );
+
   // Varias tareas de una vez (§37.2): en un proyecto interno, una tarea por participante. El entregable nuevo
   // se crea una sola vez y todas quedan en el mismo entregable y el mismo mes.
   const handleAddTask = (input: TaskItem | TaskItem[]) => {
@@ -3579,7 +3597,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 onPauseResumeTimer={handlePauseResumeTimer}
                 onStopTimer={handleStopTimer}
                 onOpenTaskDetail={handleOpenTaskDetail}
-                tasks={tasks}
+                tasks={visibleTasks}
                 loggedHoursToday={loggedHoursToday}
                 todayTimeLogs={todayTimeLogs}
                 onOpenManualLog={() => handleOpenManualLogWithTask()}
@@ -3772,7 +3790,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 3. TAREAS */}
                 {currentView === 'tareas' && (
                   <MyTasksView
-                    tasks={tasks}
+                    tasks={visibleTasks}
                     currentUser={currentUser}
                     users={users}
                     projects={projectsList}
@@ -3856,6 +3874,7 @@ export const TaskFlowPrototype: React.FC = () => {
                       setIsNewProjectModalOpen(true);
                     }}
                     projects={projectsList}
+                    canSeeProject={canSeeProject}
                     onUpdateClient={handleUpdateClient}
                     onCreateClient={handleCreateClient}
                   />
@@ -4180,8 +4199,8 @@ export const TaskFlowPrototype: React.FC = () => {
             onUpdateBlockerInfo={handleUpdateBlockerInfo}
             onUpdatePhase={handleUpdateTaskPhase}
             // Eliminar (26 Nov 2026): comité operativo siempre; quien la creó, mientras no tenga horas ni esté entregada.
-            onDeleteTask={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs) !== undefined ? handleDeleteTask : undefined}
-            deleteBlockedReason={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs) || null}
+            onDeleteTask={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs, canManageProject(currentUser, projectOfTask(selectedTaskForDetail))) !== undefined ? handleDeleteTask : undefined}
+            deleteBlockedReason={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs, canManageProject(currentUser, projectOfTask(selectedTaskForDetail))) || null}
             onArchiveTask={handleArchiveTask}
             onDuplicateTask={handleDuplicateTask}
             onNavigateToClient={(clientName) => {
@@ -4196,7 +4215,8 @@ export const TaskFlowPrototype: React.FC = () => {
               }
               setCurrentView('clientes');
             }}
-            onNavigateToProject={(projectName) => {
+            canManageTaskProject={canManageProject(currentUser, projectOfTask(selectedTaskForDetail))}
+            onNavigateToProject={!canViewProject(currentUser, projectOfTask(selectedTaskForDetail)) ? undefined : (projectName) => {
               setIsTaskDetailModalOpen(false);
               const match = projectsList.find(
                 (p) =>
@@ -4244,7 +4264,7 @@ export const TaskFlowPrototype: React.FC = () => {
         existingTasks={tasks}
         preselectedProjectName={newTaskPreselectedContext?.projectName}
         preselectedClientName={newTaskPreselectedContext?.clientName}
-        projectsList={projectsList}
+        projectsList={visibleProjects}
         clientsList={clients}
         currentUserName={currentUser?.name}
       />
@@ -4258,6 +4278,7 @@ export const TaskFlowPrototype: React.FC = () => {
         onAddProject={handleAddProject}
         clients={clients}
         users={users}
+        currentUser={currentUser}
         templates={productTemplates}
         preselectedClientId={newProjectPreselectedClientId || undefined}
       />

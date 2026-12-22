@@ -194,7 +194,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   // Eliminar entregables: comité operativo (líderes, Comercial, Dirección) + system_admin. Tareas: además quien la
   // creó, mientras no tenga horas ni esté entregada (`taskDeleteBlock`, 26 Nov 2026).
   // Crear tareas y entregables: solo quien tiene «crear» en Tareas (27 Nov 2026)
-  // Líderes: crean, editan y eliminan solo en los proyectos donde están (21 Dic 2026, §39)
+  // Líderes: crean, editan y eliminan solo en los proyectos donde son responsables (22 Dic 2026, §39.4)
   const canCreateTasks = !currentUser || (can(currentUser, 'create', 'tareas') && canManageProject);
   // «Sin revisión» solo lo decide un líder o Dirección (§33.4)
   const canSkipReview = !currentUser || ['leader', 'executive', 'system_admin'].includes(currentUser.accessLevel || '');

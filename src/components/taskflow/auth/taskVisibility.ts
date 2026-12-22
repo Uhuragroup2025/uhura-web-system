@@ -78,11 +78,13 @@ export function getTaskRelation(task: TaskItem, user: Pick<UserItem, 'id' | 'nam
   return null;
 }
 
-/** Proyectos de los que el usuario es responsable: líder del proyecto o responsable de cuenta (comercial). */
+/** Proyectos de los que el usuario es responsable: «Responsables del proyecto» (§39.4) o responsable de cuenta (comercial). */
 export function isProjectResponsible(project: ProjectSummaryItem, user: Pick<UserItem, 'id' | 'name'> | null | undefined, matches: (p: PersonRef) => boolean): boolean {
   if (!user) return false;
   if (project.accountManagerId && project.accountManagerId === user.id) return true;
-  if (matches({ name: project.leadName })) return true;
+  if (project.responsibleNames) {
+    if (project.responsibleNames.some((name) => matches({ name }))) return true;
+  } else if (matches({ name: project.leadName })) return true;
   if (!project.accountManagerId && matches({ name: project.accountManagerName })) return true;
   // Comercial responsable del proyecto (ronda 2)
   if (project.commercialOwnerId && project.commercialOwnerId === user.id) return true;
