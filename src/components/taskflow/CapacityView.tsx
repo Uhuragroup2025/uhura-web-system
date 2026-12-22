@@ -479,10 +479,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     ) {
       return 'Área Growth';
     }
-    // 4. Área Comercial (Catalina Tejada, Luisa Fernanda Urazán)
+    // 4. Área Comercial (Comercial y Relación con clientes)
     if (
       name.includes('catalina') ||
-      name.includes('luisa') ||
       role.includes('comercial') ||
       role.includes('client relationship') ||
       dept.includes('comerc') ||

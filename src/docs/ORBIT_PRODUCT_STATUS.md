@@ -365,7 +365,7 @@ Fuente: *"FORMATO DE PROCESO DE ÁREA UHURA (2026) - PRODUCTO DIGITAL"*
 2. **Flujo "Usar en New Business" y Asociación Previa Obligatoria:** La plantilla no genera cotizaciones huérfanas en el vacío ni en estados paralelos. La oportunidad debe existir previamente antes de persistir la cotización: el usuario selecciona una oportunidad existente en New Business o crea una nueva a partir de un Brief/prospecto, asignando `opportunityId` antes de finalizar la cotización.
 3. **Roles Estándar Obligatorios:** Las plantillas solo pueden construirse con roles del catálogo oficial de Uhura (`STANDARD_UHURA_ROLES`). Nombres informales (*"diseñador web"*, *"redactor"*, *"developer"*, *"tracfiker"*) han sido normalizados a sus respectivos 13 roles canónicos (*"Digital Designer"*, *"Digital Content Specialist"*, *"Front-End Dev"*, *"Client Relationship Strategist"*, *"Trafficker Media"*).
 4. **Cálculo Recursivo de Horas:** Toda plantilla recalcula automáticamente sus horas por actividad, horas acumuladas por entregable y total de horas por rol usando [`recalculateTemplateHours`](../components/taskflow/templates/templateEngine.ts).
-5. **Gobernanza de Plantillas por Rol `leader` (🟢 Decisión funcional aprobada):** Los usuarios con Access Level `leader` están plenamente facultados para:
+5. **Gobernanza de Plantillas (🟢 act. 18 Dic 2026, §39):** Los usuarios con Access Level `leader`, `commercial`, `executive` y `system_admin` están plenamente facultados para:
    - Crear nuevas plantillas del Catálogo de Servicios.
    - Editar plantillas existentes (horas, entregables, actividades y roles).
    - Duplicar plantillas para generar variantes de servicio.
@@ -1636,11 +1636,11 @@ Solo existen 5 alcances autorizados:
 | Módulo / Vista | Collaborator | Leader | Client Relationship | Commercial | Administrative | Executive (CEO) | System Admin |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Mi Día (`mi-dia`)** | own (view/edit) | own + team (view/edit) | own (view/edit) | own (view/edit) | own (view/edit) | own + all (view/edit) | own (view/edit) |
-| **Proyectos (`proyectos`)** | assigned (view) | team (view/create/edit) | accounts (view/edit) | all (view) | all (view) | all (view/approve) | all (administer) |
-| **Tareas (`tareas`)** | assigned (view/edit/create) | team (view/create/edit/approve) | accounts (view/create) | all (view/create/edit; **no reasigna personas** · #145) | all (view) | all (view) | all (administer) |
+| **Proyectos (`proyectos`)** | assigned (view) | create · view/edit/eliminar solo donde está (§39.4) | accounts: solo donde es Responsable de cliente o está (view/edit, §39.4) | all (view/create/edit/eliminar · §39) | all (view) | all (view/create/edit/eliminar/approve · §39) | all (administer) |
+| **Tareas (`tareas`)** | assigned (view/edit/create) | create · edit/reasignar/eliminar/approve solo en proyectos donde está (§39.4) | accounts (view/create) | all (view/create/edit/reasignar/eliminar · §39, cambia #145) | all (view) | all (view/create/edit/reasignar/eliminar · §39) | all (administer) |
 | **Timesheets (`timesheets`)** | own (view/create) | team (view/edit) | accounts (view) | all (view) | all (view) | all (view) | all (administer) |
 | **Clientes (`clientes`)** | Denegado | team (view) | accounts (view/edit) | all (view/create/edit) | all (view/edit) | all (view) | all (administer) |
-| **Catálogo (`plantillas-producto`)** | **Denegado** | all (view) | all (view) | all (view) | Denegado | all (view) | all (view/administer) |
+| **Catálogo (`plantillas-producto`)** | **Denegado** | all (view/create/edit · §39) | all (view) | all (view/create/edit · §39) | Denegado | all (view/create/edit · §39) | all (view/administer) |
 | **New Business (`new-business`)** | Denegado | team scoping (view/edit) | accounts (view) | all (view/create/edit/approve) | all (view/edit formalization) | all (view/approve) | all (administer) |
 | **Dirección y Finanzas (`direccion-finanzas`)** *(act. 07 Nov 2026, §10.2.4)* | Denegado | Denegado | all (view) | all (view/edit) | Denegado | all (view/edit) | all (administer) |
 | **Costos de operación (`costos-operacion`: Licencias y Hardware)** *(07 Nov 2026)* | Denegado | Denegado | Denegado | Denegado | all (view/create/edit) | all (view) | all (administer) |

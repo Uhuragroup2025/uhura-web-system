@@ -427,6 +427,8 @@ export interface ProjectSummaryItem {
   clientName: string;
   brand?: string;
   leadName: string;
+  /** Otros líderes del proyecto: ven, editan y eliminan en él igual que el líder (§39.4). */
+  coLeadNames?: string[];
   leadAvatarBg: string;
   /** Quien revisa por defecto las tareas del proyecto (§33.4). Si no hay, el líder del proyecto. */
   defaultReviewer?: { name: string; initials: string; avatarBg: string; role?: string; avatarUrl?: string | null };
@@ -1896,7 +1898,7 @@ export interface SowDocumentData {
   archetype?: 'ecommerce_shopify' | 'web_wordpress' | 'custom_app';
   supervisorClient?: string;         // 'Juan Camilo Palacio López'
   supervisorClientRole?: string;     // 'Marketing y Comunicaciones'
-  supervisorProvider?: string;       // 'Luisa Fernanda Urazán Prieto (Especialista en Relacionamiento)'
+  supervisorProvider?: string;       // 'Catalina Tejada (Directora Comercial)'
   clientRepresentative?: string;     // 'María Clara Choucair Cárdenas'
   clientRepresentativeId?: string;   // 'C.C. No. 43.089.700'
   clientRepresentativeRole?: string; // 'Representante Legal / Gerente General'

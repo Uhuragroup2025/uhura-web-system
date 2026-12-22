@@ -41,8 +41,10 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // B. LÍDERES DE ÁREA (Técnico / Creativo / Growth - e.g. Paola)
   leader: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'team' },
-    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
-    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
+    // Crean proyectos. Ven, editan y eliminan (proyecto, entregables y tareas) solo los proyectos donde
+    // están: `canViewProject` y `canManageProject` (21 Dic 2026, §39.4)
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
+    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
     'clientes': { allowedActions: ['view'], scope: 'team' },
@@ -69,9 +71,10 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // D. DIRECTORA COMERCIAL
   commercial: {
     'mi-dia': { allowedActions: ['view', 'edit'], scope: 'own' },
-    'proyectos': { allowedActions: ['view', 'create'], scope: 'all' }, // crea proyectos vigentes y convierte negocios (30 Nov 2026)
+    // Crea, edita, ajusta, cierra y elimina proyectos; en fees genera las tareas del mes y pasa horas no usadas (18 Dic 2026, §39).
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     // #145 (en producción, orbit-00092-jns): crea tareas en proyectos y las actualiza (comentarios,
-    // @menciones, adjuntos, horas, cronograma, estado). No reasigna personas.
+    // @menciones, adjuntos, horas, cronograma, estado). Desde el 18 Dic 2026 (§39) también reasigna personas.
     'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'own' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
@@ -100,9 +103,9 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
   // F. CEO / DIRECCIÓN (Lectura transversal - No superusuario operativo)
   executive: {
     'mi-dia': { allowedActions: ['view'], scope: 'all' },
-    'proyectos': { allowedActions: ['view'], scope: 'all' },
-    // Dirección también crea tareas (decisión de Uhura, 28 Nov 2026)
-    'tareas': { allowedActions: ['view', 'create'], scope: 'all' },
+    // Dirección crea, edita y elimina proyectos, entregables y tareas (18 Dic 2026, §39)
+    'proyectos': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
+    'tareas': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'timesheets': { allowedActions: ['view'], scope: 'all' },
     'capacidad': { allowedActions: ['view'], scope: 'all' },
     'clientes': { allowedActions: ['view'], scope: 'all' },
@@ -294,11 +297,81 @@ export function can(
  */
 export function canEditMasterCatalog(user: UserItem | null | undefined): boolean {
   if (!user) return false;
-  const accessLevel = getUserAccessLevel(user);
-  if (accessLevel === 'leader' && (user.professionalRole === 'Product Lead' || user.officialRole === 'Product Lead')) {
-    return true;
-  }
-  return false;
+  // Plantillas de servicio: las crean y editan líderes, Comercial, Dirección y admin (18 Dic 2026, §39)
+  return ['leader', 'commercial', 'executive', 'system_admin'].includes(getUserAccessLevel(user));
+}
+
+/** Nombre sin el rol entre paréntesis y en minúsculas, para comparar personas. */
+const personKey = (name?: string | null) => (name || '').replace(/\s*\(.*?\)\s*/g, '').trim().toLowerCase();
+
+type PersonRef = { name?: string | null } | null | undefined;
+type TaskPeople = {
+  assignee?: PersonRef;
+  reviewer?: PersonRef;
+  projectLead?: PersonRef;
+  collaborators?: PersonRef[];
+  followers?: PersonRef[];
+  reviewers?: PersonRef[];
+};
+
+type ProjectPeople = {
+  leadName?: string | null;
+  /** Otros líderes del proyecto (Editar proyecto), 21 Dic 2026 (§39.4). */
+  coLeadNames?: string[] | null;
+  /** Responsable de cliente (Relación con clientes o Comercial). */
+  accountManagerName?: string | null;
+  tasks?: TaskPeople[];
+};
+
+/**
+ * ¿La persona está en el proyecto? (21 Dic 2026, §39.4): es uno de sus líderes, es su Responsable de
+ * cliente, o lidera, revisa, hace o sigue alguna de sus tareas.
+ */
+export function belongsToProject(
+  user: UserItem | null | undefined,
+  project: ProjectPeople | null | undefined
+): boolean {
+  if (!user || !project) return false;
+  const me = personKey(user.name);
+  if (!me) return false;
+  if ([project.leadName, ...(project.coLeadNames || []), project.accountManagerName].some((n) => personKey(n) === me)) return true;
+  return (project.tasks || []).some((t) =>
+    [t.assignee, t.reviewer, t.projectLead, ...(t.collaborators || []), ...(t.followers || []), ...(t.reviewers || [])]
+      .some((p) => personKey(p?.name) === me)
+  );
+}
+
+/**
+ * ¿Quién ve el proyecto? (21 Dic 2026, §39.4)
+ * - Dirección, Comercial, Administrativa y admin de sistema: todos.
+ * - Líderes, Relación con clientes y colaboradores: solo los proyectos donde están (`belongsToProject`).
+ *   Relación con clientes entra por ser Responsable de cliente (sus cuentas).
+ * Sin usuario en sesión, el prototipo muestra todos.
+ */
+export function canViewProject(
+  user: UserItem | null | undefined,
+  project: ProjectPeople | null | undefined
+): boolean {
+  if (!user) return true;
+  if (!can(user, 'view', 'proyectos')) return false;
+  if (!['leader', 'client_relationship', 'collaborator'].includes(getUserAccessLevel(user))) return true;
+  return belongsToProject(user, project);
+}
+
+/**
+ * Editar y eliminar dentro de un proyecto (proyecto, entregables y tareas), 21 Dic 2026 (§39.4):
+ * - Dirección, Comercial y admin: en todos los proyectos.
+ * - Líderes y Relación con clientes: solo en los proyectos donde están (`belongsToProject`).
+ * Sin usuario en sesión, el prototipo asume que sí.
+ */
+export function canManageProject(
+  user: UserItem | null | undefined,
+  project: ProjectPeople | null | undefined
+): boolean {
+  if (!user) return true;
+  if (!can(user, 'edit', 'proyectos')) return false;
+  if (!['leader', 'client_relationship'].includes(getUserAccessLevel(user))) return true;
+  return belongsToProject(user, project);
 }
 
 /**

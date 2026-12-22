@@ -83,6 +83,8 @@ interface ProjectTasksTabProps {
   allProjects?: ProjectSummaryItem[];
   users?: UserItem[];
   currentUser?: UserItem | null;
+  /** Puede guardar y eliminar en este proyecto (líderes: solo si están en él, 21 Dic 2026, §39). */
+  canManageProject?: boolean;
   activeTimer?: ActiveTimerState | null;
   onStartTimer?: (task: TaskItem) => void;
   onPauseResumeTimer?: () => void;
@@ -106,6 +108,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   allProjects = [],
   users = initialUsers,
   currentUser,
+  canManageProject = true,
   activeTimer,
   onStartTimer,
   onPauseResumeTimer,
@@ -191,10 +194,11 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   // Eliminar entregables: comité operativo (líderes, Comercial, Dirección) + system_admin. Tareas: además quien la
   // creó, mientras no tenga horas ni esté entregada (`taskDeleteBlock`, 26 Nov 2026).
   // Crear tareas y entregables: solo quien tiene «crear» en Tareas (27 Nov 2026)
-  const canCreateTasks = !currentUser || can(currentUser, 'create', 'tareas');
+  // Líderes: crean, editan y eliminan solo en los proyectos donde están (21 Dic 2026, §39)
+  const canCreateTasks = !currentUser || (can(currentUser, 'create', 'tareas') && canManageProject);
   // «Sin revisión» solo lo decide un líder o Dirección (§33.4)
   const canSkipReview = !currentUser || ['leader', 'executive', 'system_admin'].includes(currentUser.accessLevel || '');
-  const canDeleteTasks = !currentUser || ['leader', 'commercial', 'executive', 'system_admin'].includes(currentUser.accessLevel || '');
+  const canDeleteTasks = !currentUser || (['leader', 'commercial', 'executive', 'system_admin'].includes(currentUser.accessLevel || '') && canManageProject);
   const [deliverablePendingDelete, setDeliverablePendingDelete] = useState<ProjectDeliverable | null>(null);
   const [replanNotice, setReplanNotice] = useState<string | null>(null);
 
@@ -1140,12 +1144,12 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                               <AlertTriangle className="w-3.5 h-3.5" />
                             </button>
 
-                            {typeof taskDeleteBlock(task, currentUser) === 'string' && (
-                              <span className="p-1.5 text-[#cbd5e1] cursor-not-allowed" title={taskDeleteBlock(task, currentUser) as string} aria-label={taskDeleteBlock(task, currentUser) as string}>
+                            {typeof taskDeleteBlock(task, currentUser, [], canManageProject) === 'string' && (
+                              <span className="p-1.5 text-[#cbd5e1] cursor-not-allowed" title={taskDeleteBlock(task, currentUser, [], canManageProject) as string} aria-label={taskDeleteBlock(task, currentUser, [], canManageProject) as string}>
                                 <Trash2 className="w-3.5 h-3.5" />
                               </span>
                             )}
-                            {taskDeleteBlock(task, currentUser) === null && (
+                            {taskDeleteBlock(task, currentUser, [], canManageProject) === null && (
                               <button
                                 onClick={() => setTaskPendingDelete(task)}
                                 className="p-1.5 text-[#94a3b8] hover:text-[#dc2626] rounded-lg cursor-pointer"
@@ -1301,12 +1305,12 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                         </span>
                       </td>
                       <td className="py-3.5 px-5 text-right pr-6" onClick={(e) => e.stopPropagation()}>
-                        {typeof taskDeleteBlock(task, currentUser) === 'string' && (
-                          <span className="p-1 text-[#cbd5e1] cursor-not-allowed inline-flex" title={taskDeleteBlock(task, currentUser) as string} aria-label={taskDeleteBlock(task, currentUser) as string}>
+                        {typeof taskDeleteBlock(task, currentUser, [], canManageProject) === 'string' && (
+                          <span className="p-1 text-[#cbd5e1] cursor-not-allowed inline-flex" title={taskDeleteBlock(task, currentUser, [], canManageProject) as string} aria-label={taskDeleteBlock(task, currentUser, [], canManageProject) as string}>
                             <Trash2 className="w-3.5 h-3.5" />
                           </span>
                         )}
-                        {taskDeleteBlock(task, currentUser) === null && (
+                        {taskDeleteBlock(task, currentUser, [], canManageProject) === null && (
                           <button
                             onClick={() => setTaskPendingDelete(task)}
                             className="p-1 hover:bg-[#fef2f2] text-[#94a3b8] hover:text-[#dc2626] rounded cursor-pointer"
@@ -1332,7 +1336,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
         <ProjectDependenciesSection
           project={project}
           currentUser={currentUser}
-          canManageDependencies={!currentUser || can(currentUser, 'edit', 'proyectos')}
+          canManageDependencies={!currentUser || (can(currentUser, 'edit', 'proyectos') && canManageProject)}
           allUsers={users}
           onUpdateProject={onUpdateProject}
           onDependencyReceived={onDependencyReceived}

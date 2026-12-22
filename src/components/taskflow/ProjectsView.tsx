@@ -28,7 +28,7 @@ import { ProjectNotificationsModal } from './integrations/ProjectNotificationsMo
 import { CloseProjectModal } from './projects/CloseProjectModal';
 import { canViewProjectNotifications } from './integrations/googleChat';
 import { calculateBusinessDays } from './health/projectHealthEngine';
-import { can } from './auth/permissions';
+import { can, canManageProject, canViewProject } from './auth/permissions';
 import { suggestedClientInputs, pickPhaseId, inputsToDependencies, type ClientInputTemplate } from './schedule/clientInputs';
 import { UserAvatar } from './UserAvatar';
 import { InfoTip } from './ui/InfoTip';
@@ -306,6 +306,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [pendingProjectAction, setPendingProjectAction] = useState<'edit' | 'notifications' | 'close' | null>(null);
   const [editProjectCode, setEditProjectCode] = useState('');
   const [editProjectLead, setEditProjectLead] = useState('');
+  const [editProjectCoLeads, setEditProjectCoLeads] = useState<string[]>([]);
   const [editProjectStatus, setEditProjectStatus] = useState<string>('Activo');
   const [editProjectBrief, setEditProjectBrief] = useState('');
   // Fee mensual: ciclo consultado (null = mes en curso, 'all' = contrato completo)
@@ -314,7 +315,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   // Compute metrics for each project based on tasks (dynamic calculation)
   const enrichedProjects = useMemo(() => {
-    return projectsList.map((prj) => {
+    // Líderes, Relación con clientes y colaboradores solo ven los proyectos donde están (21 Dic 2026, §39.4)
+    const visibleList = projectsList.filter((prj) =>
+      canViewProject(currentUser, {
+        leadName: prj.leadName,
+        coLeadNames: prj.coLeadNames,
+        accountManagerName: prj.accountManagerName,
+        tasks: tasks.filter((t) => t.projectId === prj.id || t.projectName?.toLowerCase() === prj.name.toLowerCase()),
+      })
+    );
+    return visibleList.map((prj) => {
       const allProjectTasks = tasks.filter(
         (t) =>
           t.projectId === prj.id ||
@@ -418,7 +428,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         viewCycleKey
       };
     });
-  }, [projectsList, tasks, selectedProjectId, selectedCycleKey]);
+  }, [projectsList, tasks, selectedProjectId, selectedCycleKey, currentUser]);
 
   // Handle Project Selection
   const handleCardClick = (id: string) => {
@@ -469,8 +479,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   // Selected project details
   const currentProject = enrichedProjects.find((p) => p.id === selectedProjectId);
   const isFeeProject = normalizeProjectType(currentProject?.projectType) === 'fee_monthly';
-  // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición)
-  const canEditProject = !currentUser || can(currentUser, 'edit', 'proyectos');
+  // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición).
+  // Líderes: solo guardan y eliminan en los proyectos donde están (21 Dic 2026, §39).
+  const projectPeople = (p: { name: string; id: string; leadName?: string; coLeadNames?: string[]; accountManagerName?: string }) => ({
+    leadName: p.leadName,
+    coLeadNames: p.coLeadNames,
+    accountManagerName: p.accountManagerName,
+    tasks: tasks.filter((t) => t.projectId === p.id || t.projectName?.toLowerCase() === p.name.toLowerCase()),
+  });
+  const canEditProject = !currentUser || (currentProject ? canManageProject(currentUser, projectPeople(currentProject)) : can(currentUser, 'edit', 'proyectos'));
+  // «Agregar carpeta» de Drive: todos menos colaboradores (18 Dic 2026, §39)
+  const canAddDriveFolder = !currentUser || !['collaborator', 'pending'].includes(currentUser.accessLevel || '');
   // Ronda 2: «Iniciar proyecto» lo hacen Comercial y Relación con clientes (saben cuándo se firma y
   // agendan el kickoff), además de líderes, Dirección y administración.
   const canStartProject =
@@ -483,6 +502,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       setEditProjectName(currentProject.name);
       setEditProjectCode(currentProject.code || '');
       setEditProjectLead(currentProject.leadName || '');
+      setEditProjectCoLeads(currentProject.coLeadNames || []);
       setEditProjectStatus(currentProject.status || 'Activo');
       setEditProjectBrief(currentProject.brief || '');
       setIsEditProjectModalOpen(true);
@@ -1487,7 +1507,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               
               {currentProject.leadName ? (
               <p className="col-span-2 text-xs text-[#64748b] flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>Líder del proyecto: <strong className="text-[#0f172a]">{currentProject.leadName}</strong></span>
+                <span>Líder del proyecto: <strong className="text-[#0f172a]">{[currentProject.leadName, ...(currentProject.coLeadNames || [])].filter(Boolean).join(', ')}</strong></span>
                 <span className="text-[#cbd5e1]">·</span>
                 <span>Revisa por defecto:</span>
                 {onChangeProjectReviewer && (currentUser?.accessLevel === 'executive' || currentUser?.accessLevel === 'system_admin' || (!!currentUser && makePersonMatcher(currentUser, users || [])({ name: currentProject.leadName }))) ? (
@@ -1612,7 +1632,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 >
                   <FolderOpen className="w-3.5 h-3.5" /> Ver carpeta
                 </a>
-              ) : canEditProject && onUpdateProject && (
+              ) : canAddDriveFolder && onUpdateProject && (
                 <div className="relative shrink-0">
                   <button
                     type="button"
@@ -1674,6 +1694,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         setEditProjectName(currentProject.name);
                         setEditProjectCode(currentProject.code || '');
                         setEditProjectLead(currentProject.leadName || '');
+                        setEditProjectCoLeads(currentProject.coLeadNames || []);
+      setEditProjectCoLeads(currentProject.coLeadNames || []);
                         setEditProjectStatus(currentProject.status || 'Activo');
                         setEditProjectBrief(currentProject.brief || '');
                         setIsEditProjectModalOpen(true);
@@ -2047,7 +2069,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             <span className="block text-[10.5px] text-[#64748b]">{x.hours}h · {formatDate(x.windowStart)} → {formatDate(x.windowEnd)} · {x.overHours}h por encima de su jornada</span>
                           </span>
                           {!canEditProject ? (
-                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto">
+                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Reasignar lo hace quien puede editar el proyecto">
                               {x.to ? `Sugerido: ${x.to.user.name.split(' ')[0]} (${x.to.freeHours}h libres) · lo decide el líder` : 'Nadie más del rol tiene espacio · lo decide el líder'}
                             </span>
                           ) : (
@@ -2132,6 +2154,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         {/* TAB 1: TAREAS (NORMALIZADO PASO 4 - ATOMIC UNIT) */}
         {activeTab === "tasks" && (
           <ProjectTasksTab
+            canManageProject={canEditProject}
             onDependencyReceived={handleDependencyReceived}
             project={currentProject}
             tasks={currentProject.tasks}
@@ -3244,7 +3267,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             </span>
                           </span>
                           {suggestion && !canEditProject ? (
-                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Comercial no reasigna personas (#145): lo decide el líder del proyecto en «Carga del equipo»">
+                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Reasignar lo hace quien puede editar el proyecto en «Carga del equipo»">
                               Sugerido: {suggestion.user.name.split(' ')[0]} · lo decide el líder
                             </span>
                           ) : suggestion ? (
@@ -3366,6 +3389,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       name: editProjectName.trim(),
                       code: editProjectCode.trim() || undefined,
                       leadName: editProjectLead.trim(),
+                      coLeadNames: editProjectCoLeads.filter((n) => n && n !== editProjectLead.trim()),
                       status: editProjectStatus as any,
                       brief: editProjectBrief.trim() || undefined
                     });
@@ -3422,6 +3446,44 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     required
                     className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs text-[#0f172a] focus:ring-2 focus:ring-[#501f92]"
                   />
+                </div>
+
+                {/* Varios líderes (21 Dic 2026, §39.4): así se suma a alguien a un proyecto en curso sin crearle una tarea */}
+                <div>
+                  <label className="block font-bold text-[#475569] mb-1">Otros líderes del proyecto <span className="font-normal text-[#7C8AA0]">(opcional)</span></label>
+                  <p className="text-[11px] text-[#64748b] mb-1.5">Ven, editan y eliminan en este proyecto, igual que el líder.</p>
+                  {editProjectCoLeads.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-1.5">
+                      {editProjectCoLeads.map((n) => (
+                        <span key={n} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-[#f3eefb] text-[#501f92] text-[11px] font-semibold">
+                          {n}
+                          <button
+                            type="button"
+                            aria-label={`Quitar a ${n}`}
+                            onClick={() => setEditProjectCoLeads((prev) => prev.filter((x) => x !== n))}
+                            className="p-0.5 rounded-full hover:bg-[#e4d8f5] cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v) setEditProjectCoLeads((prev) => (prev.includes(v) ? prev : [...prev, v]));
+                    }}
+                    className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92]"
+                  >
+                    <option value="">+ Agregar líder</option>
+                    {(users || [])
+                      .filter((u) => u.status !== 'Inactive' && u.accessLevel === 'leader' && u.name !== editProjectLead.trim() && !editProjectCoLeads.includes(u.name))
+                      .map((u) => (
+                        <option key={u.id} value={u.name}>{u.name}</option>
+                      ))}
+                  </select>
                 </div>
 
                 <div>
@@ -3622,7 +3684,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             const item = 'w-full px-3 py-1.5 text-left text-xs font-semibold text-[#334155] hover:bg-[#f8fafc] flex items-center gap-2 cursor-pointer transition-colors';
                             return (
                               <>
-                                {canEditProject && (
+                                {canManageProject(currentUser, projectPeople(prj)) && (
                                   <button onClick={() => openIn('edit')} className={item}>
                                     <Pencil className="w-3.5 h-3.5 text-[#501f92]" />
                                     <span>Editar proyecto</span>
@@ -3634,7 +3696,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                     <span>Notificaciones</span>
                                   </button>
                                 )}
-                                {canEditProject && !prjPending && !prjClosed && !prjArchived && (
+                                {canManageProject(currentUser, projectPeople(prj)) && !prjPending && !prjClosed && !prjArchived && (
                                   <button onClick={() => openIn('close')} className={item}>
                                     <Flag className="w-3.5 h-3.5 text-[#501f92]" />
                                     <span>Cerrar proyecto</span>
@@ -3643,7 +3705,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               </>
                             );
                           })()}
-                          {canEditProject && (
+                          {canManageProject(currentUser, projectPeople(prj)) && (
                           <>
                           <button
                             onClick={() => {

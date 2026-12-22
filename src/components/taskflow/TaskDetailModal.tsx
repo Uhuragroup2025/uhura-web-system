@@ -96,7 +96,7 @@ import { checkAssigneeAvailability, isOnVacationOn } from './copilot/teamLifeEng
 import { UserAvatar } from './UserAvatar';
 import { userRoleLabel } from './userRoleLabel';
 import { todayLocalIso } from './schedule/scheduleEngine';
-import { can } from './auth/permissions';
+import { belongsToProject, can } from './auth/permissions';
 import { getTaskStatusLabel } from './tasks/taskEngine';
 
 export interface TeamMemberProfile {
@@ -111,7 +111,6 @@ const STATUS_CANON: Record<string, TaskStatus> = { todo: 'To Do', in_progress: '
 
 /** Solo si no llegan usuarios (pruebas aisladas). En la app se usan los usuarios reales (`users`). */
 const FALLBACK_MEMBERS_POOL: TeamMemberProfile[] = [
-  { name: 'Luisa Fernanda Urazán', initials: 'LU', avatarBg: 'bg-[#0284c7]', role: 'Client Relationship Strategist' },
   { name: 'Diego Cadavid', initials: 'DC', avatarBg: 'bg-[#dc2626]', role: 'Creative Strategy Lead' },
   { name: 'Esmeralda Duque Ramírez', initials: 'ED', avatarBg: 'bg-[#8b5cf6]', role: 'Content Creator' },
   { name: 'Nayeliz Brunal', initials: 'NB', avatarBg: 'bg-[#14b8a6]', role: 'Digital Content Specialist' },
@@ -1453,7 +1452,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const isDireccion = ['executive', 'system_admin'].includes(currentUser?.accessLevel || '');
   /** Renombrar, duplicar o archivar: quien puede crear tareas (líderes, Dirección…) o quien la creó (28 Nov 2026).
    *  Antes un colaborador podía renombrar, archivar o duplicar tareas de otros. */
-  const canManageTask = !currentUser || can(currentUser, 'create', 'tareas') || (task as TaskItem & { createdByUserId?: string }).createdByUserId === currentUser.id;
+  const canManageTask = !currentUser ||
+    (can(currentUser, 'create', 'tareas') &&
+      // Líderes: solo en los proyectos donde están; aquí, si están en esta tarea (21 Dic 2026, §39)
+      (currentUser.accessLevel !== 'leader' || belongsToProject(currentUser, { leadName: task.projectLead?.name, tasks: [task] }))) ||
+    (task as TaskItem & { createdByUserId?: string }).createdByUserId === currentUser.id;
   /** El líder del proyecto o Dirección: cambian quién revisa y pueden poner «Sin revisión». */
   const canManageReview = matchesCurrentUser(projectLead) || isDireccion;
   /** Rol cotizado y retrabajos: solo líderes y Dirección. */

@@ -64,8 +64,8 @@ export const TemplateLibraryView: React.FC<TemplateLibraryViewProps> = ({
   quotes = [],
   currentUser
 }) => {
-  // Catálogo maestro (30 Nov 2026): lo crea y edita el Product Lead (`canEditMasterCatalog`); eliminar es de
-  // administración. Los demás consultan y clonan a New Business. Antes cualquiera que no fuera colaborador editaba.
+  // Plantillas de servicio (18 Dic 2026, §39): las crean y editan líderes, Comercial, Dirección y admin
+  // (`canEditMasterCatalog`); eliminar es de administración.
   const isSysAdmin = currentUser?.accessLevel === 'system_admin';
   const canCreateTemplate = !currentUser || isSysAdmin || canEditMasterCatalog(currentUser);
   const canEditTemplate = !currentUser || isSysAdmin || canEditMasterCatalog(currentUser);

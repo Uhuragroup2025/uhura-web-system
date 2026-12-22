@@ -113,13 +113,13 @@ function makeProject(partial: Partial<ProjectSummaryItem>): ProjectSummaryItem {
         type: 'approval',
         ownerType: 'client',
         followUpOwnerUserId: 'u-3',
-        followUpOwnerName: 'Luisa Urazán',
+        followUpOwnerName: 'Ejecutiva de Relación con clientes',
         requestedAt: '2026-09-15',
         expectedDate: '2026-09-27',
         status: 'pending',
         blocking: true,
         lastFollowUpAt: '2026-09-29T10:00:00Z', // 1 día hábil antes de 2026-09-30
-        followUpNotes: 'Seguimiento registrado ayer por Luisa Urazán'
+        followUpNotes: 'Seguimiento registrado ayer por la ejecutiva de Relación con clientes'
       }
     ],
     tasks: [
@@ -307,13 +307,13 @@ function makeProject(partial: Partial<ProjectSummaryItem>): ProjectSummaryItem {
         type: 'client_input',
         ownerType: 'client',
         followUpOwnerUserId: 'u-3',
-        followUpOwnerName: 'Luisa Urazán',
+        followUpOwnerName: 'Ejecutiva de Relación con clientes',
         requestedAt: '2026-09-10',
         expectedDate: '2026-09-26', // Atraso de 2 días hábiles al día 30
         status: 'pending',
         blocking: true,
         lastFollowUpAt: '2026-09-29T10:00:00Z',
-        followUpNotes: 'Seguimiento registrado ayer por Luisa Urazán'
+        followUpNotes: 'Seguimiento registrado ayer por la ejecutiva de Relación con clientes'
       },
       {
         id: 'dep-2',
