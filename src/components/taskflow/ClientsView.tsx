@@ -5,6 +5,7 @@ import { ClientProfile, ClientStatus, UserItem, ProjectSummaryItem } from './typ
 import { ClientDetailView } from './ClientDetailView';
 import { EditClientModal } from './EditClientModal';
 import { CreateClientModal } from './CreateClientModal';
+import { ClientArchiveDialog } from './ClientArchiveDialog';
 import {
   Search,
   Plus,
@@ -13,12 +14,13 @@ import {
   Edit3,
   MoreVertical,
   Archive,
+  ArchiveRestore,
   FolderPlus,
   ExternalLink,
   ShieldCheck,
   FileText
 } from 'lucide-react';
-import { can } from './auth/permissions';
+import { can, canArchiveClient } from './auth/permissions';
 
 interface ClientsViewProps {
   clients: ClientProfile[];
@@ -65,6 +67,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   // Edit modal state
   const [editingClient, setEditingClient] = useState<ClientProfile | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  // Cliente por archivar o reactivar (§41.7)
+  const [archivingClientId, setArchivingClientId] = useState<string | null>(null);
 
   // Create modal state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -126,6 +131,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     }
   };
 
+  const archiveDialog = (
+    <ClientArchiveDialog
+      client={clients.find((c) => c.id === archivingClientId) || null}
+      projects={projects}
+      onCancel={() => setArchivingClientId(null)}
+      onConfirm={(c) => {
+        handleSaveClient({ ...c, status: c.status === 'archived' ? 'active' : 'archived', updatedAt: new Date().toISOString() });
+        setArchivingClientId(null);
+      }}
+    />
+  );
+
   const handleCreateNewClient = (newClient: ClientProfile) => {
     if (onCreateClient) {
       onCreateClient(newClient);
@@ -156,8 +173,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             setIsEditModalOpen(true);
           }}
           onUpdateClient={onUpdateClient}
+          onArchiveClient={(c) => setArchivingClientId(c.id)}
           currentUser={currentUser}
         />
+        {archiveDialog}
         <EditClientModal
           isOpen={isEditModalOpen}
           onClose={() => setIsEditModalOpen(false)}
@@ -221,7 +240,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           </h1>
           {/* Resumen ejecutivo en una sola línea */}
           <div data-tour="clientes-resumen" className="flex items-center flex-wrap gap-2 text-xs text-[#64748b] mt-1 font-medium">
-            <span className="font-bold text-[#0f172a]">{clients.length} cuentas</span>
+            <span className="font-bold text-[#0f172a]">{activeClients.length + pausedClients.length} cuentas</span>
             <span className="text-[#cbd5e1]">·</span>
             <span className="text-emerald-700 font-semibold">{activeClients.length} activas</span>
             {pausedClients.length > 0 && (
@@ -342,8 +361,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                       {/* Estado · Salud en una sola línea */}
                       <div className="flex items-center gap-1 text-[11px] font-semibold mt-0.5">
-                        <span className={cli.status === 'paused' ? 'text-amber-700' : 'text-emerald-700'}>
-                          {cli.status === 'paused' ? 'Pausado' : 'Activo'}
+                        <span className={cli.status === 'archived' ? 'text-[#64748b]' : cli.status === 'paused' ? 'text-amber-700' : 'text-emerald-700'}>
+                          {cli.status === 'archived' ? 'Archivado' : cli.status === 'paused' ? 'Pausado' : 'Activo'}
                         </span>
                         <span className="text-[#cbd5e1]">·</span>
                         <span className="flex items-center gap-1">
@@ -412,7 +431,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <span>Gestionar razón social / NIT</span>
                           </button>
 
-                          {onOpenNewProjectForClient && (
+                          {onOpenNewProjectForClient && cli.status !== 'archived' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -424,6 +443,21 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             >
                               <FolderPlus className="w-3.5 h-3.5 text-[#501f92]" />
                               <span>Crear nuevo proyecto</span>
+                            </button>
+                          )}
+
+                          {canArchiveClient(currentUser, cli) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenuClientId(null);
+                                setArchivingClientId(cli.id);
+                              }}
+                              className="w-full text-left px-3 py-1.5 hover:bg-[#f8fafc] text-[#0f172a] font-medium flex items-center gap-2 border-t border-[#f1f5f9] cursor-pointer"
+                            >
+                              {cli.status === 'archived' ? <ArchiveRestore className="w-3.5 h-3.5 text-[#64748b]" /> : <Archive className="w-3.5 h-3.5 text-[#64748b]" />}
+                              <span>{cli.status === 'archived' ? 'Reactivar cliente' : 'Archivar cliente'}</span>
                             </button>
                           )}
                         </div>
@@ -547,15 +581,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           {cli.contacts?.[0]?.name || cli.commercialInfo?.contactName || '—'}
                         </td>
                         <td className="py-2.5 px-4 text-[#64748b] font-mono">
-                          {cli.closedProjectsCount || 0} cerrados
+                          {metricsOf(cli).closed} {metricsOf(cli).closed === 1 ? 'cerrado' : 'cerrados'}
                         </td>
                         <td className="py-2.5 px-4 text-right pr-4" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleEditClick(e, cli)}
-                            className="text-xs font-bold text-[#501f92] hover:underline"
-                          >
-                            Editar
-                          </button>
+                          {canArchiveClient(currentUser, cli) ? (
+                            <button
+                              type="button"
+                              onClick={() => setArchivingClientId(cli.id)}
+                              className="text-xs font-bold text-[#501f92] hover:underline cursor-pointer"
+                            >
+                              Reactivar
+                            </button>
+                          ) : (
+                            <span className="text-[#94a3b8]">—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -566,6 +605,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           )}
         </div>
       )}
+
+      {archiveDialog}
 
       {/* Edit Client Modal */}
       <EditClientModal

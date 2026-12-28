@@ -34,6 +34,7 @@ export type BuckyMascotState =
 export type OrbitView =
   | 'mi-dia'
   | 'la-colonia'
+  | 'capacitacion'
   | 'dashboard'
   | 'proyectos'
   | 'tareas'
@@ -767,7 +768,8 @@ export const STANDARD_UHURA_ROLES = [
   'Creative Designer',
   'Content Creator',
   'Directora Comercial',
-  'Growth Manager'
+  'Growth Manager',
+  'Asistente Administrativa' // 23 Dic 2026 (§41.2): Laura Salazar crea servicios y tareas con su rol
 ] as const;
 
 export type StandardUhuraRole = typeof STANDARD_UHURA_ROLES[number];
@@ -828,6 +830,7 @@ export type OrbitModule =
   | 'new-business'
   | 'plantillas-producto'
   | 'la-colonia'
+  | 'capacitacion'       // Videos de capacitación por tema (28 Dic 2026, §42)
   | 'costos-operacion'   // Hardware y Licencias (costos directos de operación)
   | 'direccion-finanzas' // Dirección y Finanzas (en producción: «Tablero» y «Finanzas»)
   | 'administracion';
@@ -1088,7 +1091,7 @@ export interface UserItem {
   inductionCompletedAt?: string | null;
   /** Guías terminadas con «Terminar» (§36.9): clave = 'mi-dia' o la vista del módulo; valor = fecha (ISO). Saltar no cuenta. */
   guidesCompleted?: Record<string, string>;
-  /** «Bienvenida a ECO» terminada (§36.6). Si está vacía o es anterior al lanzamiento de la organización, vuelve a salir. */
+  /** «Bienvenida a ECO» terminada (§36.6). Si está vacía, sale la primera vez que entra. */
   welcomeCompletedAt?: string | null;
   utilizedPercent?: number;
   jobTitle?: string;
@@ -1259,6 +1262,8 @@ export interface OperationalAlert {
   opportunityId?: string;
   /** Pestaña del negocio que se abre al hacer clic (por defecto, la cotización). */
   opportunityTab?: 'resumen' | 'scoping' | 'cotizacion';
+  /** Al hacer clic se abre este módulo (avisos de capacitación, §42). */
+  view?: OrbitView;
 }
 
 export interface TopClient {

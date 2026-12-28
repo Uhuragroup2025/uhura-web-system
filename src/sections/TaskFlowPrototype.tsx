@@ -112,11 +112,14 @@ import { isColombianHoliday } from '../components/taskflow/health/projectHealthE
 import { formatMillions } from '../utils/formatters';
 import { GuidedTour } from '../components/taskflow/onboarding/GuidedTour';
 import { WelcomeFlow } from '../components/taskflow/onboarding/WelcomeFlow';
+import { missingSteps, trainingCounts } from '../components/taskflow/onboarding/firstSteps';
+import { TrainingView } from '../components/taskflow/training/TrainingView';
+import type { TeamTraining } from '../components/taskflow/training/TrainingTeam';
+import { INITIAL_TRAINING_ENROLLMENTS, INITIAL_TRAINING_PROGRESS, INITIAL_TRAINING_TOPICS } from '../components/taskflow/training/trainingData';
+import { addedVideos, hasFinishedRequired, nextVideo, requiredTopics, rolesOf, topicsChangeEffects, topicsFor, trainingStatus, unseenRequired, type TrainingTopic, type VideoProgress } from '../components/taskflow/training/trainingRules';
 import {
-  arrivalNumber,
   needsWelcome,
   saveWelcomeProfile,
-  useWelcomeLaunchAt,
   withWelcomeProfile,
   type WelcomeAnswers
 } from '../components/taskflow/onboarding/welcome';
@@ -509,17 +512,25 @@ export const TaskFlowPrototype: React.FC = () => {
   useEffect(() => {
     if (!activeTimer || activeTimer.isPaused) return;
 
-    const interval = setInterval(() => {
-      setActiveTimer((prev) => {
-        if (!prev || prev.isPaused) return prev;
-        return {
-          ...prev,
-          elapsedSeconds: prev.elapsedSeconds + 1
-        };
-      });
-    }, 1000);
+    // Se suma el tiempo real transcurrido, no «1 por tic»: con la pestaña en segundo plano o el computador
+    // suspendido el navegador frena los tics y el reloj se atrasaba (§41.9).
+    let last = Date.now();
+    const tick = () => {
+      const delta = Math.floor((Date.now() - last) / 1000);
+      if (delta < 1) return;
+      last += delta * 1000;
+      setActiveTimer((prev) =>
+        !prev || prev.isPaused ? prev : { ...prev, elapsedSeconds: prev.elapsedSeconds + delta }
+      );
+    };
+    const interval = setInterval(tick, 1000);
+    // Al volver a la pestaña se pone al día de una vez
+    document.addEventListener('visibilitychange', tick);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [activeTimer?.isPaused, activeTimer?.taskId]);
 
   // Helper para inicializar un nuevo timer
@@ -815,10 +826,12 @@ export const TaskFlowPrototype: React.FC = () => {
             .filter((id): id is string => Boolean(id))
         ))
       : [];
-    if (deliveredTask && deliveredTask.requiresReview !== false) {
+    // Nadie recibe avisos de lo que hace él mismo (§41.6): si quien entrega es también quien revisa, no hay aviso
+    const notifyIds = reviewIds.filter((id) => id !== currentUser?.id);
+    if (deliveredTask && deliveredTask.requiresReview !== false && (notifyIds.length > 0 || reviewIds.length === 0)) {
       setActiveAlerts((prevAlerts) => [
         {
-          recipientUserIds: reviewIds.length ? reviewIds : undefined,
+          recipientUserIds: notifyIds.length ? notifyIds : undefined,
           taskId: deliveredTask.id,
           id: `alt-rev-${Date.now()}`,
           type: 'REVISIÓN',
@@ -2661,6 +2674,7 @@ export const TaskFlowPrototype: React.FC = () => {
 
               return {
                 ...c,
+                status: c.status === 'archived' ? 'active' : c.status, // negocio ganado: el cliente vuelve (§41.7)
                 hubspotCompanyId: c.hubspotCompanyId || opp.hubspotCompanyId || undefined,
                 driveFolderUrl: c.driveFolderUrl || opp.driveFolderUrl || null,
                 accountManagerId: c.accountManagerName ? c.accountManagerId : defaultAccountManager?.id,
@@ -3122,6 +3136,113 @@ export const TaskFlowPrototype: React.FC = () => {
   // Add user
   const handleAddUser = (newUser: UserItem) => {
     setUsers((prev) => [...prev, newUser]);
+    // A la persona nueva se le habilita sola la capacitación (§42)
+    assignTraining([newUser.id], [newUser]);
+  };
+
+  // Capacitación en video (§42): temas, avance por persona y a quién se le habilitó
+  const [trainingTopics, setTrainingTopics] = useState(INITIAL_TRAINING_TOPICS);
+  const [trainingProgress, setTrainingProgress] = useState(INITIAL_TRAINING_PROGRESS);
+  const [trainingEnrollments, setTrainingEnrollments] = useState(INITIAL_TRAINING_ENROLLMENTS);
+  const canManageTraining = can(currentUser, 'create', 'capacitacion');
+  /** Los temas como los ve cada persona, según su rol. */
+  const topicsOf = (userId: string, topics = trainingTopics) => topicsFor(topics, users.find((u) => u.id === userId) || (userId === currentUser.id ? currentUser : undefined));
+  const notifyTraining = (title: string, description: string, recipientUserIds: string[], view: OrbitView, kind = 'aviso') => {
+    if (!recipientUserIds.length) return;
+    // Los avisos de videos nuevos y los recordatorios reemplazan al anterior del mismo tipo: no se acumulan
+    const prefix = `alt-cap-${kind}-${recipientUserIds.join('+')}-`;
+    setActiveAlerts((prev) => [
+      {
+        id: `${prefix}${Date.now()}`, type: 'ASIGNACIÓN', title, client: 'ECO', description,
+        impactLevel: 'medio', severity: 'info', read: false, timeAgo: 'Ahora', date: 'Hoy', recipientUserIds, view
+      },
+      ...prev.filter((a) => !a.id.startsWith(prefix))
+    ]);
+  };
+  // Se avisa si ya puede abrir Capacitación y hay algo por ver. Si no, el aviso sale cuando se cumplan las dos cosas.
+  const notifyTrainingReady = (userIds: string[], people = users, topics = trainingTopics) => userIds.forEach((id) => {
+    const person = people.find((u) => u.id === id);
+    if (!person || person.status === 'Inactive' || !canAccessModule(person, 'capacitacion') || !unseenRequired(topicsFor(topics, person), trainingProgress[id]).length) return;
+    notifyTraining('Tu capacitación está lista', 'Mira los videos por tema, a tu ritmo. ECO guarda dónde vas.', [id], 'capacitacion');
+  });
+  const assignTraining = (userIds: string[], people = users) => {
+    const now = new Date().toISOString();
+    const added = userIds.filter((id) => !trainingEnrollments[id]);
+    // Si se le vuelve a habilitar a alguien que ya vio todo, queda terminada de una vez
+    const alreadySeen = (id: string) => hasFinishedRequired(topicsOf(id), trainingProgress[id]);
+    setTrainingEnrollments((prev) => ({
+      ...prev, ...Object.fromEntries(added.map((id) => [id, { assignedAt: now, completedAt: alreadySeen(id) ? now : null }]))
+    }));
+    notifyTrainingReady(added, people);
+  };
+  const remindTraining = (userIds: string[]) => {
+    const now = new Date().toISOString();
+    setTrainingEnrollments((prev) => ({ ...prev, ...Object.fromEntries(userIds.filter((id) => prev[id]).map((id) => [id, { ...prev[id], lastReminderAt: now }])) }));
+    userIds.forEach((id) => {
+      const left = unseenRequired(topicsOf(id), trainingProgress[id]);
+      if (left.length) notifyTraining('Recordatorio: tu capacitación', `Te ${left.length === 1 ? 'falta 1 video' : `faltan ${left.length} videos`}. Sigue: «${left[0].title}».`, [id], 'capacitacion', 'recordatorio');
+    });
+  };
+  // Al publicar algo obligatorio, quien ya había terminado recibe un aviso; sigue «Terminada»
+  const changeTrainingTopics = (topics: TrainingTopic[]) => {
+    const { notify, finished, ready } = topicsChangeEffects(trainingTopics, topics, trainingProgress, trainingEnrollments, (list, id) => topicsOf(id, list));
+    setTrainingTopics(topics);
+    if (finished.length) {
+      const now = new Date().toISOString();
+      setTrainingEnrollments((prev) => ({ ...prev, ...Object.fromEntries(finished.map((id) => [id, { ...prev[id], completedAt: now }])) }));
+    }
+    notifyTrainingReady(ready, users, topics);
+    notify.filter((n) => users.some((u) => u.id === n.userId && u.status !== 'Inactive')).forEach(({ userId, videos }) =>
+      notifyTraining(
+        'Hay contenido nuevo en tu capacitación',
+        `«${videos[0].title}»${videos.length > 1 ? ` y ${videos.length - 1} más` : ''}. Lo que ya viste sigue contando.`,
+        [userId], 'capacitacion', 'nuevos'
+      ));
+  };
+  // Al cambiarle el rol a alguien se le suman los temas de su rol nuevo; lo que ya vio se conserva
+  const syncTrainingRole = (before: UserItem | undefined, after: UserItem) => {
+    const enrollment = trainingEnrollments[after.id];
+    if (!before || !enrollment || after.status === 'Inactive') return;
+    if (!canAccessModule(before, 'capacitacion')) { notifyTrainingReady([after.id], [after]); return; }
+    if (rolesOf(before).join() === rolesOf(after).join()) return;
+    const mine = topicsFor(trainingTopics, after);
+    const videos = addedVideos(topicsFor(trainingTopics, before), mine, trainingProgress[after.id]);
+    if (videos.length) {
+      notifyTraining(
+        'Se sumaron videos a tu capacitación',
+        `Son para tu rol: «${videos[0].title}»${videos.length > 1 ? ` y ${videos.length - 1} más` : ''}. Lo que ya viste sigue contando.`,
+        [after.id], 'capacitacion', 'nuevos'
+      );
+    } else if (!enrollment.completedAt && hasFinishedRequired(mine, trainingProgress[after.id])) {
+      setTrainingEnrollments((prev) => ({ ...prev, [after.id]: { ...prev[after.id], completedAt: new Date().toISOString() } }));
+    }
+  };
+  const unassignTraining = (userId: string) =>
+    setTrainingEnrollments((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== userId)));
+  const saveVideoProgress = (videoId: string, progress: VideoProgress) => {
+    const uid = currentUser.id;
+    setTrainingProgress((prev) => ({ ...prev, [uid]: { ...prev[uid], [videoId]: progress } }));
+  };
+  // Con el último video obligatorio, la capacitación queda terminada y se le avisa a quien la administra
+  useEffect(() => {
+    const uid = currentUser.id;
+    const enrollment = trainingEnrollments[uid];
+    if (!enrollment || enrollment.completedAt || !hasFinishedRequired(topicsOf(uid), trainingProgress[uid])) return;
+    setTrainingEnrollments((prev) => ({ ...prev, [uid]: { ...prev[uid], completedAt: new Date().toISOString() } }));
+    notifyTraining(
+      `${currentUser.name} terminó su capacitación`,
+      `Vio los ${requiredTopics(topicsOf(uid)).reduce((n, t) => n + t.videos.length, 0)} videos obligatorios.`,
+      users.filter((u) => u.id !== uid && u.status === 'Active' && can(u, 'create', 'capacitacion')).map((u) => u.id),
+      'usuarios'
+    );
+    // Solo cuando cambia lo que vio: los cambios de temas los maneja changeTrainingTopics
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trainingProgress]);
+  const myTraining = trainingStatus(topicsOf(currentUser.id), trainingProgress[currentUser.id], trainingEnrollments[currentUser.id]);
+  const myNextVideo = nextVideo(topicsOf(currentUser.id), trainingProgress[currentUser.id]);
+  const teamTraining: TeamTraining = {
+    topics: trainingTopics, progress: trainingProgress, enrollments: trainingEnrollments,
+    canManage: canManageTraining, onAssign: assignTraining, onRemind: remindTraining, onUnassign: unassignTraining
   };
 
   // Delete user
@@ -3131,6 +3252,7 @@ export const TaskFlowPrototype: React.FC = () => {
 
   // Update user profile and permissions
   const handleUpdateUser = (updatedUser: UserItem) => {
+    syncTrainingRole(users.find((u) => u.id === updatedUser.id), updatedUser);
     setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
     // Prototipo: si la persona ya hizo la bienvenida, lo que edite después en su perfil o su ficha también se recuerda.
     if (updatedUser.welcomeCompletedAt) {
@@ -3143,11 +3265,9 @@ export const TaskFlowPrototype: React.FC = () => {
     }
   };
 
-  // «Bienvenida a ECO» (§36.6): sale antes de Mi Día y de la guía si la persona no la ha hecho
-  // o si system_admin la lanzó de nuevo para el equipo después de que la hizo.
-  const welcomeLaunchAt = useWelcomeLaunchAt();
+  // «Bienvenida a ECO» (§36.6): sale antes de Mi Día y de la guía si la persona no la ha hecho.
   const welcomeUser = withWelcomeProfile(users.find((u) => u.id === currentUser.id) || currentUser);
-  const welcomeOpen = needsWelcome(welcomeUser, welcomeLaunchAt);
+  const welcomeOpen = needsWelcome(welcomeUser);
 
   // Guías de ECO (§36). «welcome» = guía de Mi Día; el resto = guía de un módulo. La inducción queda completa
   // cuando la persona termina la de Mi Día y la de cada módulo al que tiene acceso (§36.9, 14 Dic 2026).
@@ -3156,7 +3276,7 @@ export const TaskFlowPrototype: React.FC = () => {
   // Usuarios de prueba del Simulador QA que no están en la lista: sus guías terminadas se recuerdan aquí.
   const [extraGuides, setExtraGuides] = useState<Record<string, Record<string, string>>>({});
   const meForGuides = users.find((u) => u.id === currentUser.id) || currentUser;
-  const guidesOf = (u: UserItem) => ({ ...(u.guidesCompleted || {}), ...(extraGuides[u.id] || {}) });
+  const guidesOf = (u: UserItem) => (users.some((x) => x.id === u.id) ? u.guidesCompleted : extraGuides[u.id]) || {};
   const myInduction = inductionProgress(
     { guidesCompleted: guidesOf(meForGuides), inductionCompletedAt: meForGuides.inductionCompletedAt },
     (view) => canAccessModule(currentUser, view)
@@ -3248,6 +3368,18 @@ export const TaskFlowPrototype: React.FC = () => {
     handleSelectView(key);
     window.setTimeout(() => setActiveGuide(key), 350);
   };
+  // «Tus primeros pasos» en Mi Día (§42.6): primero las guías y después los videos
+  const myMissing = missingSteps(welcomeOpen, myInduction.complete, canAccessModule(currentUser, 'capacitacion') ? myTraining : undefined);
+  const nextGuide = myMissing.includes('induction') ? myInduction.pending[0] : undefined;
+  const nextTrainingVideo = myMissing.includes('training') ? myNextVideo : null;
+  const myFirstSteps = nextGuide || nextTrainingVideo ? {
+    steps: (['welcome', 'induction', 'training'] as const)
+      .filter((key) => key !== 'training' || trainingCounts(myTraining))
+      .map((key) => ({ key, done: !myMissing.includes(key) })),
+    next: nextGuide ? `la guía de ${nextGuide.name}` : `el video «${nextTrainingVideo!.video.title}»`,
+    onlyNewVideos: myTraining.newVideos > 0 && myMissing.length === 1,
+    onContinue: () => (nextGuide ? openPendingGuide(nextGuide.key) : handleSelectView('capacitacion'))
+  } : null;
   const finishTour = () => {
     if (activeGuide && activeGuide !== 'welcome') {
       markModuleGuideSeen(currentUser.id, activeGuide);
@@ -3294,9 +3426,8 @@ export const TaskFlowPrototype: React.FC = () => {
     });
   })();
 
-  const loggedHoursToday = Number(
-    todayTimeLogs.reduce((acc, log) => acc + (log.durationSeconds || 0) / 3600, 0).toFixed(1)
-  );
+  // Sin redondear: con un decimal, 8 minutos se veían como 0.1 h (6 min)
+  const loggedHoursToday = todayTimeLogs.reduce((acc, log) => acc + (log.durationSeconds || 0) / 3600, 0);
 
   // Registro semanal (30 Nov 2026): el recordatorio sale solo al cierre de la semana si lo registrado queda por
   // debajo del 80 % de la capacidad neta de la semana (días hábiles sin festivos, menos ausencias).
@@ -3415,7 +3546,7 @@ export const TaskFlowPrototype: React.FC = () => {
   const getHeaderSection = (): string | undefined => {
     if (['mi-dia', 'dashboard', 'proyectos', 'tareas', 'capacidad', 'timesheets'].includes(currentView)) return 'Operación';
     if (['finanzas', 'new-business', 'clientes', 'plantillas-producto'].includes(currentView)) return 'Comercial';
-    if (currentView === 'la-colonia') return 'Experiencia';
+    if (currentView === 'la-colonia' || currentView === 'capacitacion') return 'Experiencia';
     if (['licencias', 'hardware'].includes(currentView)) return 'Costos de operación';
     if (['usuarios', 'config-roles', 'config-permisos'].includes(currentView)) return 'Sistema';
     return undefined;
@@ -3427,6 +3558,8 @@ export const TaskFlowPrototype: React.FC = () => {
         return 'Mi Día';
       case 'la-colonia':
         return 'La Colonia';
+      case 'capacitacion':
+        return 'Capacitación';
       case 'dashboard':
         return 'Dashboard';
       case 'proyectos':
@@ -3610,6 +3743,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 onSelectAlert={(alertId) => {
                   // Aviso de margen: abre la cotización del negocio
                   const alert = activeAlerts.find((a) => a.id === alertId);
+                  if (alert?.view) { handleSelectView(alert.view); return; }
                   if (!alert?.opportunityId) { handleSelectView('dashboard'); return; }
                   handleSelectView('new-business');
                   setNewBusinessFocus({ id: alert.opportunityId, tab: alert.opportunityTab || 'cotizacion', nonce: Date.now() });
@@ -3668,6 +3802,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     streakTodayCounts={myStreak.todayCounts}
                     isDayClosedToday={dayClosedToday}
                     onOpenDayClose={() => setIsDayCloseOpen(true)}
+                    firstSteps={myFirstSteps}
                     opportunities={opportunities}
                     projects={projectsList}
                     clients={clients}
@@ -3688,6 +3823,22 @@ export const TaskFlowPrototype: React.FC = () => {
                     absenceEvents={absenceEvents}
                     onNavigateToView={handleSelectView}
                     onUpdateUser={handleUpdateUser}
+                  />
+                )}
+
+                {/* 0.2 CAPACITACIÓN EN VIDEO (§42) */}
+                {currentView === 'capacitacion' && (
+                  <TrainingView
+                    key={currentUser.id}
+                    user={users.find((u) => u.id === currentUser.id) || currentUser}
+                    people={users.filter((u) => u.status !== 'Inactive')}
+                    topics={trainingTopics}
+                    progress={trainingProgress[currentUser.id] || {}}
+                    enrollment={trainingEnrollments[currentUser.id]}
+                    canManage={canManageTraining}
+                    onSaveProgress={saveVideoProgress}
+                    onChangeTopics={changeTrainingTopics}
+                    onOpenTeam={canAccessModule(currentUser, 'usuarios') ? () => handleSelectView('usuarios') : undefined}
                   />
                 )}
 
@@ -4117,6 +4268,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     onAddAbsenceEvent={(ev) => setAbsenceEvents((prev) => [...prev, ev])}
                     clients={clients}
                     projects={projectsList}
+                    training={teamTraining}
                   />
                 )}
 
@@ -4402,7 +4554,6 @@ export const TaskFlowPrototype: React.FC = () => {
           key={currentUser.id}
           user={welcomeUser}
           onComplete={completeWelcome}
-          arrival={arrivalNumber(users.map(withWelcomeProfile), welcomeLaunchAt, currentUser.id)}
         />
       )}
 

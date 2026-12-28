@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { planPersonAgenda, agendaHoursIn, AGENDA_FILL_RATIO, type AgendaResult } from './schedule/personalAgenda';
 import { earliestStartAfterDependencies } from './tasks/taskDependencies';
-import { formatDate, formatDateRange } from '../../utils/formatters';
+import { formatDate, formatDateRange, formatWorkedTime } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
 import { nextColombianHoliday, isColombianHoliday } from './health/projectHealthEngine';
 import {
@@ -1143,15 +1143,13 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                 groupedByTask.set(key, {
                   taskId: matchedTask?.id || l.taskId,
                   title: matchedTask?.title || l.taskTitle || 'Registro de tiempo',
-                  hours: Number(((prev?.hours || 0) + hrs).toFixed(1)),
+                  hours: (prev?.hours || 0) + hrs,
                   taskObj: matchedTask
                 });
               });
 
               const dayEntries = Array.from(groupedByTask.values());
-              const totalDayHours = Number(
-                dayEntries.reduce((sum, item) => sum + item.hours, 0).toFixed(1)
-              );
+              const totalDayHours = dayEntries.reduce((sum, item) => sum + item.hours, 0);
 
               // Estado de un día: «Libre» = lo que todavía se puede planear (hasta el 85 %), igual que la agenda.
               const dayState = (iso: string) => {
@@ -1360,7 +1358,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                       )}
                     </div>
                     <span className="text-xs font-mono font-bold text-[#501f92]">
-                      {totalDayHours.toFixed(1)}h registradas
+                      {formatWorkedTime(totalDayHours)} registradas
                     </span>
                   </div>
 
@@ -1386,7 +1384,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="font-mono text-xs font-bold text-[#501f92] bg-white px-2 py-0.5 rounded-lg border border-[#e2e8f0]">
-                              {entry.hours.toFixed(1)}h
+                              {formatWorkedTime(entry.hours)}
                             </span>
                             <ArrowRight className="w-3.5 h-3.5 text-[#94a3b8] group-hover:text-[#501f92] transition-colors" />
                           </div>

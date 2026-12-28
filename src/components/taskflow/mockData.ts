@@ -461,7 +461,7 @@ export const orbitUpcomingMilestones: UpcomingMilestone[] = [
 ];
 
 // LISTA MAESTRA DE USUARIOS & COLABORADORES DE UHURA GROUP
-export const initialUsers: UserItem[] = [
+const TEAM: UserItem[] = [
   {
     id: 'u-1',
     name: 'Ana María Giraldo',
@@ -526,7 +526,7 @@ export const initialUsers: UserItem[] = [
   {
     id: 'u-3',
     // Cupo vacante de Relación con clientes (21 Dic 2026): aún no hay nadie. Sirve para probar ese nivel en el
-    // Simulador QA. Inactiva: no cuenta en la bienvenida ni en «La Colonia en vivo» ni sale en los selectores.
+    // Simulador QA. Inactiva: no cuenta en la bienvenida ni sale en los selectores.
     name: 'Ejecutiva de Relación con clientes',
     email: 'relacion.clientes@uhuragroup.com',
     initials: 'RC',
@@ -951,8 +951,8 @@ export const initialUsers: UserItem[] = [
     reportsTo: 'u-1',
     leaderName: 'Ana María Giraldo',
     city: 'Pereira',
-    officialRole: undefined,
-    professionalRole: 'Administrativa',
+    officialRole: 'Asistente Administrativa',
+    professionalRole: 'Asistente Administrativa',
     accessLevel: 'system_admin', // como en producción (#238): crea y edita proyectos y tareas
     birthDate: '1994-01-30',
     birthDateFormatted: '30 de Ene',
@@ -989,6 +989,8 @@ export const initialUsers: UserItem[] = [
     hobbies: 'Estrategia corporativa, lectura de negocios, ciclismo de ruta y viajes en familia.'
   }
 ];
+/** El equipo actual ya hizo la bienvenida en el lanzamiento (18 Dic 2026): solo le sale a quien entra nuevo (§42.6). */
+export const initialUsers: UserItem[] = TEAM.map((u) => (u.status === 'Inactive' ? u : { ...u, welcomeCompletedAt: '2026-12-18T15:00:00Z' }));
 
 /**
  * Eventos iniciales de ausencia estructurada en ECO.

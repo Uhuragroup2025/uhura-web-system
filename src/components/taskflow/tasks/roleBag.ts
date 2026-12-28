@@ -159,3 +159,54 @@ export function roleBagOverruns(project: BagProject, tasks: TaskItem[], todayIso
 
 /** «1,5» → texto de horas en es-CO sin ceros de más. */
 export const fmtHours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('es-CO')} h`;
+
+/** Fila de «Consolidado de Horas por Servicio» en la Matriz (§40.1). */
+export interface ServiceHoursRow {
+  name: string;
+  tasksCount: number;
+  completedCount: number;
+  quotedHours: number;             // aprobadas del entregable; si no tiene, la suma de sus tareas
+  plannedHours: number;            // suma de las horas de sus tareas
+  toScheduleHours: number | null;  // aprobadas − planeadas; null si el entregable no tiene horas aprobadas
+  executedHours: number;
+}
+
+const approvedHoursOf = (d: ProjectDeliverable) =>
+  (d.roleBudgets || []).reduce((s, r) => s + (Number(r.quotedHours) || 0), 0) || Number(d.totalQuotedHours) || 0;
+
+/**
+ * Horas por entregable. Los entregables con horas aprobadas salen aunque no tengan tareas: ahí está
+ * justo el espacio por agendar. En fee, `tasks` son las del mes que se está viendo.
+ */
+export function serviceHoursRows(deliverables: ProjectDeliverable[] = [], tasks: TaskItem[] = []): ServiceHoursRow[] {
+  const groups = new Map<string, TaskItem[]>();
+  tasks.forEach((t) => {
+    const name = t.frente || 'General / Sin frente';
+    groups.set(name, [...(groups.get(name) || []), t]);
+  });
+  const findDeliverable = (name: string, own: TaskItem[]) =>
+    deliverables.find((d) => norm(d.name) === norm(name)) || deliverables.find((d) => own.some((t) => t.deliverableId === d.id));
+  const seen = new Set<string>();
+  const rows = Array.from(groups.entries()).map(([name, own]): ServiceHoursRow => {
+    const d = findDeliverable(name, own);
+    // Dos grupos del mismo entregable: las horas aprobadas cuentan una sola vez
+    const approved = d && !seen.has(d.id) ? approvedHoursOf(d) : 0;
+    if (d) seen.add(d.id);
+    const plannedHours = own.reduce((s, t) => s + (t.budgetedHours || 0), 0);
+    return {
+      name,
+      tasksCount: own.length,
+      completedCount: own.filter((t) => t.completed || t.status === 'Done').length,
+      quotedHours: approved > 0 ? approved : plannedHours,
+      plannedHours,
+      toScheduleHours: approved > 0 ? approved - plannedHours : null,
+      executedHours: own.reduce((s, t) => s + (t.consumedSeconds || 0) / 3600, 0)
+    };
+  });
+  deliverables.forEach((d) => {
+    const approved = approvedHoursOf(d);
+    if (seen.has(d.id) || approved <= 0) return;
+    rows.push({ name: d.name, tasksCount: 0, completedCount: 0, quotedHours: approved, plannedHours: 0, toScheduleHours: approved, executedHours: 0 });
+  });
+  return rows;
+}

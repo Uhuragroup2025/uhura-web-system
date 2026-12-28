@@ -3,7 +3,7 @@ import { scopeTimeLeft, SCOPE_TONE_CLASS, useScopeClock } from './newbusiness/sc
 import { streakLabel } from './time/dayStreak';
 import { TeamStreakPanel } from './colonia/TeamStreakPanel';
 import React, { useState, useMemo } from 'react';
-import { formatDate, formatDateRange } from '../../utils/formatters';
+import { formatDate, formatDateRange, formatWorkedTime } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
 import {
   Clock,
@@ -62,6 +62,8 @@ import { TeamHumanProfileModal } from './copilot/TeamHumanProfileModal';
 import { UserAvatar } from './UserAvatar';
 import { getOperationalQuote } from './newbusiness/quoteRules';
 import { userRoleLabel } from './userRoleLabel';
+import { FirstStepsCard, type FirstStepsCardProps } from './onboarding/FirstStepsCard';
+import { isNewArrival } from './onboarding/welcome';
 import { STREAK_MIN_RATIO } from './time/dayStreak';
 
 export interface MiDiaViewProps {
@@ -96,9 +98,12 @@ export interface MiDiaViewProps {
   streakTodayCounts?: boolean;
   isDayClosedToday?: boolean;
   onOpenDayClose?: () => void;
+  /** Bienvenida, inducción y capacitación (§42.6), mientras le falte algo. */
+  firstSteps?: FirstStepsCardProps | null;
 }
 
 export const MiDiaView: React.FC<MiDiaViewProps> = ({
+  firstSteps,
   tasks,
   currentUser,
   users,
@@ -133,6 +138,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isLogsAccordionOpen, setIsLogsAccordionOpen] = useState(false);
   const [isHumanProfileModalOpen, setIsHumanProfileModalOpen] = useState(false);
+  /** Ficha de una persona recién llegada, abierta desde el Radar. */
+  const [viewingArrival, setViewingArrival] = useState(false);
   const [selectedTeamUserId, setSelectedTeamUserId] = useState<string | undefined>(undefined);
   const [isAccountHandoffModalOpen, setIsAccountHandoffModalOpen] = useState(false);
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(false);
@@ -498,6 +505,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     return list.sort((a, b) => a.daysRemaining - b.daysRemaining);
   }, [effectiveAbsences, effectiveUsers]);
 
+  const newArrivals = effectiveUsers.filter((u) => u.id !== currentUser?.id && isNewArrival(u));
   // Próximos cumpleaños (próximos 14 días de Octubre)
   // Fechas del equipo con la fecha REAL de hoy (antes estaba fija al 19 de octubre): próximos 30 días,
   // cruzando meses y año. Radar del equipo = vacaciones/ausencias + cumpleaños + aniversarios.
@@ -556,6 +564,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       <div className="max-w-7xl mx-auto flex flex-col xl:flex-row gap-6 items-start">
         {/* COLUMNA PRINCIPAL DE EJECUCIÓN (NIVELES 1, 2 Y 3) */}
         <div className="flex-1 min-w-0 space-y-6 w-full">
+
+          {firstSteps && <FirstStepsCard {...firstSteps} />}
 
           {/* NIVEL 1: ¿QUÉ REQUIERE MI ATENCIÓN? (CONDICIONAL ESTRICTO: 0 SI NO HAY ACCIONES) */}
           {hasAttentionItems && (
@@ -1265,12 +1275,12 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
               <div className="p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-[#0f172a]">
-                    Horas registradas hoy: <span className="font-mono text-sm text-[#501f92]">{loggedHoursToday.toFixed(1)}h</span> / {logGoalHours.toFixed(1)}h
+                    Horas registradas hoy: <span className="font-mono text-sm text-[#501f92]">{formatWorkedTime(loggedHoursToday)}</span> / {formatWorkedTime(logGoalHours)}
                   </span>
                   <span className="text-[#64748b] font-medium text-[11px]">
                     {loggedHoursToday >= logGoalHours
                       ? '✓ Referencia del día cumplida'
-                      : `${(logGoalHours - loggedHoursToday).toFixed(1)}h para la referencia del día`}
+                      : `${formatWorkedTime(logGoalHours - loggedHoursToday)} para la referencia del día`}
                   </span>
                 </div>
 
@@ -1348,6 +1358,20 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 </span>
               )}
             </div>
+
+            {/* Personas nuevas que ya hicieron la bienvenida (§42.6) */}
+            {newArrivals.map((u) => (
+              <button
+                key={u.id} type="button" onClick={() => { setSelectedTeamUserId(u.id); setViewingArrival(true); setIsHumanProfileModalOpen(true); }}
+                className="w-full p-3 rounded-2xl bg-[#faf5ff] border border-[#ddd6fe] hover:border-[#8a4dff] flex items-center gap-3 text-left cursor-pointer transition-colors"
+              >
+                <UserAvatar user={u} size="lg" className="shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-[#0f172a]">Llegó {u.name} 🎉</span>
+                  <span className="block text-[11px] text-[#64748b] mt-0.5">Dale la bienvenida y conoce su ficha</span>
+                </span>
+              </button>
+            ))}
 
             {/* CASO ESPECIAL VACACIONES DE RELACIÓN CON CLIENTES / ALERTAS PRÓXIMAS */}
             {upcomingVacations.length > 0 ? (
@@ -1594,12 +1618,12 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       {/* MODAL DE FICHA HUMANA & GUSTOS DEL EQUIPO UHURA */}
       <TeamHumanProfileModal
         isOpen={isHumanProfileModalOpen}
-        onClose={() => setIsHumanProfileModalOpen(false)}
+        onClose={() => { setIsHumanProfileModalOpen(false); setViewingArrival(false); }}
         users={users && users.length > 0 ? users : initialUsers}
         selectedUserId={selectedTeamUserId}
         onUpdateUser={onUpdateUser}
         currentUser={currentUser}
-        singleUserMode={true}
+        singleUserMode={!viewingArrival}
       />
     </div>
   );

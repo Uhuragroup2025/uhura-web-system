@@ -2,7 +2,7 @@ import { isTaskFinished, pendingPredecessors, predecessorsOf } from './tasks/tas
 import { makePersonMatcher } from './auth/taskVisibility';
 import { BlockerControl } from './BlockerControl';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, formatWorkedTime } from '../../utils/formatters';
 import { TimerControls } from './time/TimerControls';
 import { EmojiPopover } from './ui/EmojiPopover';
 import {
@@ -609,7 +609,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     };
     if (task.timeLogs && task.timeLogs.length > 0) {
       task.timeLogs.forEach((tl) => {
-        const hours = (tl.durationSeconds / 3600).toFixed(1);
+        const worked = formatWorkedTime(tl.durationSeconds / 3600);
         const exists = entries.some(
           (e) => e.type === 'time_logged' && (e.id === `tl-${tl.id}` || e.timestamp === tl.date)
         );
@@ -622,7 +622,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             actorAvatarBg: '#501f92',
             timestamp: tl.date || '',
             // Si registra alguien que no es el colaborador, queda dicho en la actividad (§37.10)
-            description: `Registró ${hours}h de ejecución${tl.note ? `: "${tl.note}"` : ''}${isOtherLogger(tl) ? ' · no es el colaborador asignado' : ''}`
+            description: `Registró ${worked} de ejecución${tl.note ? `: "${tl.note}"` : ''}${isOtherLogger(tl) ? ' · no es el colaborador asignado' : ''}`
           });
         }
       });
@@ -3399,7 +3399,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                             consumedHours > budgetedHours ? 'text-[#e11d48]' : 'text-[#501f92]'
                           }`}
                         >
-                          {consumedHours.toFixed(1)} h
+                          {formatWorkedTime(consumedHours)}
                         </span>
                         <span className="text-[10px] font-semibold text-[#7e22ce] block mt-0.5">Ejecutadas</span>
                       </div>
@@ -3426,8 +3426,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           }`}
                         >
                           {remainingHours < 0
-                            ? `+${Math.abs(remainingHours).toFixed(1)} h`
-                            : `${remainingHours.toFixed(1)} h`}
+                            ? `+${formatWorkedTime(Math.abs(remainingHours))}`
+                            : formatWorkedTime(remainingHours)}
                         </span>
                         <span
                           className={`text-[10px] font-semibold block mt-0.5 ${
@@ -3457,10 +3457,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         <span>Consumo: {percentHours}%</span>
                         {percentHours > 100 ? (
                           <span className="text-[#e11d48] font-bold">
-                            Sobreconsumo (+{(consumedHours - budgetedHours).toFixed(1)}h)
+                            Sobreconsumo (+{formatWorkedTime(consumedHours - budgetedHours)})
                           </span>
                         ) : (
-                          <span>{consumedHours.toFixed(1)}h de {budgetedHours}h</span>
+                          <span>{formatWorkedTime(consumedHours)} de {formatWorkedTime(budgetedHours)}</span>
                         )}
                       </div>
                     </div>

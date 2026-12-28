@@ -22,6 +22,7 @@ import {
   KeyRound,
   Monitor,
   Globe,
+  GraduationCap,
   type LucideIcon
 } from 'lucide-react';
 
@@ -67,11 +68,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     },
     {
       title: 'Experiencia',
-      items: can('la-colonia')
-        ? [
-            { view: 'la-colonia' as OrbitView, label: 'La Colonia', icon: Gamepad2 }
-          ]
-        : []
+      items: [
+        ...(can('la-colonia') ? [{ view: 'la-colonia' as OrbitView, label: 'La Colonia', icon: Gamepad2 }] : []),
+        ...(can('capacitacion') ? [{ view: 'capacitacion' as OrbitView, label: 'Capacitación', icon: GraduationCap }] : [])
+      ]
     },
     {
       title: 'Costos de operación',

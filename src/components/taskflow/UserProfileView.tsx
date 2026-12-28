@@ -79,17 +79,17 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       .filter((r): r is StandardUhuraRole => Boolean(r) && (STANDARD_UHURA_ROLES as readonly string[]).includes(r as string));
     return fromUser.length > 0 ? fromUser : [];
   });
-  const [accessLevel, setAccessLevel] = useState<OrbitAccessLevel>(user.accessLevel || 'leader');
+  const [accessLevel, setAccessLevel] = useState<OrbitAccessLevel>(user.accessLevel || 'pending');
   const [leaderId, setLeaderId] = useState<string>(user.leaderId || '');
   const [department, setDepartment] = useState<string>(user.department || 'Operativo (Medios)');
   const [workCalendar, setWorkCalendar] = useState<'CO' | 'MX'>(user.workCalendar || 'CO');
   const [workCalendarSince, setWorkCalendarSince] = useState<string>(user.workCalendarSince || '');
   const [capacityHours, setCapacityHours] = useState<string>(
-    user.capacityHours !== undefined ? Number(user.capacityHours).toFixed(2) : '42.00'
+    user.capacityHours !== undefined ? Number(user.capacityHours).toFixed(2) : '40.00'
   );
   const [joinedDate, setJoinedDate] = useState<string>(user.joinedDate || '');
   const [birthDate, setBirthDate] = useState<string>(
-    user.birthDate || user.birthDateFormatted || '26 / 10 / 1993'
+    user.birthDate || user.birthDateFormatted || ''
   );
   const [city, setCity] = useState<string>(user.city || 'Medellín');
   const [petNames, setPetNames] = useState<string>(user.petNames || '');
@@ -125,7 +125,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
     administrative: 'Administrativa / Fiscal',
     executive: 'Dirección Ejecutiva',
     system_admin: 'Admin de Sistema',
-    pending: 'Pendiente'
+    pending: 'Sin acceso todavía'
   };
 
   const seniorityText = calculateSeniority(joinedDate, user.anniversaryYears);
@@ -152,7 +152,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       leaderId: leaderId || undefined,
       reportsTo: leaderId || undefined,
       leaderName: updatedLeaderName,
-      capacityHours: parseFloat(capacityHours) || 42,
+      capacityHours: parseFloat(capacityHours) || 40,
       joinedDate: joinedDate.trim(),
       birthDate: birthDate.trim(),
       birthDateFormatted: birthDate.trim(),
@@ -173,7 +173,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
       ['Nivel de acceso', user.accessLevel, accessLevel],
       ['Líder directo', user.leaderName, updatedLeaderName],
       ['Área', user.department, department.trim()],
-      ['Capacidad semanal', String(user.capacityHours ?? ''), String(parseFloat(capacityHours) || 42)],
+      ['Capacidad semanal', String(user.capacityHours ?? ''), String(parseFloat(capacityHours) || 40)],
       ['Calendario laboral', user.workCalendar || 'CO', workCalendar + (workCalendarSince ? ` desde ${workCalendarSince}` : '')]
     ];
     const newEntries = tracked
@@ -318,7 +318,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               </p>
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-[#f3e8ff] text-[#6b21a8] border border-[#e9d5ff]">
-                  {accessLevelLabelMap[accessLevel] || 'Líder'}
+                  {accessLevelLabelMap[accessLevel]}
                 </span>
                 <span className="text-xs text-[#475569]">
                   Líder directo: <strong className="font-semibold text-[#0f172a]">{leaderDisplayName}</strong>
@@ -388,6 +388,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
                 onChange={(e) => setAccessLevel(e.target.value as OrbitAccessLevel)}
                 className="w-full px-3.5 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-xs text-[#0f172a] appearance-none focus:outline-none focus:ring-2 focus:ring-[#8a4dff] transition-all pr-8 cursor-pointer"
               >
+                {(user.accessLevel || 'pending') === 'pending' && <option value="pending">Elige un nivel</option>}
                 <option value="leader">Líder</option>
                 <option value="collaborator">Colaborador</option>
                 <option value="client_relationship">Client Relationship</option>

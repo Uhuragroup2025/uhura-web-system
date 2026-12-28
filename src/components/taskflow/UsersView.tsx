@@ -3,8 +3,7 @@ import { UserItem, UserRole, UserStatus, OrbitAccessLevel, TeamAbsenceEvent } fr
 import { GoogleCalendarIntegrationCard, CalendarSyncState, UnmatchedCalendarEvent } from './integrations/GoogleCalendarIntegrationCard';
 import { UserProfileView } from './UserProfileView';
 import { UserAvatar } from './UserAvatar';
-import { coloniaLiveUrl, getLaunchExcluded, launchWelcome, needsWelcome, setLaunchExcluded, useLaunchExcluded, useWelcomeLaunchAt } from './onboarding/welcome';
-import { isOnVacationOn } from './copilot/teamLifeEngine';
+import { needsWelcome } from './onboarding/welcome';
 import {
   User,
   UserCheck,
@@ -23,13 +22,14 @@ import {
   CheckCircle2,
   XCircle,
   Lock,
-  Plug,
-  Rocket,
-  Sparkles
+  Plug
 } from 'lucide-react';
 import { ROLE_PERMISSIONS_MATRIX, canAccessModule, getUserAccessLevel } from './auth/permissions';
-import { inductionProgress } from './onboarding/tourSteps';
+import { inductionProgress, requiredGuides } from './onboarding/tourSteps';
 import { userRoleLabel } from './userRoleLabel';
+import { statusOf, TeamTraining, TrainingBar } from './training/TrainingTeam';
+import { FirstStepsDialog } from './onboarding/FirstStepsDialog';
+import { FIRST_STEP_LABEL, missingLabel, missingSteps } from './onboarding/firstSteps';
 import { AlegraIntegrationCard } from './billing/AlegraIntegrationCard';
 import type { ClientProfile, ProjectSummaryItem } from './types';
 
@@ -46,6 +46,8 @@ interface UsersViewProps {
   /** Para la integración con Alegra (clientes y proyectos de ECO). */
   clients?: ClientProfile[];
   projects?: ProjectSummaryItem[];
+  /** Capacitación en video (§42): avance de cada persona. */
+  training?: TeamTraining;
 }
 
 // Datos simulados del prototipo (sin credenciales ni URLs reales)
@@ -72,7 +74,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
   absenceEvents = [],
   onAddAbsenceEvent,
   clients = [],
-  projects = []
+  projects = [],
+  training
 }) => {
   // Integraciones: system_admin gestiona; executive consulta; el resto no ve la pestaña.
   const viewerLevel = currentUser ? getUserAccessLevel(currentUser) : 'collaborator';
@@ -93,26 +96,32 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   // Inducción (§35): marca en Usuarios, sin bloquear el acceso. La marcan el administrador del sistema y el comité operativo.
-  const [inductionFilter, setInductionFilter] = useState<'all' | 'pending' | 'done'>('all');
+  // Primeros pasos (§42.4): bienvenida, inducción y capacitación en una sola columna y un solo filtro
+  const [stepsFilter, setStepsFilter] = useState('all');
+  const [stepsUserId, setStepsUserId] = useState<string | null>(null);
+  const stepsUser = users.find((u) => u.id === stepsUserId);
   const canMarkInduction = !currentUser || ['system_admin', 'executive', 'leader', 'commercial'].includes(currentUser.accessLevel || '');
-  // «Bienvenida a ECO» (§36.6): solo system_admin la lanza de nuevo para todo el equipo.
-  const welcomeLaunchAt = useWelcomeLaunchAt();
-  // 'launch': confirmar el lanzamiento. 'edit': solo cambiar quién no cuenta en «La Colonia en vivo», sin relanzar.
-  const [launchDialog, setLaunchDialog] = useState<null | 'launch' | 'edit'>(null);
-  const confirmLaunchOpen = launchDialog !== null;
-  const launchExcluded = useLaunchExcluded();
-  const [draftExcluded, setDraftExcluded] = useState<string[]>([]);
-  const openLaunchDialog = (mode: 'launch' | 'edit') => {
-    setDraftExcluded(getLaunchExcluded());
-    setLaunchDialog(mode);
+  const trainingOf = (u: UserItem) => (training ? statusOf(training, u) : undefined);
+  const guidesOf = (u: UserItem) => inductionProgress(u, (view) => canAccessModule(u, view));
+  // «Desmarcar» a quien ya hizo todas las guías las deja por repetir; si le faltaban, conserva las que hizo
+  const setInduction = (u: UserItem, at: string | null): UserItem => {
+    const done = u.guidesCompleted || {};
+    const allDone = requiredGuides((view) => canAccessModule(u, view)).every((key) => done[key]);
+    return { ...u, inductionCompletedAt: at, ...(!at && allDone ? { guidesCompleted: {} } : {}) };
   };
-  const closeLaunchDialog = () => setLaunchDialog(null);
-  // Quién puede contar en vivo: el equipo activo. Inactivos no aparecen; quien está de vacaciones sale solo.
-  const liveCandidates = users.filter((u) => u.status !== 'Inactive');
-  const excludedNames = users.filter((u) => launchExcluded.includes(u.id)).map((u) => u.name.split(/\s+/)[0]);
-  const welcomePendingCount = users.filter((u) => u.status !== 'Inactive' && needsWelcome(u, welcomeLaunchAt)).length;
-  const formatLaunch = (iso: string) =>
-    new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const missingOf = (u: UserItem) => missingSteps(needsWelcome(u), guidesOf(u).complete, trainingOf(u));
+  // Las personas inactivas no cuentan
+  const stepsFilters: { value: string; label: string; test: (u: UserItem) => boolean }[] = [
+    { value: 'missing', label: 'Con pasos pendientes', test: (u) => missingOf(u).length > 0 },
+    { value: 'done', label: 'Al día', test: (u) => missingOf(u).length === 0 },
+    { value: 'welcome', label: 'Bienvenida pendiente', test: (u) => missingOf(u).includes('welcome') },
+    { value: 'induction', label: 'Inducción pendiente', test: (u) => missingOf(u).includes('induction') },
+    ...(training ? [
+      { value: 'training', label: 'Capacitación pendiente', test: (u: UserItem) => missingOf(u).includes('training') },
+      { value: 'training-off', label: 'Capacitación sin habilitar', test: (u: UserItem) => trainingOf(u)?.state === 'not_assigned' }
+    ] : [])
+  ];
+
 
   // Sincronizar si cambia desde props
   useEffect(() => {
@@ -173,8 +182,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
       }
     }
     if (statusFilter !== 'all' && u.status !== statusFilter) return false;
-    if (inductionFilter === 'pending' && u.inductionCompletedAt) return false;
-    if (inductionFilter === 'done' && !u.inductionCompletedAt) return false;
+    const byStep = stepsFilters.find((f) => f.value === stepsFilter);
+    if (byStep && (u.status === 'Inactive' || !byStep.test(u))) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -202,7 +211,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
       {/* 1. Header Estandarizado (Benchmark Clientes) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 pb-1">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#0f172a] tracking-tight">
             Equipo & Accesos
@@ -223,7 +232,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0 self-start sm:self-auto">
+        <div className="flex items-center gap-2.5 flex-wrap self-start 2xl:self-auto">
           {/* Tab Switcher */}
           <div data-tour="usuarios-pestanas" className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
             <button
@@ -264,18 +273,6 @@ export const UsersView: React.FC<UsersViewProps> = ({
             )}
           </div>
 
-          {/* Lanzar la «Bienvenida a ECO» para todo el equipo: solo el administrador del sistema (§36.6) */}
-          {activeTab === 'directory' && viewerLevel === 'system_admin' && (
-            <button
-              type="button"
-              onClick={() => openLaunchDialog('launch')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#501f92] border border-[#ddd6fe] text-xs font-bold hover:bg-[#f5f3ff] shadow-2xs transition-all cursor-pointer"
-            >
-              <Rocket className="w-4 h-4" />
-              <span>Lanzar bienvenida al equipo</span>
-            </button>
-          )}
-
           {/* Invitar personas: solo el administrador del sistema (30 Nov 2026) */}
           {activeTab === 'directory' && viewerLevel === 'system_admin' && (
             <button
@@ -305,31 +302,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
         </div>
       ) : activeTab === 'directory' ? (
         <>
-          {welcomeLaunchAt && viewerLevel === 'system_admin' && (
-            <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#f5f3ff] border border-[#ede9fe] text-xs text-[#4c1d95]">
-              <Rocket className="w-4 h-4 shrink-0" />
-              <span>
-                Bienvenida lanzada el <strong>{formatLaunch(welcomeLaunchAt)}</strong> ·{' '}
-                {welcomePendingCount === 0 ? 'todo el equipo ya la hizo' : `${welcomePendingCount} ${welcomePendingCount === 1 ? 'persona la tiene pendiente' : 'personas la tienen pendiente'}`}
-                {' · '}
-                <button type="button" onClick={() => openLaunchDialog('edit')} className="font-semibold underline underline-offset-2 hover:text-[#501f92] cursor-pointer">
-                  {excludedNames.length ? `No cuentan en vivo: ${excludedNames.join(', ')}` : 'Todos cuentan en vivo'}
-                </button>
-              </span>
-              {/* Pantalla para proyectar en la sesión: el equipo llegando a la Colonia en vivo (§36.6) */}
-              <button
-                type="button"
-                onClick={() => window.open(coloniaLiveUrl(), '_blank', 'noopener')}
-                className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#501f92] text-white text-[11.5px] font-bold hover:bg-[#381566] transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Abrir «La Colonia en vivo»
-              </button>
-            </div>
-          )}
           {/* Filter Row */}
-          <div data-tour="usuarios-filtros" className="bg-white p-4 rounded-2xl border border-[#e5e7eb] shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="relative w-full sm:max-w-md">
+          <div data-tour="usuarios-filtros" className="bg-white p-4 rounded-2xl border border-[#e5e7eb] shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div className="relative w-full xl:max-w-xs">
               <Search className="w-4 h-4 text-[#9ca3af] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -340,7 +315,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-3 w-full xl:w-auto">
               <div className="relative w-full sm:w-auto">
                 <select
                   value={roleFilter}
@@ -374,33 +349,46 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
               <div className="relative w-full sm:w-auto">
                 <select
-                  aria-label="Filtrar por inducción"
-                  value={inductionFilter}
-                  onChange={(e) => setInductionFilter(e.target.value as 'all' | 'pending' | 'done')}
+                  aria-label="Filtrar por primeros pasos"
+                  value={stepsFilter}
+                  onChange={(e) => setStepsFilter(e.target.value)}
                   className="w-full sm:w-auto appearance-none bg-white border border-[#e5e7eb] text-[#374151] px-4 py-2 pr-9 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#8a4dff]"
                 >
-                  <option value="all">Inducción: todas</option>
-                  <option value="pending">Inducción pendiente ({users.filter((u) => u.status !== 'Inactive' && !u.inductionCompletedAt).length})</option>
-                  <option value="done">Inducción completa</option>
+                  <option value="all">Primeros pasos: todos</option>
+                  {stepsFilters.map((f) => (
+                    <option key={f.value} value={f.value}>{f.label} ({users.filter((u) => u.status !== 'Inactive' && f.test(u)).length})</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-[#6b7280] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
           </div>
 
+          {stepsUser && (() => {
+            const guides = guidesOf(stepsUser);
+            return (
+              <FirstStepsDialog
+                user={stepsUser} missing={missingOf(stepsUser)} training={training}
+                guides={{ done: guides.done, total: guides.total, pending: guides.pending.map((g) => g.name) }}
+                onSetInduction={canMarkInduction && onUpdateUser ? (at) => onUpdateUser(setInduction(stepsUser, at)) : undefined}
+                onClose={() => setStepsUserId(null)}
+              />
+            );
+          })()}
+          {training && <TrainingBar data={training} users={users} />}
           {/* Users Data Table */}
           <div data-tour="usuarios-tabla" className="bg-white rounded-2xl border border-[#e5e7eb] shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#f3f4f6] text-[11px] font-bold text-[#6b7280] uppercase tracking-wider bg-[#fafafa]">
-                    <th className="py-3.5 px-6 font-semibold">COLABORADOR</th>
-                    <th className="py-3.5 px-6 font-semibold">NIVEL RBAC / ROL</th>
-                    <th className="py-3.5 px-6 font-semibold">ESTADO</th>
-                    <th className="py-3.5 px-6 font-semibold">INDUCCIÓN</th>
-                    <th className="py-3.5 px-6 font-semibold">LÍDER DIRECTO</th>
-                    <th className="py-3.5 px-6 font-semibold">FECHA DE INGRESO</th>
-                    <th className="py-3.5 px-6 font-semibold text-right">ACCIONES</th>
+                    <th className="py-3.5 px-3 font-semibold">COLABORADOR</th>
+                    <th className="py-3.5 px-3 font-semibold">NIVEL RBAC / ROL</th>
+                    <th className="py-3.5 px-3 font-semibold">ESTADO</th>
+                    <th className="py-3.5 px-3 font-semibold">PRIMEROS PASOS</th>
+                    <th className="py-3.5 px-3 font-semibold">LÍDER DIRECTO</th>
+                    <th className="py-3.5 px-3 font-semibold">FECHA DE INGRESO</th>
+                    <th className="py-3.5 px-3 font-semibold text-right">ACCIONES</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f3f4f6] text-sm">
@@ -417,7 +405,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                         onClick={() => handleSelectUser(user.id)}
                         className="hover:bg-[#f8fafc] transition-colors cursor-pointer group"
                       >
-                        <td className="py-4 px-6">
+                        <td className="py-4 px-3">
                           <div className="flex items-center gap-3">
                             <UserAvatar
                               user={user}
@@ -438,7 +426,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           </div>
                         </td>
 
-                        <td className="py-4 px-6">
+                        <td className="py-4 px-3">
                           {user.accessLevel && accessLevelMeta[user.accessLevel] ? (
                             <span
                               className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium border ${accessLevelMeta[user.accessLevel].color}`}
@@ -458,7 +446,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           )}
                         </td>
 
-                        <td className="py-4 px-6">
+                        <td className="py-4 px-3">
                           <span
                             className={`text-xs px-2.5 py-1 rounded-full font-medium inline-block ${
                               user.status === 'Active'
@@ -470,39 +458,26 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           </span>
                         </td>
 
-                        <td className="py-4 px-6 text-xs" onClick={(e) => e.stopPropagation()}>
-                          <span className={`block text-[10px] font-semibold mb-1 ${needsWelcome(user, welcomeLaunchAt) ? 'text-[#b45309]' : 'text-[#16a34a]'}`}>
-                            {needsWelcome(user, welcomeLaunchAt)
-                              ? 'Bienvenida pendiente'
-                              : `Bienvenida ✓ ${user.welcomeCompletedAt ? new Date(user.welcomeCompletedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) : ''}`}
-                          </span>
-                          {user.inductionCompletedAt ? (
-                            <span className="inline-flex flex-col gap-0.5">
-                              <span className="px-2.5 py-1 rounded-full font-medium bg-[#f0fdf4] text-[#16a34a] w-fit">Completa</span>
-                              <span className="text-[10px] text-[#6b7280]">{new Date(user.inductionCompletedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}</span>
-                              {canMarkInduction && onUpdateUser && (
-                                <button type="button" onClick={() => onUpdateUser({ ...user, inductionCompletedAt: null })} className="text-[10px] text-[#64748b] underline w-fit cursor-pointer">Desmarcar</button>
-                              )}
-                            </span>
-                          ) : (
-                            <span className="inline-flex flex-col gap-1">
-                              <span className="px-2.5 py-1 rounded-full font-medium bg-[#fffbeb] text-[#b45309] w-fit">Pendiente</span>
-                              {(() => {
-                                const p = inductionProgress(user, (view) => canAccessModule(user, view));
-                                return (
-                                  <span className="text-[10px] text-[#6b7280]" title={p.pending.length ? `Le faltan: ${p.pending.map((g) => g.name).join(', ')}` : undefined}>
-                                    {p.done} de {p.total} guías
-                                  </span>
-                                );
-                              })()}
-                              {canMarkInduction && onUpdateUser && (
-                                <button type="button" onClick={() => onUpdateUser({ ...user, inductionCompletedAt: new Date().toISOString() })} className="text-[10px] font-semibold text-[#501f92] underline w-fit cursor-pointer" aria-label={`Marcar inducción completa de ${user.name}`}>Marcar completa</button>
-                              )}
-                            </span>
-                          )}
+                        <td className="py-4 px-3 text-xs" onClick={(e) => e.stopPropagation()}>
+                          {user.status === 'Inactive' ? <span className="text-[#64748b]">—</span> : (() => {
+                            const missing = missingOf(user);
+                            const ready = missing.length === 0;
+                            return (
+                              <button
+                                type="button" onClick={() => setStepsUserId(user.id)}
+                                title={ready ? 'Ver primeros pasos' : `Falta: ${missing.map((k) => FIRST_STEP_LABEL[k]).join(', ')}`}
+                                aria-label={`Primeros pasos de ${user.name}: ${missingLabel(missing.length)}`}
+                                className={`inline-flex items-center gap-1 -ml-2 px-2 py-1.5 rounded-lg font-medium whitespace-nowrap hover:bg-[#f1f5f9] cursor-pointer ${ready ? 'text-[#15803d]' : 'text-[#334155]'}`}
+                              >
+                                {ready && <CheckCircle2 className="w-3.5 h-3.5" />}
+                                {missingLabel(missing.length)}
+                                <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8]" />
+                              </button>
+                            );
+                          })()}
                         </td>
 
-                        <td className="py-4 px-6 text-xs text-[#374151]">
+                        <td className="py-4 px-3 text-xs text-[#374151]">
                           {(() => {
                             const leaderObj = users.find(u => u.id === (user.leaderId || user.reportsTo));
                             if (leaderObj) {
@@ -525,14 +500,14 @@ export const UsersView: React.FC<UsersViewProps> = ({
                           })()}
                         </td>
 
-                        <td className="py-4 px-6 text-xs text-[#6b7280]">
+                        <td className="py-4 px-3 text-xs text-[#6b7280]">
                           <div className="flex items-center gap-1.5">
                             <Calendar className="w-3.5 h-3.5 text-[#9ca3af]" />
                             <span>{user.joinedDate}</span>
                           </div>
                         </td>
 
-                        <td className="py-4 px-6 text-right">
+                        <td className="py-4 px-3 text-right">
                           <div className="flex items-center justify-end gap-2 text-[#9ca3af]">
                             <button
                               onClick={(e) => {
@@ -618,90 +593,6 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 </div>
               );
             })}
-          </div>
-        </div>
-      )}
-      {confirmLaunchOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#0f0620]/50" onClick={closeLaunchDialog}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="launch-welcome-title"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-3xl p-6 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-11 h-11 rounded-2xl bg-[#f5f3ff] text-[#501f92] flex items-center justify-center">
-              <Rocket className="w-5 h-5" />
-            </div>
-            {launchDialog === 'launch' ? (
-              <div className="space-y-2">
-                <h2 id="launch-welcome-title" className="text-lg font-bold text-[#0f172a]">¿Lanzar la bienvenida al equipo?</h2>
-                <p className="text-sm text-[#475569] leading-relaxed">
-                  A todas las personas, menos administración del sistema, les vuelve a salir la «Bienvenida a ECO» y la guía en su próximo ingreso, aunque ya hayan entrado.
-                </p>
-                <p className="text-sm text-[#475569] leading-relaxed">Lo que ya respondieron viene lleno: solo lo confirman.</p>
-              </div>
-            ) : (
-              <h2 id="launch-welcome-title" className="text-lg font-bold text-[#0f172a]">¿Quién no cuenta en «La Colonia en vivo»?</h2>
-            )}
-            {/* Quién no cuenta en la pantalla en vivo: se marca una vez aquí, no el día de la sesión (§36.8) */}
-            <div className="rounded-2xl border border-[#e5e7eb] p-3 space-y-2">
-              {launchDialog === 'launch' && <p className="text-[13px] font-bold text-[#0f172a]">¿Alguien no cuenta en «La Colonia en vivo»?</p>}
-              <p className="text-xs text-[#64748b] leading-relaxed">
-                Marca a quien no estará en la sesión. Quien está de vacaciones ya queda fuera solo. Si alguien marcado igual hace su bienvenida, cuenta.
-              </p>
-              <ul className="max-h-56 overflow-y-auto -mx-1">
-                {liveCandidates.map((u) => {
-                  const vacation = isOnVacationOn(u.vacationStatus);
-                  const checked = vacation || draftExcluded.includes(u.id);
-                  return (
-                    <li key={u.id}>
-                      <label className={`flex items-center gap-2.5 px-1.5 py-1.5 rounded-lg ${vacation ? 'opacity-60' : 'hover:bg-[#f5f3ff] cursor-pointer'}`}>
-                        <input
-                          type="checkbox"
-                          className="w-4 h-4 accent-[#501f92]"
-                          checked={checked}
-                          disabled={vacation}
-                          onChange={() =>
-                            setDraftExcluded((prev) => (prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id]))
-                          }
-                        />
-                        <UserAvatar user={u} size="custom" className="w-6 h-6 shrink-0 !rounded-full" imageClassName="!rounded-full" fallbackClassName="!rounded-full !text-[9px]" />
-                        <span className="min-w-0 flex-1 text-[13px] text-[#0f172a] truncate">{u.name}</span>
-                        {vacation && <span className="shrink-0 text-[11px] font-semibold text-[#64748b]">🏖️ De vacaciones</span>}
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={closeLaunchDialog}
-                className="px-4 py-2.5 rounded-xl text-xs font-bold text-[#475569] hover:bg-[#f1f5f9] cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (launchDialog === 'launch') launchWelcome(draftExcluded);
-                  else setLaunchExcluded(draftExcluded);
-                  closeLaunchDialog();
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#501f92] hover:bg-[#381566] cursor-pointer"
-              >
-                {launchDialog === 'launch' ? (
-                  <>
-                    <Rocket className="w-4 h-4" />
-                    Lanzar bienvenida
-                  </>
-                ) : (
-                  'Guardar'
-                )}
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { formatWorkedTime } from '../../utils/formatters';
 import { ECO_EMOTION_IMAGES, EcoEmotion } from './mascot/ecoMascot';
 import { ActiveTimerState, TaskItem } from './types';
 
@@ -539,7 +540,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
   }
 
   // 8. NORMAL_EQUILIBRIUM (Estado base por defecto: positivo, sereno, buzo oficial Uhura)
-  const logged = ctx.loggedHoursToday.toFixed(1);
+  const logged = formatWorkedTime(ctx.loggedHoursToday);
   const assigned = (ctx.assignedHoursToday ?? 4.0).toFixed(1);
   const configured = ctx.configuredCapacityHours ?? 8.0;
   const available = (ctx.availableCapacityHours ?? Math.max(0, configured - (ctx.assignedHoursToday ?? 4.0))).toFixed(1);
@@ -554,7 +555,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
     badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
     headline: 'Todo tranquilo por aquí 🦫',
     speech: '¡Hola! Todo en orden. Buen día, revisemos qué requiere atención.',
-    description: `Llevas ${logged}h ejecutadas de ${assigned}h asignadas. Capacidad disponible: ${available}h.`,
+    description: `Llevas ${logged} de tiempo registrado, de ${assigned}h asignadas. Capacidad disponible: ${available}h.`,
     isAlert: false,
     soundType: 'happy'
   };

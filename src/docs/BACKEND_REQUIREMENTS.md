@@ -733,7 +733,7 @@ Especificación funcional en `ORBIT_PRODUCT_STATUS.md` §11.5 y §11.5.1.
 ### 20.2 Sincronización
 * Mecanismo a criterio de Indunova (notificaciones push o tarea periódica). Idempotente por `external_calendar_event_id`: re-sincronizar no duplica ausencias.
 * **Asociación a la persona:** por el correo del invitado (`attendee.email` = `users.email`). Si no hay coincidencia única, el evento se guarda en `calendar_unmatched_events` (`external_event_id`, `title`, `start_date`, `end_date`, `all_day`, `reason`, `status` = `pending` | `resolved` | `ignored`) y **no** descuenta capacidad hasta que `system_admin` lo asocie.
-* **Tipo e impacto por título:** «Vacaciones» → `vacation`, «Incapacidad» → `sick_leave`, «Permiso» → `personal_leave` (8 h/día); «Medio día» → `personal_leave` 4 h/día; otro → `other` 8 h/día. Reglas configurables en backend.
+* **Tipo e impacto por título:** «Vacaciones» → `vacation`, «Incapacidad» → `sick_leave`, «Permiso» → `personal_leave` (8 h/día); «Medio día» → `personal_leave` 4 h/día; otro → `other` 8 h/día. Reglas configurables en backend. **Cambio del 23 Dic 2026 (§41.8):** «otro» ya no descuenta hasta que alguien lo confirme.
 * Evento cancelado o eliminado en el calendario → `TeamAbsenceEvent.status = 'cancelled'` (sin borrado físico).
 * Fechas en día civil (sin corrimientos por zona horaria).
 
@@ -1423,7 +1423,7 @@ Verificado en el prototipo:
 * El banner dice quién la hace y quién revisa: «La hace Laura · revisa Paola» / «sin revisión» / «Aprobada por Paola».
 * **Pedir ajustes** pide un texto (obligatorio): qué hay que ajustar. La tarea vuelve a «En proceso», el último entregable queda `changes_requested` con `changes_note`, y se publica un mensaje «🔁 Pidió ajustes a @{Nombre}: …». Ajustar es lo normal: no resta nada.
 * **Aprobar** deja `approved_by` y `approved_at`, marca el último entregable `approved` y publica «✅ Aprobó la tarea».
-* Las listas (Proyecto → Tareas) no cambian el estado: el círculo abre la tarea.
+* Las listas (Proyecto → Tareas) no tienen círculo para completar: el nombre abre la tarea (22 Dic 2026, §40.2).
 
 ### 33.2 Estado y prioridad
 * **El selector de estado sale de la tarea.** Solo `executive` y `system_admin` ven «Corregir estado», para errores. Queda en la Actividad. `PATCH /api/tasks/{id}/status` queda solo para ellos.
@@ -1735,7 +1735,7 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 **Por qué:** en los fee mensuales hay cascadas (una tarea se habilita cuando terminan otras) que hoy se coordinan por Google Chat. El «go» se da por chat y nadie lo ve en ECO. Antes el campo «Depende de otra tarea (opcional)» solo mostraba la relación: no avisaba, no esperaba en la agenda y admitía una sola tarea. En proyecto único casi no se usa: la cascada la ordena el cronograma de «Iniciar proyecto».
 
 **Reglas**
-1. **Campo «Se habilita cuando termine…»** (antes «Depende de otra tarea»), en los dos modales de crear tarea y al editar: se eligen **una o varias** tareas abiertas del **mismo proyecto** (`tasks.depends_on_task_ids[]`; `dependency_task_id` queda por compatibilidad). En fee mensual se muestra abierto; en proyecto único, detrás del enlace «+ Se habilita cuando termine otra tarea». Ícono «i» con la explicación.
+1. **Campo «Se habilita cuando termine…»** (antes «Depende de otra tarea»), en los dos modales de crear tarea y al editar: se eligen **una o varias** tareas abiertas del **mismo proyecto** (`tasks.depends_on_task_ids[]`; `dependency_task_id` queda por compatibilidad). Siempre empieza como el enlace «Se habilita cuando termine otra tarea», en fee y en proyecto único, y se puede quitar (23 Dic, §41.4). Ícono «i» con la explicación.
 2. **Se habilita** cuando **todas** quedan terminadas: aprobadas, o terminadas sin revisión. Entregada a revisión no basta.
 3. **«Go» automático:** en ese momento, a quien hace la tarea le llega «Ya puedes empezar «{Tarea}»» con «Terminó lo que esperaba: {tareas}». Al hacer clic abre la tarea. Reemplaza el mensaje de Google Chat.
 4. **Mientras espera:** en Mi Día va en la sección «En espera · N tareas que se habilitan cuando terminen otras» (con «Espera: {tarea} ({persona})»), no en «¿Qué tengo que hacer hoy?». En el detalle de la tarea: «En espera de: {tareas}. Cuando terminen, te llega «Ya puedes empezar»». Ya habilitada: «Habilitada: terminó {tareas}».
@@ -2270,6 +2270,8 @@ Pedido de Uhura: cuando alguien entra a ECO por primera vez, una guía le muestr
 `onboarding/tourSteps.ts` (pasos de la bienvenida por nivel y guías de cada módulo), `onboarding/GuidedTour.tsx` (resaltado y burbuja), `TaskFlowPrototype.tsx` (cuándo se abre cada guía y la marca de inducción), `TaskflowHeader.tsx` (entradas de la foto). Las partes que se resaltan llevan el atributo `data-tour` (menú lateral, header, Mi Día, barra inferior del celular y las vistas de cada módulo).
 
 ### 36.6 Bienvenida a ECO (lanzamiento del 18 Dic 2026)
+> **Cambio del 28 Dic 2026 (§42.6):** el lanzamiento fue una sola vez. Ya no van «Lanzar bienvenida al equipo», `org.welcome_launch_at` ni sus excepciones. La bienvenida sale sola a quien entra nuevo. Las pantallas y el diseño de esta sección siguen iguales.
+
 Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven la misma experiencia: unas pantallas de bienvenida con preguntas y después la guía (§36).
 
 **Orden al ingresar:** cambio de contraseña, si aplica (`must_change_password`, §16.1.1) → **Bienvenida a ECO** → Mi Día → guía de bienvenida (§36.1).
@@ -2321,17 +2323,10 @@ Pedido de Uhura: el día del lanzamiento todos instalan la PWA, entran y viven l
 **Datos nuevos**
 * `users.welcome_completed_at` (fecha y hora, vacía por defecto).
 * **`users.pet_names` (texto, vacío por defecto) — ya existe en producción; no se crea un campo nuevo (corregido 13 Dic 2026).** Producción ya guarda las mascotas en la Ficha humana (`/app/equipo/fichas/`, «Mascotas»). `pet_names` es solo el nombre en el prototipo: la bienvenida y el perfil escriben en **ese mismo campo de producción**, con el nombre técnico que ya tenga. Lo llena la pantalla 4 de la bienvenida («No tengo mascotas» = vacío) y la persona lo edita después en su Ficha humana («Editar mi perfil» → «🐾 Mascotas»), igual que `hobbies` y `personal_dream` (autoservicio, §16.2); si producción todavía no deja que la persona edite sus mascotas, solo se agrega a ese autoservicio. El administrador también lo edita desde Equipo & Accesos. Se muestra en la Ficha humana (si está vacío, solo la persona dueña ve la invitación a llenarlo), en La Colonia y en el carnet. Texto libre, máximo 200 caracteres (si producción ya tiene otro límite, prevalece el de producción).
-* `org.welcome_launch_at` (fecha y hora de la organización, vacía por defecto).
-* **Regla:** la bienvenida sale si `welcome_completed_at` está vacío o es anterior a `org.welcome_launch_at`.
-* **Cuándo se revisa la regla (aclarado el 12 Dic 2026):** cada vez que la persona carga cualquier pantalla de ECO (abre la app o la PWA, recarga o cambia de módulo), no solo al iniciar sesión. Así, quien ya tiene la sesión abierta **no tiene que cerrarla**: después del lanzamiento, en la siguiente pantalla que cargue, ECO la lleva a la bienvenida. No hace falta que aparezca encima de una pantalla que la persona ya tiene abierta.
+* ~~`org.welcome_launch_at`~~ Se retira (§42.6).
+* **Regla vigente (§42.6):** la bienvenida sale si `welcome_completed_at` está vacío.
+* **Cuándo se revisa la regla:** cada vez que la persona carga cualquier pantalla de ECO, no solo al iniciar sesión.
 * **El enlace de contraseña es otra cosa:** «Enviar enlace por correo» o la contraseña temporal solo sirven para entrar (§16.1.1). No inician la bienvenida; la bienvenida sale después, sola, por la regla de arriba.
-* **Excepción de system_admin:** el lanzamiento no aplica para el administrador del sistema. Solo la ve si nunca la ha hecho.
-
-**«Lanzar bienvenida al equipo»** (Equipo & Accesos, pestaña Directorio)
-* Solo lo ve y lo usa **system_admin** (el backend también lo valida).
-* Pide confirmación: «¿Lanzar la bienvenida al equipo?». Al confirmar, `org.welcome_launch_at` = ahora. A todos menos system_admin les vuelven a salir la bienvenida y la guía, aunque ya hubieran entrado (sirve para quienes hicieron pruebas antes del lanzamiento).
-* Después de lanzarla, el Directorio muestra «Bienvenida lanzada el {fecha y hora} · N personas la tienen pendiente».
-* En la columna «Inducción» de cada persona se ve también «Bienvenida ✓ {fecha}» o «Bienvenida pendiente».
 
 **Dónde se ve lo que respondió**
 * **Mi perfil** (y el perfil que se abre desde Equipo & Accesos): «Gustos y pasatiempos», «Propósito o sueño» y «Mascotas». Se pueden editar después.
@@ -2366,6 +2361,8 @@ Pedido de Uhura: cada módulo se explica con el mismo detalle que Mi Día, sobre
 * El último paso de la guía de bienvenida avisa que cada módulo tiene su guía y cuántas le faltan para completar la inducción (§36.9).
 
 ### 36.8 Efecto «wow» de la bienvenida (12 Dic 2026, propuesta)
+> **Cambio del 28 Dic 2026 (§42.6):** se retiran el número de llegada (#1) y «La Colonia en vivo» (#5), con sus datos: eran para el día del lanzamiento. Siguen el confeti (#2), «Guardar mi carnet» (#3) y las reacciones de ECO (#4). Lo que esta sección dice de #1 y #5 queda solo como historial.
+
 Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equipo, no solo un formulario. Son 5 mejoras sobre la bienvenida de §36.6. **Es una propuesta en evaluación (rama `uhura/bienvenida-wow-2026-12-12`)**: se pide a Indunova por separado, después de la bienvenida básica, y cada una se puede hacer o dejar sola.
 
 | # | Qué es | Dónde | Cómo funciona |
@@ -3103,3 +3100,266 @@ Funciona como Drive: se comparte la carpeta o solo un archivo.
 * «Responsable comercial» y «Responsable de cliente»: mostrar solo personas activas de Comercial y Relación con clientes, sin usuarios de prueba ni de Indunova (#231).
 
 Prototipo: `auth/permissions.ts` (`belongsToProject`, `isInTask`, `canViewProject`, `canManageProject` y `canViewTask`), `types.ts` (`responsibleNames`), `projects/ProjectResponsiblesField.tsx`, `NewProjectModal.tsx`, `ProjectsView.tsx`, `TaskDetailModal.tsx`, `deletePermissions.ts`, `auth/taskVisibility.ts`, `clientMetrics.ts` (`canSee`), `ClientsView.tsx`, `ClientDetailView.tsx` y `TaskFlowPrototype.tsx` (`visibleProjects`, `visibleTasks` y `canSeeProject`).
+
+---
+
+## 40. Horas por agendar en la Matriz y lista de tareas sin círculo (22 Dic 2026)
+
+### 40.1 Matriz Horas por Rol: «Horas planeadas» y «Por agendar»
+
+Pedido por Pao al revisar ECO-140: en la Matriz no se ve si queda espacio para agendar más tareas. **El objetivo de la pestaña no cambia** (cotizado frente a ejecutado) y ninguna columna se quita.
+
+| Tabla | Columnas |
+|---|---|
+| Consolidado de Horas por Rol | Cotizadas · Planeadas · **Por agendar** · Ejecutadas · Desviación · Asignado · Salud |
+| Consolidado de Horas por Servicio | Cotizadas · **Planeadas** · **Por agendar** · Ejecutadas · Desviación · Avance · Estado |
+
+* **Planeadas** = suma de las horas de las tareas. **Por agendar** = cotizadas − planeadas.
+* Verde si queda espacio, gris en 0 y rojo con signo menos si las tareas pasan lo cotizado. No bloquea ni avisa a nadie.
+* **Total del proyecto** = horas vendidas − planeadas. Es el mismo número que «N h disp.» de la tarjeta Presupuesto.
+* **Cotizadas por entregable:** sus horas aprobadas. Si no tiene, la suma de sus tareas (como en #242).
+* **Sin horas aprobadas** en el entregable, o por rol en el proyecto, «Por agendar» muestra «—»: no hay con qué comparar. El espacio se ve en el total.
+* Un entregable con horas aprobadas y sin tareas también sale, con todo su espacio por agendar.
+* **Fee mensual:** todo es del mes que se está viendo. Con «todos los meses», «Por agendar» muestra «—».
+* Las **horas no facturables** (#243) no entran en estas columnas: van aparte.
+
+Prototipo: `tasks/roleBag.ts` (`serviceHoursRows`) y `ProjectsView.tsx` (`rolesBreakdown`, `serviceRows` y `ToScheduleHours`).
+
+### 40.2 Lista de tareas sin círculo
+
+* Proyecto › Tareas ya no tiene el círculo a la izquierda. El estado se cambia con el desplegable de la fila o dentro de la tarea.
+* El nombre de la tarea es un botón: abre el detalle, también con el teclado.
+* En producción, quitarlo también de Tareas › Mis tareas y Siguiendo: quien solo sigue una tarea no la completa.
+
+Prototipo: `projects/ProjectTasksTab.tsx`.
+
+### 40.3 Qué ve quien solo tiene una tarea (aclara §39.4)
+
+Probado por Pao en producción el 22 Dic con una colaboradora.
+
+| Relación con la tarea | Dónde la ve | ¿Ve el proyecto? |
+|---|---|---|
+| Colaborador (la hace), Project Lead o revisor | Mi Día y Tareas › Mis tareas | No |
+| Seguidor | Tareas › Siguiendo, sin urgencia | No |
+| Ninguna | No la ve ni la puede abrir | No |
+| Responsable del proyecto | Todas las del proyecto | Sí, completo |
+
+* «No ve el proyecto» incluye la lista de las demás tareas y los **indicadores**: presupuesto, horas ejecutadas, avance, salud, equipo y Matriz.
+* **Producción:** la regla quedó entregada el 22 Dic en la noche (#238, versión orbit-00172-527). Falta validarla con los usuarios del equipo.
+* **Diferencia por corregir en producción:** un Colaborador puesto como responsable puede iniciar el proyecto y eliminar tareas. Debe ser solo lectura (§39.4).
+
+### 40.4 Gestión comercial como horas no facturables del fee
+
+* Va **dentro del proyecto del cliente**, como horas no facturables por rol (#243). No se crea un proyecto aparte por cliente.
+* Los proyectos «Gestión comercial» ya creados se pasan **una sola vez** al fee de su cliente: un entregable más, «Gestión comercial», con sus tareas, sin horas cotizadas ni vendidas, y sus horas como no facturables del rol Comercial, por mes. Cuando todo está en su sitio, el proyecto aparte se **elimina** (no tiene horas registradas ni facturas).
+* Conviene hacerlo antes de que tengan horas registradas (los fees arrancan el 4 de enero de 2027).
+* Si el cliente tiene varios fees, cada gestión comercial va en el fee al que corresponde. Danone, definido por Pao el 23 Dic: ECO-150 → ECO-131, ECO-151 → ECO-140 y ECO-152 → ECO-141. Cristar: ECO-154 → ECO-134 (Fee Creatividad 2027). Yamaha Servicios Financieros: ECO-153 → ECO-133, su único proyecto.
+
+### 40.5 Cambiar la bolsa de horas con el proyecto en curso (propuesta, por confirmar en producción)
+
+* En **Editar proyecto** se cambian las horas vendidas, las horas por rol y las no facturables, en cualquier momento. Lo hace quien puede editar el proyecto (§39.4).
+* **Fee:** se elige desde qué mes aplica («este mes» o «el próximo»). Los meses cerrados no cambian.
+* **Historial:** quién la cambió, cuándo, de cuánto a cuánto y el motivo.
+* Si la bolsa nueva queda por debajo de lo ya planeado, ECO lo dice y deja guardar.
+* Las tareas ya creadas no cambian de horas.
+* No está en el prototipo.
+
+---
+
+## 41. Incidencias del equipo al usar ECO (23 Dic 2026)
+
+Reportadas por Diego, Laura Salazar y Pao en producción.
+
+### 41.1 Nueva tarea: no perder lo escrito
+
+* Clic por fuera, la X o «Cancelar» con algo escrito: ECO pregunta «¿Salir sin crear la tarea?», con «Seguir editando» y «Salir sin crear». Al editar: «¿Salir sin guardar los cambios?».
+* Sin cambios, cierra de una vez.
+
+Prototipo: `ui/useDiscardGuard.tsx`, `NewTaskModal.tsx` y `projects/ProjectTasksTab.tsx`.
+
+### 41.2 Rol «Asistente Administrativa»
+
+* Entra al catálogo de roles, con los demás. Sale en todas las listas de rol: Servicios, alcance, horas por rol de Nuevo proyecto, tareas, perfil y Matriz.
+* Es el rol de Laura Salazar. Su nivel de acceso no cambia (Admin de sistema).
+
+Prototipo: `types.ts` (`STANDARD_UHURA_ROLES`).
+
+### 41.3 Proyectos no facturables: sin «vendido» ni «cotizado»
+
+En «Interno · no facturable», proyecto único o fee:
+
+| Donde dice | Debe decir |
+|---|---|
+| Horas vendidas, Horas cotizadas, Presupuesto | Horas estimadas |
+| Ejecución, Horas ejecutadas | Horas cargadas |
+| Rol cotizado | Rol |
+
+* **Estimadas** = lo que se planea. **Cargadas** = lo que el equipo registró. Son dos números distintos, por eso llevan dos nombres.
+* Aplica en Nuevo proyecto, **Editar proyecto**, el encabezado del proyecto, la Matriz y las tareas. Tampoco pide ni muestra valor (#242), entidad fiscal ni la tarjeta «Facturación».
+* **Editar un fee facturable** dice «Horas vendidas al mes», igual que al crearlo. Las horas por rol también se editan ahí (§40.5).
+
+Prototipo: `NewProjectModal.tsx`, `ProjectsView.tsx`, `NewTaskModal.tsx` y `projects/ProjectTasksTab.tsx`.
+
+### 41.4 «Se habilita cuando termine otra tarea»
+
+* Al crear una tarea sale como un enlace, cerrado. Al pulsarlo se abre el desplegable «Elige la tarea que debe terminar antes…», sin ninguna elegida.
+* Cada tarea elegida se quita con su X. «Quitar» las borra todas y vuelve a cerrar el campo.
+* Cambia §34.21: en fee ya no empieza abierto.
+
+Prototipo: `tasks/DependsOnPicker.tsx`.
+
+### 41.5 Nuevo proyecto: razón social con nombre y NIT
+
+* Al elegir el cliente queda puesta su razón social principal, con su nombre y su NIT: «Uhura Group S.A.S. · NIT 901.882.341-0». No se escribe «La principal del cliente».
+* Si tiene varias, salen todas con el mismo formato y la principal dice «(principal)».
+* Sin NIT: «{Razón social} · NIT por completar». Sin razones sociales: «Este cliente no tiene razón social».
+
+Prototipo: `NewProjectModal.tsx`.
+
+### 41.6 Avisos de revisión
+
+* Nadie recibe avisos de lo que hace él mismo. Si quien entrega es también quien revisa, no hay aviso.
+* Todo aviso de una tarea abre **esa tarea**, no una pantalla de aprobaciones.
+
+Prototipo: `TaskFlowPrototype.tsx` (aviso al entregar).
+
+### 41.7 Archivar y reactivar clientes
+
+En producción existe el filtro «Archivados», pero no hay cómo archivar un cliente ni cómo reactivarlo (revisado el 23 Dic).
+
+| | Archivar | Reactivar |
+|---|---|---|
+| Dónde | Ficha del cliente y menú «⋯» de la tarjeta | Ficha del cliente, menú «⋯» y «Cuentas archivadas» |
+| Qué pasa | Sale de la lista, del conteo y de los selectores de Nuevo proyecto y Nueva tarea | Vuelve como «Activo», con todo su historial |
+
+* **No borra nada:** proyectos, horas, facturas, razones sociales, NIT y contactos se conservan. La ficha se puede abrir en lectura desde «Archivados».
+* **Con proyectos sin cerrar no se archiva:** ECO dice cuántos faltan por cerrar o archivar. Cuenta todos, también los que la persona no ve.
+* **Quién:** Dirección, Comercial y admin de sistema. El cliente interno UHURA no se archiva.
+* **Negocio ganado de un cliente archivado:** al convertirlo en proyecto, el cliente se reactiva solo.
+* «Archivado» sale del desplegable de «Editar cuenta»: hay un solo camino, el que revisa los proyectos.
+* Backend: `status` del cliente (`active`, `paused`, `archived`), guardar quién y cuándo, y validar los proyectos en la API. No se pide un «Eliminar».
+
+Prototipo: `ClientArchiveDialog.tsx`, `ClientsView.tsx`, `ClientDetailView.tsx` y `auth/permissions.ts` (`canArchiveClient`).
+
+### 41.8 Integraciones: calendario del equipo y «Por conciliar» (pedido a producción; no está en el prototipo)
+
+**Google Calendar · Ausencias del equipo** (complementa §20)
+* «¿A quién corresponde?» muestra solo personas activas del Directorio, más la opción **Todo el equipo**.
+* Una reunión o capacitación de varias personas no es una ausencia (§37.2). Descuenta de la capacidad solo las **horas reales del evento**, no las 8 h del día.
+* Si esa reunión ya existe como tarea de ECO con «Todo el equipo», el evento se ignora, para no descontar dos veces.
+* ⚠ Propuesta sin confirmar: un título que no es vacaciones, incapacidad, permiso ni medio día no descuenta nada hasta que alguien lo confirme. Hoy sigue vigente §20.2 (8 h).
+
+**Alegra · Por conciliar**
+* Botón **«No va en ECO»** en cada NIT y en cada factura, con opción de deshacer. Sale de la lista y del conteo. La factura sigue sumando en lo facturado de la empresa.
+
+### 41.9 Timer y tiempo registrado
+
+**El reloj no se atrasa**
+* El reloj en pantalla se calcula con la hora real: `acumulado + (ahora − inicio del tramo)`. No se suma «1 por segundo»: con la pestaña en segundo plano o el computador suspendido, el navegador frena la cuenta y el reloj muestra menos (Diego veía 16 minutos y eran 45).
+* Al volver a la pestaña se pone al día de una vez. Lo que vale es lo que guarda el servidor.
+* Iniciar, pausar y reanudar se ven igual, y al tiempo, en el detalle de la tarea, el encabezado y las listas, sin recargar.
+* Pausar, reanudar o registrar deja a la persona donde estaba. La dirección de regreso nunca es la de una acción (`/timer/iniciar/{id}/`).
+* Lo que dice el botón «Registrar X» es lo que se guarda, aunque la ventana quede abierta un rato.
+
+**El tiempo se lee en horas y minutos**
+* Lo que una persona cargó, lo ejecutado y lo disponible de una tarea se muestran como «8 min» o «1 h 25 min», no como «0.14h» ni «1.42h». Entre 0 y medio minuto: «menos de 1 min».
+* Aplica en el encabezado («Hoy»), Mi Día, «Cerrar mi día», Mi capacidad, el detalle de la tarea (horas, actividad y tiempo registrado) y al corregir un registro, que se edita con horas y minutos aparte.
+* Los totales de proyecto, Matriz y Dirección y Finanzas siguen en horas con un decimal.
+* Backend: guardar segundos (`duration_seconds`) y redondear solo al mostrar.
+
+**«Cargar horas» empieza en 0**
+* Cambia nuestra regla inicial, que traía 1 h. Horas y minutos empiezan en 0 y no se puede guardar hasta escribir un tiempo.
+
+Prototipo: `TaskFlowPrototype.tsx` (timer), `utils/formatters.ts` (`formatWorkedTime`), `ManualTimeLogModal.tsx`, `TaskDetailModal.tsx`, `TaskflowHeader.tsx`, `MiDiaView.tsx`, `CapacityView.tsx`, `time/DayCloseModal.tsx` y `MobileTimerMiniPlayer.tsx`.
+
+### 41.10 Alerta al 80 % de las horas: que le llegue a alguien (pedido a producción; no está en el prototipo)
+
+* Hoy, al 80 % de sus horas, el proyecto queda marcado en «Alerta» en Dirección y Finanzas, pero no le llega un aviso a nadie.
+* Al llegar al **80 %**, ECO avisa por **campana y correo** al **Responsable de cliente** y a quienes estén en **«Responsables del proyecto»**.
+* En un fee, el 80 % es sobre la bolsa de horas del mes. Un solo aviso por proyecto; en un fee, uno por mes.
+* El aviso dice el proyecto, el cliente y las horas usadas de las vendidas, y abre ese proyecto. El correo se activa y se edita en Sistema › Correos.
+* Pedido en el ticket #203 el 23 Dic 2026.
+
+---
+
+## 42. Capacitación en video para personas nuevas (28 Dic 2026) — aprobado por Pao
+
+Módulo nuevo **Experiencia › Capacitación**. Uhura carga videos por tema; a la persona nueva se le habilitan solos y Administración ve en Equipo & Accesos si los terminó. Es **distinto de la inducción** (§36): la inducción son las guías de cada pantalla y conserva su propia cuenta.
+
+### 42.1 Reglas
+1. **Temas y videos.** Cada tema tiene nombre, descripción, sus videos en orden, «Obligatorio», «Para quién es» (§42.7) y «Publicado». En borrador o sin videos, el equipo no lo ve.
+2. **Se habilita sola** al invitar a una persona. A quien ya estaba, se le habilita desde Equipo, en sus «Primeros pasos» («Habilitar») o a varias a la vez («Habilitar a varias personas»), y se le puede quitar sin borrar lo que ya vio. Si se le vuelve a habilitar a alguien que ya vio todo, queda «Terminada» de una vez.
+3. **Un video cuenta como visto** al llegar al 90 % sin saltarse partes. Si adelanta, ECO avisa y ofrece volver al punto donde iba. Se guarda dónde quedó para retomar ahí.
+4. **Con un enlace** (YouTube, Vimeo, Loom o Drive) ECO no puede medirlo: la persona marca «Ya lo vi», y en el detalle dice «Marcado por la persona». Por eso se recomienda subir el archivo.
+5. **Termina** al ver todos los videos de los temas obligatorios publicados. Se guarda la fecha y sigue «Terminada» aunque después se agreguen, cambien o eliminen videos. Si se quita el único video que le faltaba a alguien, queda «Terminada».
+6. **Avisos en la campana:** a la persona, «Tu capacitación está lista», cuando la tiene habilitada, ya tiene nivel de acceso y hay videos obligatorios para ella. Si falta algo de eso, el aviso sale cuando se cumpla (por ejemplo, al publicar el primer video); a quien administra cuando alguien termina (abre Equipo & Accesos); y los de los puntos 8 y 9.
+7. **Mi Día** muestra «Tus primeros pasos» (§42.6) hasta terminar. Si ya había terminado y hay videos nuevos, dice «Hay contenido nuevo para ti».
+8. **Videos nuevos para quien ya terminó.** Si se publica un video en un tema obligatorio, o se publica un tema obligatorio, a quien ya había terminado le llega «Hay contenido nuevo en tu capacitación». Conserva «Terminada» y su fecha, y en Equipo vuelve a faltarle un paso, con «1 video nuevo por ver» en el detalle, hasta que lo vea. Los temas de consulta, los borradores y los cambios de orden o de nombre no avisan.
+9. **Recordar.** Quien administra puede recordar a una persona («Recordar») o a todas las que tienen videos por ver («Recordar a pendientes (n)»). El aviso dice cuántos faltan y cuál sigue. Máximo uno al día por persona; el día en que se le habilita cuenta como avisado. No se envía solo.
+10. Los avisos de videos nuevos y los recordatorios reemplazan al anterior del mismo tipo: no se acumulan en la campana.
+
+### 42.2 Quién puede
+| Nivel | Ver los temas | Crear, editar, ordenar y eliminar · habilitar, recordar o quitar |
+|---|---|---|
+| Administrativa y Administrador del sistema | Sí, también borradores | Sí |
+| Los demás niveles | Sí, los publicados | No |
+| Pendiente de aprobación | No | No |
+
+El avance de cada persona se ve en Equipo & Accesos, con los permisos que ya tiene ese módulo.
+
+### 42.3 Datos
+- `training_topic`: título, descripción, obligatorio, roles (vacío = todo el equipo), publicado, orden.
+- `training_video`: tema, título, descripción, duración, orden y origen (archivo o enlace).
+- `training_progress` (persona + video): segundo más lejano sin saltos, última posición, fecha de visto y si lo midió ECO o lo marcó la persona.
+- `training_enrollment` (persona): fecha en que se habilitó, fecha en que terminó y fecha del último recordatorio. Los videos nuevos no se guardan: se calculan (obligatorios publicados sin ver de quien ya terminó).
+- El servidor valida el avance y los permisos. Cada persona solo escribe su propio avance.
+- Los archivos van en almacenamiento privado, con enlaces temporales y solo para usuarios de ECO. En el prototipo el límite es de 500 MB por video.
+
+### 42.4 Equipo & Accesos: columna «Primeros pasos»
+Pedido de Pao (28 Dic 2026): dos columnas con estados, fechas, conteos y enlaces por fila eran demasiado para leer. **Reemplaza la columna «Inducción»** (§35 y §36) y la de Capacitación. Los tres procesos conservan sus datos y sus reglas; solo cambia cómo se muestran.
+
+- **En la tabla, una sola lectura por persona:** «Al día», «Falta 1 paso» o «Faltan N pasos». Al pasar el mouse dice cuáles. Las personas inactivas muestran «—».
+- **Pasos que cuentan:** bienvenida (§36), inducción (§35 y §36.9) y capacitación, esta última solo si la tiene habilitada y hay videos obligatorios publicados para esa persona. La inducción está completa si alguien la marcó o si terminó todas las guías de los módulos a los que tiene acceso. Los videos nuevos por ver cuentan como paso pendiente.
+- **Al tocarla se abre «Primeros pasos de {persona}»**, con una fila por proceso y máximo una acción en cada una: inducción («Marcar completa» o «Desmarcar») y capacitación («Habilitar» o «Recordar»). «Ver videos» despliega lo visto por tema y «Quitar capacitación».
+- **«Desmarcar» la inducción:** si la persona ya había hecho todas las guías, quedan todas por repetir. Si solo la habían marcado a mano, conserva las que hizo.
+- **Sin nivel de acceso** («Observador» recién invitado): no se le puede recordar la capacitación, porque todavía no puede abrirla.
+- **Un solo filtro** en vez de dos: con pasos pendientes, al día, bienvenida pendiente, inducción pendiente, capacitación pendiente y capacitación sin habilitar, cada uno con su número.
+- **Sobre la tabla**, solo para quien administra la capacitación: «14 sin habilitar · 2 con videos por ver», «Recordar a pendientes (n)» y «Habilitar a varias personas», con una lista para elegir a todas o a algunas.
+
+### 42.5 Por definir ⚠
+- Lista real de temas y videos. Los del prototipo son de ejemplo y **no** van a producción.
+- Qué temas necesita cada rol (Laura y los líderes).
+- Dónde se guardan los archivos y su costo (Indunova).
+- Si el tiempo de capacitación se registra como horas y en qué proyecto interno.
+- Si hay plazo para terminar, y si el recordatorio también llega por correo. Hoy no hay plazo y el recordatorio va solo a la campana.
+
+### 42.6 Un solo recorrido para quien entra nuevo
+Pedido de Pao (28 Dic 2026): «Lanzar bienvenida al equipo» ya cumplió su función. ECO debe recibir solo a cada persona nueva, sin que nadie active nada.
+
+1. **Invitar.** Se invita desde Equipo & Accesos y la capacitación queda habilitada (§42.1).
+2. **Primer ingreso.** Si `welcome_completed_at` está vacío, salen las pantallas de bienvenida (§36.6). Quien ya la hizo no la vuelve a ver.
+3. **Mi Día, «Tus primeros pasos».** Muestra bienvenida, inducción y capacitación (solo si cuenta como paso, §42.4), con lo terminado marcado, lo que sigue («Sigue la guía de Proyectos») y un solo botón, «Seguir». Primero van las guías, en su orden, y después los videos. Reemplaza la tarjeta «Tu capacitación».
+4. **Al terminar** desaparece la tarjeta y en Equipo & Accesos dice «Al día». Son los mismos pasos y nombres que ve Administración (§42.4).
+5. **Le sale a cualquiera con pasos pendientes**, no solo a personas nuevas: por ejemplo, a quien ya estaba y no terminó sus guías.
+6. **Radar del equipo.** Cuando la persona termina la bienvenida, a los demás les sale «Llegó {persona} · Dale la bienvenida y conoce su ficha», que abre su Ficha humana. Dura 7 días y solo aplica si su fecha de ingreso a Uhura es de hace menos de 60. No se usa la fecha de creación del usuario: el equipo que ya estaba tiene usuarios recientes y saldría como nuevo. A ella misma no le sale.
+7. **Carnet.** Sin «#N en llegar». «En Uhura desde» pasa a «En la Colonia desde», con la fecha de ingreso.
+8. **Rol por definir.** Mientras no se le asigne un rol, ECO dice «Rol por definir». No muestra «Member», «Admin» ni «Viewer», que son el acceso inicial.
+9. **Nivel de acceso sin definir.** En el perfil dice «Elige un nivel». Guardar otros datos no le asigna ninguno.
+10. **Al publicar el cambio:** quien ya hizo la bienvenida no la vuelve a ver, y quien la tiene pendiente desde el lanzamiento la ve al entrar.
+
+**Se retira:** «Lanzar bienvenida al equipo» y su ventana, la franja «Bienvenida lanzada el…», «La Colonia en vivo», `org.welcome_launch_at`, `org.welcome_launch_excluded_user_ids` y `welcome_arrival_number`.
+**Dato que se usa:** la fecha de ingreso que ya existe en el perfil. Al invitar, queda la del día y se puede cambiar.
+
+### 42.7 «Para quién es»: todo el equipo o algunos roles
+Aprobado por Pao (28 Dic 2026). Se elige en el **tema**, no en cada video: los videos heredan lo del tema.
+
+1. **Opciones:** «Todo el equipo» (por defecto) o «Algunos roles», con uno o varios roles profesionales. Al lado de cada rol dice cuántas personas activas lo tienen. Solo aplica a temas obligatorios; lo de consulta es para todos.
+2. **Cuenta** para quien tenga al menos uno de los roles vigentes del tema. A los demás les queda «De consulta»: lo pueden ver, pero no suma a su avance ni les avisa.
+3. **Orden para cada persona:** primero lo obligatorio de todo el equipo, después lo de su rol («Para tu rol») y al final lo de consulta.
+4. **Al publicar un video** en un tema de un rol, el aviso de §42.1 (punto 8) solo les llega a las personas de ese rol que ya habían terminado. Quien no ha terminado lo ve en su lista, sin aviso.
+5. **Al asignar o cambiar el rol** de alguien con la capacitación habilitada, se le suman los temas de su rol y le llega «Se sumaron videos a tu capacitación». Conserva lo que ya vio y, si ya había terminado, su fecha. Lo del rol anterior le queda de consulta. Si con el cambio ya no le falta nada, queda «Terminada».
+6. **Sin rol asignado** («Rol por definir», §42.6) solo le cuenta lo de todo el equipo.
+7. **Se usa el rol y no el área:** el rol sale de una lista única; el área es texto libre. Para un área completa se marcan todos sus roles.
+8. En Equipo & Accesos, los pendientes, los filtros y los recordatorios usan los temas de cada persona. En «Ver videos», los de su rol dicen «Para su rol».
+
+Referencia en el prototipo: `components/taskflow/training/` (reglas y prueba en `trainingRules.ts` y `trainingRules.test.ts`), `onboarding/firstSteps.ts`, `onboarding/FirstStepsDialog.tsx`, `onboarding/FirstStepsCard.tsx`, `onboarding/welcome.ts`, prueba en `onboarding/firstSteps.test.ts`, `UsersView.tsx`, `MiDiaView.tsx` y `auth/permissions.ts`.

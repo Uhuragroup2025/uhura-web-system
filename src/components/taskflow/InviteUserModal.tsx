@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { UserItem, UserRole } from './types';
 import { X, Mail, Shield, User, Check } from 'lucide-react';
+import { joinedLabel } from './onboarding/welcome';
 
 interface InviteUserModalProps {
   isOpen: boolean;
@@ -42,7 +43,9 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
       role,
       status: 'Invited',
       tasksCount: 0,
-      joinedDate: 'Today'
+      joinedDate: joinedLabel(new Date()),
+      // «Colaborador» entra con su nivel de acceso; a los otros se les asigna después en su perfil
+      ...(role === 'Member' ? { accessLevel: 'collaborator' as const } : {})
     };
 
     onAddUser(newUser);
@@ -122,6 +125,8 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
               ))}
             </div>
           </div>
+
+          <p className="text-xs text-[#64748b] leading-relaxed">Al entrar por primera vez, verá la bienvenida, las guías y su capacitación. No tienes que activar nada.</p>
 
           <div className="pt-4 flex items-center justify-end gap-3 border-t border-[#f1f5f9]">
             <button

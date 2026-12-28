@@ -26,7 +26,8 @@ import {
   Sun,
   Moon,
   CalendarCheck,
-  TreePine
+  TreePine,
+  GraduationCap
 } from 'lucide-react';
 
 interface TaskflowSidebarProps {
@@ -107,7 +108,8 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
 
   const hasOperacion = canMiDia || canProyectos || canTareas || canCapacidad;
   const hasComercial = canFinanzas || canNewBusiness || canClientes || canPlantillas;
-  const hasExperiencia = canColonia;
+  const canCapacitacion = canAccessModule(currentUser, 'capacitacion');
+  const hasExperiencia = canColonia || canCapacitacion;
   const hasSistema = canUsuarios;
   const canCostos = canAccessModule(currentUser, 'costos-operacion');
 
@@ -404,6 +406,24 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                     <div className="flex items-center gap-2.5">
                       <TreePine className="w-3.5 h-3.5 text-[#8a4dff]" />
                       {!collapsed && <span>La Colonia</span>}
+                    </div>
+                  </button>
+                )}
+
+                {/* Capacitación (§42) */}
+                {canCapacitacion && (
+                  <button
+                    data-tour="nav-capacitacion" onClick={() => onSelectView('capacitacion')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                      currentView === 'capacitacion'
+                        ? 'bg-[#1e113a] text-white font-semibold'
+                        : 'text-[#c9b7ff]/80 hover:bg-[#160c2b] hover:text-white'
+                    }`}
+                    title="Capacitación"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <GraduationCap className="w-3.5 h-3.5 text-[#8a4dff]" />
+                      {!collapsed && <span>Capacitación</span>}
                     </div>
                   </button>
                 )}

@@ -35,7 +35,8 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'tareas': { allowedActions: ['view', 'edit'], scope: 'assigned' },
     'timesheets': { allowedActions: ['view', 'create', 'edit'], scope: 'own' },
     'capacidad': { allowedActions: ['view'], scope: 'own' },
-    'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' }
+    'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view'], scope: 'own' }
     // Sin acceso a Clientes, New Business, Catálogo ni Administración
   },
 
@@ -51,7 +52,8 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'clientes': { allowedActions: ['view'], scope: 'team' },
     'new-business': { allowedActions: ['view', 'create', 'edit'], scope: 'team' },
     'plantillas-producto': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
-    'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' }
+    'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view'], scope: 'own' }
     // Sin acceso a Administración ni Finanzas globales
   },
 
@@ -66,6 +68,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'new-business': { allowedActions: ['view', 'create', 'edit'], scope: 'accounts' },
     'plantillas-producto': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view'], scope: 'own' },
     'direccion-finanzas': { allowedActions: ['view'], scope: 'all' }
   },
 
@@ -83,6 +86,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'new-business': { allowedActions: ['view', 'create', 'edit', 'approve'], scope: 'all' },
     'plantillas-producto': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view'], scope: 'own' },
     'direccion-finanzas': { allowedActions: ['view', 'edit'], scope: 'all' }
   },
 
@@ -96,6 +100,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'clientes': { allowedActions: ['view', 'edit'], scope: 'all' },
     'new-business': { allowedActions: ['view', 'edit'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view', 'create', 'edit'], scope: 'all' }, // carga los temas y videos (§42)
     'costos-operacion': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     // Equipo & Accesos en lectura (como en producción): abre perfiles para registrar salarios con su permiso aparte
     'administracion': { allowedActions: ['view'], scope: 'all' }
@@ -113,6 +118,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'new-business': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'plantillas-producto': { allowedActions: ['view', 'create', 'edit'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view'], scope: 'own' },
     'costos-operacion': { allowedActions: ['view'], scope: 'all' },
     'administracion': { allowedActions: ['view'], scope: 'all' },
     'direccion-finanzas': { allowedActions: ['view', 'edit'], scope: 'all' }
@@ -129,6 +135,7 @@ export const ROLE_PERMISSIONS_MATRIX: Record<
     'new-business': { allowedActions: ['view', 'create', 'edit', 'administer'], scope: 'all' },
     'plantillas-producto': { allowedActions: ['view', 'create', 'edit', 'administer'], scope: 'all' },
     'la-colonia': { allowedActions: ['view', 'edit'], scope: 'own' },
+    'capacitacion': { allowedActions: ['view', 'create', 'edit'], scope: 'all' }, // carga los temas y videos (§42)
     'costos-operacion': { allowedActions: ['view', 'create', 'edit', 'administer'], scope: 'all' },
     'administracion': { allowedActions: ['view', 'create', 'edit', 'administer'], scope: 'all' },
     'direccion-finanzas': { allowedActions: ['view', 'edit', 'administer'], scope: 'all' }
@@ -175,6 +182,8 @@ export function viewToModule(view: OrbitView | string): OrbitModule {
     case 'la-colonia':
     case 'el-muro':
       return 'la-colonia';
+    case 'capacitacion':
+      return 'capacitacion';
     case 'usuarios':
     case 'config-roles':
     case 'config-permisos':
@@ -225,6 +234,7 @@ function isOrbitModule(val: string): val is OrbitModule {
     'new-business',
     'plantillas-producto',
     'la-colonia',
+    'capacitacion',
     'costos-operacion',
     'direccion-finanzas',
     'administracion'
@@ -386,6 +396,13 @@ export function canManageProject(
 ): boolean {
   if (!user) return true;
   return can(user, 'edit', 'proyectos') && reachesProject(user, project);
+}
+
+/** Archivar y reactivar clientes (§41.7): Dirección, Comercial y admin de sistema. El cliente interno no se archiva. */
+export function canArchiveClient(user: UserItem | null | undefined, client?: { isInternal?: boolean } | null): boolean {
+  if (client?.isInternal) return false;
+  if (!user) return true;
+  return ['executive', 'commercial', 'system_admin'].includes(getUserAccessLevel(user));
 }
 
 /** ¿Ve la tarea? Si ve el proyecto completo o si está en ella (§39.4). */

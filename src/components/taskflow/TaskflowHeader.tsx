@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, Menu, X, LogOut, ShieldAlert, Sparkles, Check, ChevronDown, ExternalLink, Clock, Play, Pause, Square, Building2, Search, ArrowRight, PanelLeftClose, PanelLeftOpen, User, Edit3, Plus, Volume2, VolumeX } from 'lucide-react';
+import { formatWorkedTime } from '../../utils/formatters';
 import { isNotificationSoundOn, playNotificationSound, setNotificationSoundOn } from './notificationSound';
 import { SessionClosedOverlay, requestLogout } from './auth/SessionClosedOverlay';
 import { orbitOperationalAlerts } from './mockData';
@@ -323,7 +324,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               />
             </div>
             <span className="text-xs font-mono font-bold text-[#0f172a] leading-none whitespace-nowrap">
-              {loggedHoursToday.toFixed(1)}h
+              {formatWorkedTime(loggedHoursToday)}
             </span>
           </button>
 
@@ -340,7 +341,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               groupedToday.set(key, {
                 taskId: matched?.id || l.taskId,
                 title: matched?.title || l.taskTitle || 'Registro de tiempo',
-                hours: Number(((prev?.hours || 0) + hrs).toFixed(1))
+                hours: (prev?.hours || 0) + hrs
               });
             });
             const todayEntries = Array.from(groupedToday.values());
@@ -353,7 +354,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                     <h4 className="text-xs font-bold text-[#0f172a]">Tiempos de hoy</h4>
                   </div>
                   <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-[#f2ecfb] text-[#501f92]">
-                    {loggedHoursToday.toFixed(1)}h
+                    {formatWorkedTime(loggedHoursToday)}
                   </span>
                 </div>
 
@@ -379,7 +380,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                           {entry.title}
                         </span>
                         <span className="font-mono text-[11px] font-bold text-[#501f92] bg-white px-2 py-0.5 rounded-lg border border-[#e2e8f0] shrink-0">
-                          {entry.hours.toFixed(1)}h
+                          {formatWorkedTime(entry.hours)}
                         </span>
                       </button>
                     ))}
@@ -622,7 +623,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               </p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-[10px] text-[#6b7280] font-medium leading-tight whitespace-nowrap">
-                  {userRoleLabel(currentUser, 'Product Lead')}
+                  {userRoleLabel(currentUser)}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.2 rounded-full font-semibold uppercase tracking-wider bg-[#f3e8ff] text-[#6b21a8]">
                   {ACCESS_LEVEL_LABEL_ES[currentUser?.accessLevel || 'leader'] || currentUser?.accessLevel}

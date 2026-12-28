@@ -17,5 +17,7 @@ export const userRoleLabel = (u?: RoleSource | null, fallback = ''): string => {
   if (!u) return fallback;
   const many = (u.officialRoles && u.officialRoles.length > 1 ? u.officialRoles : u.professionalRoles && u.professionalRoles.length > 1 ? u.professionalRoles : null);
   if (many) return many.join(' / ');
-  return String(u.officialRole || u.professionalRole || u.jobTitle || u.role || fallback);
+  // «Member», «Admin» y «Viewer» son el acceso inicial de una persona invitada, no su rol
+  const role = ['Member', 'Admin', 'Viewer'].includes(String(u.role)) ? fallback || 'Rol por definir' : u.role;
+  return String(u.officialRole || u.professionalRole || u.jobTitle || role || fallback);
 };

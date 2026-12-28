@@ -32,7 +32,6 @@ import {
   Filter,
   AlertTriangle,
   Clock,
-  CheckCircle2,
   Play,
   Pause,
   Layers,
@@ -70,6 +69,7 @@ import { dependencyIdsOf, isTaskFinished } from '../tasks/taskDependencies';
 import { ProjectDependenciesSection } from './ProjectDependenciesSection';
 import { TimerControls } from '../time/TimerControls';
 import { useSubmitOnce } from '../ui/useSubmitOnce';
+import { useDiscardGuard } from '../ui/useDiscardGuard';
 import { taskDeleteBlock } from '../deletePermissions';
 import { userRoleLabel } from '../userRoleLabel';
 import { todayLocalIso } from '../schedule/scheduleEngine';
@@ -289,6 +289,8 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     setDeliverablePendingDelete(null);
   };
   const [quickBlockReason, setQuickBlockReason] = useState('');
+  /** No facturable: nada de «cotizado» ni «vendido» (§41.3). */
+  const internalProject = isInternalProject(project);
 
   // Entregables del proyecto
   const deliverables = useMemo(() => {
@@ -513,7 +515,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
     !formTitle.trim() ? 'el título' : '',
     !formDeliverableId ? 'el entregable' : '',
     !formLeadId ? 'el Project Lead' : '',
-    !formRoleId ? 'el rol cotizado' : '',
+    !formRoleId ? (internalProject ? 'el rol' : 'el rol cotizado') : '',
     !formStartDate ? 'la fecha de inicio' : '',
     !formTargetDate ? 'la fecha de entrega' : '',
     formStartDate && formTargetDate && formTargetDate < formStartDate ? 'una fecha de entrega posterior al inicio' : ''
@@ -521,6 +523,13 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   const missingField = (empty: boolean) => taskFormAttempted && empty;
 
   const { busy, claim } = useSubmitOnce(); // evita el doble guardado (§34.17)
+  // Un clic por fuera no borra lo escrito (§41.1)
+  const taskGuard = useDiscardGuard({
+    isOpen: isTaskModalOpen,
+    onClose: () => setIsTaskModalOpen(false),
+    title: editingTask ? '¿Salir sin guardar los cambios?' : '¿Salir sin crear la tarea?',
+    discardLabel: editingTask ? 'Salir sin guardar' : 'Salir sin crear'
+  });
   // Rol ↔ persona (27 Nov 2026), igual que «Nueva tarea» de Tareas:
   // elegir el rol pone a la persona de ese rol con más espacio; elegir la persona pone su rol.
   const handleRolePick = (roleId: string) => {
@@ -987,37 +996,20 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                         >
                           {/* Col 1: Título, Flags y Rol Presupuestado */}
                           <div className="flex items-start gap-3 min-w-[280px] flex-1">
-                            <button
-                              onClick={(e) => {
-                                // §15.3: el estado solo se mueve con el botón de la tarea (Entregar, Aprobar, Pedir ajustes)
-                                e.stopPropagation();
-                                onOpenTaskDetail?.(task);
-                              }}
-                              className={`w-5 h-5 rounded-lg border mt-0.5 flex items-center justify-center transition-colors ${
-                                canonicalStatus === 'completed'
-                                  ? 'bg-[#10b981] border-[#10b981] text-white'
-                                  : 'border-[#cbd5e1] hover:border-[#501f92] text-transparent'
-                              }`}
-                              title={
-                                canonicalStatus === 'completed'
-                                  ? 'Terminada · abrir la tarea'
-                                  : 'Abrir la tarea para entregarla'
-                              }
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            </button>
-
                             <div className="space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span
-                                  className={`text-xs font-bold ${
+                                <button
+                                  type="button"
+                                  // Sin círculo (§40.2): el nombre abre la tarea y el estado se ve en su columna
+                                  onClick={(ev) => { ev.stopPropagation(); onOpenTaskDetail?.(task); }}
+                                  className={`text-xs font-bold text-left cursor-pointer ${
                                     canonicalStatus === 'completed'
                                       ? 'line-through text-[#94a3b8]'
                                       : 'text-[#0f172a]'
                                   }`}
                                 >
                                   {task.title}
-                                </span>
+                                </button>
 
                                 {/* Rol Cotizado de Imputación */}
                                 <span className="px-2 py-0.5 rounded-lg bg-[#f1f5f9] text-[#475569] text-[10px] font-bold border border-[#e2e8f0]">
@@ -1387,7 +1379,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
       {isTaskModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090513]/70 backdrop-blur-xs animate-in fade-in duration-200"
-          onClick={(e) => { if (e.target === e.currentTarget) setIsTaskModalOpen(false); }}
+          onClick={(e) => { if (e.target === e.currentTarget) taskGuard.requestClose(); }}
         >
           {/* Mismo modal que «Nueva tarea» de Tareas (27 Nov 2026): encabezado morado, mismo orden y mismos nombres.
               Aquí el cliente y el proyecto ya vienen dados porque la tarea se crea dentro del proyecto. */}
@@ -1406,7 +1398,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setIsTaskModalOpen(false)}
+                onClick={taskGuard.requestClose}
                 className="text-white/60 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
                 aria-label="Cerrar"
               >
@@ -1414,7 +1406,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
               </button>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar">
+            <div onChangeCapture={taskGuard.markDirty} className="p-5 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar">
             <div className="space-y-4 text-xs">
               {/* 1. Cliente y proyecto: fijos, porque la tarea se crea dentro del proyecto */}
               <div className="p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-3">
@@ -1578,7 +1570,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                   <div>
                     <label htmlFor="pt-rol" className="block font-bold text-[#0f172a] text-[11px] mb-1 flex items-center gap-1.5">
                       <Briefcase className="w-3.5 h-3.5 text-[#0284c7]" />
-                      <span>Rol cotizado *</span>
+                      <span>{internalProject ? 'Rol *' : 'Rol cotizado *'}</span>
                     </label>
                     <select
                       id="pt-rol"
@@ -1748,7 +1740,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label htmlFor="pt-horas" className="block font-bold text-[#0f172a] mb-1">
-                    Horas cotizadas *
+                    {internalProject ? 'Horas estimadas *' : 'Horas cotizadas *'}
                   </label>
                   <div className="relative">
                     <Clock className="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1831,7 +1823,6 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
                 options={tasks.filter((t) => !isTaskFinished(t) && t.id !== editingTask?.id)}
                 value={formDependsOn}
                 onChange={setFormDependsOn}
-                emphasize={project.projectType === 'fee_monthly'}
                 idPrefix="pt-dependencia"
               />
 
@@ -1898,7 +1889,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#f1f5f9]">
               <button
                 type="button"
-                onClick={() => setIsTaskModalOpen(false)}
+                onClick={taskGuard.requestClose}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
               >
                 Cancelar
@@ -1975,6 +1966,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
           {replanNotice}
         </div>
       )}
+      {taskGuard.dialog}
       {deliverablePendingDelete && (() => {
         const delTasks = tasks.filter((t) => t.deliverableId === deliverablePendingDelete.id);
         const withHours = delTasks.filter((t) => (t.consumedSeconds || 0) > 0);
