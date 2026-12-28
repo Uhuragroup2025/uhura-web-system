@@ -105,6 +105,9 @@ interface NewProjectModalProps {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** La razón social principal del cliente, o la primera si ninguna está marcada (§41.5). */
+const primaryTaxEntityId = (c?: ClientProfile): string => (c?.taxEntities?.find((t) => t.isPrimary) || c?.taxEntities?.[0])?.id || 'none';
+
 const emptyQuote = (): QuoteProposal => ({
   id: `quote-new-project-${Date.now()}`,
   opportunityId: 'new-project',
@@ -135,6 +138,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   // Paso 1 · Proyecto
   const [clientId, setClientId] = useState('');
+  /** Razón social con la que se factura: viene puesta la principal del cliente (§41.5). */
   const [taxEntityId, setTaxEntityId] = useState('none');
   const [name, setName] = useState('');
   const [accountManagerId, setAccountManagerId] = useState('');
@@ -162,17 +166,21 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [weeksOverride, setWeeksOverride] = useState<number | null>(null);
   const [endDateOverride, setEndDateOverride] = useState<string | null>(null);
 
+  // Los archivados no reciben proyectos (§41.7)
+  const openClients = clients.filter((c) => c.status !== 'archived');
   const client = clients.find((c) => c.id === clientId);
   const isFee = projectType === 'fee_monthly';
+  /** No facturable: no se vendió nada, así que no se dice «vendidas» (§41.3). */
+  const hoursLabel = nonBillable ? 'Horas estimadas' : 'Horas vendidas';
 
   // Al abrir: todo limpio, con el cliente preseleccionado si viene de la ficha del cliente
   useEffect(() => {
     if (!isOpen) return;
-    const first = clients.find((c) => c.id === preselectedClientId) || clients[0];
+    const first = openClients.find((c) => c.id === preselectedClientId) || openClients[0];
     setStep(1);
     setAttempted(false);
     setClientId(first?.id || '');
-    setTaxEntityId('none');
+    setTaxEntityId(primaryTaxEntityId(first));
     setName('');
     setAccountManagerId(first?.accountManagerId || '');
     setResponsibleNames(currentUser ? [currentUser.name] : []);
@@ -277,7 +285,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   // El alcance es opcional (§37.12); si se arma, cada tarea necesita rol y cada servicio sus semanas
   const step2Missing = [
     !nonBillable && soldHours <= 0 && (isFee ? 'las horas vendidas al mes' : 'las horas vendidas'),
-    soldHours > 0 && roleHoursTotal > soldHours + 0.05 && `que las horas por rol no pasen las vendidas (${roleHoursTotal} de ${soldHours} h)`,
+    soldHours > 0 && roleHoursTotal > soldHours + 0.05 && `que las horas por rol no pasen las ${nonBillable ? 'estimadas' : 'vendidas'} (${roleHoursTotal} de ${soldHours} h)`,
     duplicatedRole && 'un rol repetido en «Horas por rol»',
     hasScope && missingRole && 'el rol de cada tarea',
     hasScope && !isFee && scopeWeeks <= 0 && 'las semanas de cada servicio'
@@ -445,14 +453,14 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     onChange={(e) => {
                       const c = clients.find((x) => x.id === e.target.value);
                       setClientId(e.target.value);
-                      setTaxEntityId('none');
+                      setTaxEntityId(primaryTaxEntityId(c));
                       setAccountManagerId(c?.accountManagerId || '');
                       setNonBillable(Boolean(c?.isInternal));
                       setDriveFolderUrl(c?.driveFolderUrl || '');
                     }}
                     className={field}
                   >
-                    {clients.map((c) => (
+                    {openClients.map((c) => (
                       <option key={c.id} value={c.id}>{c.name}{c.isInternal ? ' (interno Uhura)' : ''}</option>
                     ))}
                   </select>
@@ -460,9 +468,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 <div>
                   <label className={label}>Razón social / NIT <span className="font-normal text-[#94a3b8]">(opcional)</span></label>
                   <select value={taxEntityId} onChange={(e) => setTaxEntityId(e.target.value)} className={field}>
-                    <option value="none">Sin asignar</option>
+                    {(client?.taxEntities || []).length === 0 && <option value="none">Este cliente no tiene razón social</option>}
                     {(client?.taxEntities || []).map((t) => (
-                      <option key={t.id} value={t.id}>{t.businessName}{t.nit ? ` · ${t.nit}` : ''}</option>
+                      <option key={t.id} value={t.id}>{t.businessName} · {t.nit ? `NIT ${t.nit}` : 'NIT por completar'}{t.isPrimary && (client?.taxEntities || []).length > 1 ? ' (principal)' : ''}</option>
                     ))}
                   </select>
                 </div>
@@ -560,12 +568,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
             <div className="space-y-4">
               {/* Horas vendidas y horas por rol (§37.12): lo que Comercial sabe al crear el proyecto */}
               <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
-                <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><Clock className="w-4 h-4 text-[#501f92]" /> Horas aprobadas</p>
+                <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><Clock className="w-4 h-4 text-[#501f92]" /> {nonBillable ? 'Horas estimadas' : 'Horas aprobadas'}</p>
                 <div className="grid grid-cols-1 md:grid-cols-[13rem_minmax(0,1fr)] gap-x-6 gap-y-4 items-start">
                 <div>
                   <label className={label} htmlFor="np-sold">
-                    {isFee ? 'Horas vendidas al mes' : 'Horas vendidas'} {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
-                    <InfoTip label="Horas vendidas">La bolsa de horas del {isFee ? 'mes (se renueva cada ciclo)' : 'proyecto'}. Con ella se mide el consumo y la salud.</InfoTip>
+                    {hoursLabel}{isFee ? ' al mes' : ''} {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
+                    <InfoTip label={hoursLabel}>{nonBillable ? 'Las horas que se planean para el' : 'La bolsa de horas del'} {isFee ? 'mes (se renueva cada ciclo)' : 'proyecto'}. Con ella se mide el consumo y la salud.</InfoTip>
                   </label>
                   <input
                     id="np-sold"
@@ -592,7 +600,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <span className={label.replace('mb-1', '')}>
                       Horas por rol <span className="font-normal text-[#94a3b8]">(opcional{isFee ? ', al mes' : ''})</span>
-                      <InfoTip label="Horas por rol">Las horas aprobadas de cada rol. Al crear tareas, ECO muestra cuánto le queda a cada rol (guía, nunca bloqueo) y la salud del proyecto avisa si un rol se pasa.</InfoTip>
+                      <InfoTip label="Horas por rol">Las horas {nonBillable ? 'estimadas' : 'aprobadas'} de cada rol. Al crear tareas, ECO muestra cuánto le queda a cada rol (guía, nunca bloqueo) y la salud del proyecto avisa si un rol se pasa.</InfoTip>
                     </span>
                     {scopeHoursByRole.length > 0 && (
                       <button type="button" onClick={() => setRoleRows(scopeHoursByRole.map((r, i) => ({ key: `scope-${i}-${r.role}`, role: r.role, hours: String(r.hours) })))} className="text-[11px] font-bold text-[#501f92] hover:underline cursor-pointer">
@@ -638,7 +646,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       <span className={`text-[11px] font-semibold ${soldHours > 0 && roleHoursTotal > soldHours + 0.05 ? 'text-[#dc2626]' : 'text-[#64748b]'}`}>
                         {soldHours > 0
                           ? roleHoursTotal > soldHours + 0.05
-                            ? `Las horas por rol (${roleHoursTotal} h) pasan las vendidas (${soldHours} h)`
+                            ? `Las horas por rol (${roleHoursTotal} h) pasan las ${nonBillable ? 'estimadas' : 'vendidas'} (${soldHours} h)`
                             : `Repartidas ${roleHoursTotal} de ${soldHours} h${soldHours - roleHoursTotal > 0.05 ? ` · sin repartir ${Number((soldHours - roleHoursTotal).toFixed(1))} h` : ''}`
                           : `${roleHoursTotal} h por rol`}
                       </span>
@@ -755,7 +763,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <div><dt className="text-[#64748b]">Tipo</dt><dd className="font-bold text-[#0f172a]">{isFee ? 'Fee mensual' : 'Proyecto único'}{nonBillable ? ' · interno' : ''}</dd></div>
                   <div><dt className="text-[#64748b]">Inicio</dt><dd className="font-bold text-[#0f172a]">{formatDate(startDate)}</dd></div>
                   <div><dt className="text-[#64748b]">{isFee ? 'Contrato' : 'Entrega'}</dt><dd className="font-bold text-[#0f172a]">{isFee ? `${contractMonths} meses` : endDate ? formatDate(endDate) : '—'}</dd></div>
-                  <div><dt className="text-[#64748b]">Horas vendidas</dt><dd className="font-bold text-[#0f172a]">{soldHours > 0 ? soldHours : totalHours} h{isFee ? ' / mes' : ''}{roleBudgetRows.length > 0 ? ` · ${roleBudgetRows.length} rol${roleBudgetRows.length === 1 ? '' : 'es'}` : ''}</dd></div>
+                  <div><dt className="text-[#64748b]">{hoursLabel}</dt><dd className="font-bold text-[#0f172a]">{soldHours > 0 ? soldHours : totalHours} h{isFee ? ' / mes' : ''}{roleBudgetRows.length > 0 ? ` · ${roleBudgetRows.length} rol${roleBudgetRows.length === 1 ? '' : 'es'}` : ''}</dd></div>
                   <div className="col-span-2 sm:col-span-4"><dt className="text-[#64748b]">Alcance</dt><dd className="font-bold text-[#0f172a]">{hasScope ? `${quote.deliverables.length} entregables · ${taskCount} tareas · ${totalHours} h${isFee ? ' / mes' : ''}` : 'Lo arma cada líder en Proyecto › Tareas (catálogo o a la medida)'}</dd></div>
                 </dl>
                 <p className="mt-3 text-[11px] text-[#64748b]">El proyecto nace «Por iniciar». Revisa que las horas y las personas tengan sentido y luego pulsa «Iniciar proyecto»: ahí se programa cada tarea.</p>

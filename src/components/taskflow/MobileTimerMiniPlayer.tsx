@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { ActiveTimerState } from './types';
 import { Square, ChevronRight, Clock } from 'lucide-react';
 
@@ -14,24 +14,10 @@ export const MobileTimerMiniPlayer: React.FC<MobileTimerMiniPlayerProps> = ({
   onStopTimer,
   onOpenTaskDetail
 }) => {
-  const [seconds, setSeconds] = useState(0);
-
-  useEffect(() => {
-    if (!activeTimer) {
-      setSeconds(0);
-      return;
-    }
-
-    setSeconds(activeTimer.elapsedSeconds || 0);
-
-    const interval = setInterval(() => {
-      setSeconds((prev) => prev + 1);
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [activeTimer]);
-
   if (!activeTimer) return null;
+
+  // El tiempo sale del timer global: así no se atrasa y se detiene en pausa (§41.9)
+  const seconds = activeTimer.elapsedSeconds || 0;
 
   const formatTimer = (totalSecs: number) => {
     const hrs = Math.floor(totalSecs / 3600);

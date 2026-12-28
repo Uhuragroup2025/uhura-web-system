@@ -50,6 +50,7 @@ import { findBestCandidateForRole, matchesQuotedRole, hasAffineRole } from './ne
 import { InfoTip } from './ui/InfoTip';
 import { DependsOnPicker } from './tasks/DependsOnPicker';
 import { useSubmitOnce } from './ui/useSubmitOnce';
+import { useDiscardGuard } from './ui/useDiscardGuard';
 import { todayLocalIso, toBusinessDay } from './schedule/scheduleEngine';
 import { userRoleLabel } from './userRoleLabel';
 import { getUserAccessLevel } from './auth/permissions';
@@ -141,9 +142,11 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   // Extract list of all unique clients
   const availableClients = useMemo(() => {
     const set = new Set<string>();
+    // Los clientes archivados no reciben tareas (§41.7)
+    const archived = new Set(clientsList.filter((c) => c.status === 'archived').map((c) => c.name));
     clientsList.forEach((c) => set.add(c.name));
     allProjects.forEach((p) => set.add(p.clientName));
-    return Array.from(set).filter(Boolean);
+    return Array.from(set).filter((n) => Boolean(n) && !archived.has(n));
   }, [clientsList, allProjects]);
 
   // Cascading Selection State: Cliente -> Proyecto
@@ -416,6 +419,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   }, [collaborators, projectLeadName]);
 
   const { busy, claim } = useSubmitOnce(); // evita el doble guardado (§34.17)
+  const guard = useDiscardGuard({ isOpen, onClose, title: '¿Salir sin crear la tarea?', discardLabel: 'Salir sin crear' }); // §41.1
   if (!isOpen) return null;
 
   // Available templates based on serviceBase
@@ -476,7 +480,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     const missing = [
       !activeProject.id && 'el proyecto',
       !(isCustomFrente ? customFrenteText.trim() : frente) && 'el entregable',
-      !budgetedRole && !isGroupTask && 'el rol cotizado',
+      !budgetedRole && !isGroupTask && (isInternalTarget ? 'el rol' : 'el rol cotizado'),
       collaborators.length === 0 && (isInternalTarget ? 'los participantes' : 'el colaborador')
     ].filter(Boolean);
     if (missing.length) { setFormError(`Falta ${missing.join(', ')}.`); return; }
@@ -624,7 +628,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   return (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) guard.requestClose();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#090513]/70 backdrop-blur-xs animate-in fade-in duration-200"
     >
@@ -645,7 +649,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={guard.requestClose}
+            aria-label="Cerrar"
             className="text-white/60 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -653,7 +658,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto custom-scrollbar">
+        <form onSubmit={handleSubmit} onChangeCapture={guard.markDirty} className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto custom-scrollbar">
           {/* PASO 1: JERARQUÍA OBLIGATORIA (Cliente → Proyecto) */}
           <div className="p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-3">
             <div className="flex items-center justify-between">
@@ -1027,7 +1032,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-bold text-[#0f172a] text-[11px] flex items-center gap-1.5">
                     <Briefcase className="w-3.5 h-3.5 text-[#0284c7]" />
-                    <span>{isGroupTask ? 'Rol (opcional: cada quien con el suyo)' : 'Rol cotizado *'}</span>
+                    <span>{isGroupTask ? 'Rol (opcional: cada quien con el suyo)' : isInternalTarget ? 'Rol *' : 'Rol cotizado *'}</span>
                   </label>
                   <span className="text-[10px] text-[#0284c7] font-medium bg-[#f0f9ff] px-1.5 py-0.5 rounded border border-[#bae6fd]">
                     Tarifario
@@ -1042,7 +1047,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                   }))}
                   trigger={
                     <div className="w-full bg-white border border-[#cbd5e1] px-3 py-2 rounded-xl text-xs font-semibold text-[#0369a1] flex items-center justify-between cursor-pointer">
-                      <span className={`truncate ${budgetedRole ? '' : 'text-[#94a3b8] font-normal'}`}>{budgetedRole || 'Elige el rol cotizado…'}</span>
+                      <span className={`truncate ${budgetedRole ? '' : 'text-[#94a3b8] font-normal'}`}>{budgetedRole || (isInternalTarget ? 'Elige el rol…' : 'Elige el rol cotizado…')}</span>
                       <ChevronDown className="w-3.5 h-3.5 text-[#0284c7] shrink-0" />
                     </div>
                   }
@@ -1077,7 +1082,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             {/* Horas */}
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">
-                {isGroupTask ? 'Horas por persona *' : 'Horas cotizadas *'}
+                {isGroupTask ? 'Horas por persona *' : isInternalTarget ? 'Horas estimadas *' : 'Horas cotizadas *'}
               </label>
               <div className="relative">
                 <Clock className="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1153,7 +1158,6 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             options={siblingTasks}
             value={dependsOn}
             onChange={setDependsOn}
-            emphasize={activeProject.projectType === 'fee_monthly'}
             idPrefix="nt-dependencia"
           />
 
@@ -1235,7 +1239,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#e2e8f0]">
             <button
               type="button"
-              onClick={onClose}
+              onClick={guard.requestClose}
               className="px-4 py-2 rounded-xl text-xs font-bold text-[#64748b] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
             >
               Cancelar
@@ -1252,6 +1256,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           </div>
         </form>
       </div>
+      {guard.dialog}
     </div>
   );
 };

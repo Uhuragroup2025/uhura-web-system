@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { X, Flame, Plus, CheckCircle2 } from 'lucide-react';
 import type { TaskItem, TimeLog } from '../types';
 import { useMascotImage } from '../mascot/ecoMascot';
+import { formatWorkedTime } from '../../../utils/formatters';
 import { formatFriendlyDuration } from './StopTimerRegisterModal';
 import { STREAK_MIN_RATIO, streakLabel } from './dayStreak';
 
@@ -75,7 +76,7 @@ export const DayCloseModal: React.FC<Props> = ({
       ? '¡Día completo! Revisa que todo esté y lo cerramos 🎉'
       : ratio >= STREAK_MIN_RATIO
       ? 'Vas muy bien. ¿Falta algo antes de cerrar?'
-      : `Tu día está a medio cargar 🥺 Te faltan ${missingHours.toFixed(1)} h para que cuente en tu racha.`;
+      : `Tu día está a medio cargar 🥺 Te faltan ${formatWorkedTime(missingHours)} para que cuente en tu racha.`;
   const nextStreak = todayCounts ? streak : streak + 1;
 
   return (
@@ -124,7 +125,7 @@ export const DayCloseModal: React.FC<Props> = ({
                   />
                 </div>
                 <span className="text-[11px] font-mono font-bold text-[#334155] shrink-0">
-                  {loggedHours.toFixed(1)} / {targetDayHours.toFixed(1)} h
+                  {formatWorkedTime(loggedHours)} / {formatWorkedTime(targetDayHours)}
                 </span>
               </div>
             </div>

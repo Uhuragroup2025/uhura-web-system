@@ -57,6 +57,21 @@ export function formatHours(hours: number = 0): string {
   return `${safe}h`;
 }
 
+/**
+ * Tiempo trabajado (§41.9, 23 Dic 2026): se lee en horas y minutos, nunca en decimales de hora.
+ * 0,14 h → «8 min» · 1,42 h → «1 h 25 min» · 8 h → «8 h». Con algo de tiempo pero sin llegar al minuto: «menos de 1 min».
+ * Es para lo que una persona cargó o le queda. Los totales de proyecto, Matriz y Finanzas siguen en decimales.
+ */
+export function formatWorkedTime(hours: number = 0): string {
+  const safe = typeof hours === 'number' && isFinite(hours) ? Math.max(0, hours) : 0;
+  const totalMin = Math.round(safe * 60);
+  if (totalMin === 0) return safe > 0 ? 'menos de 1 min' : '0 min';
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m} min`;
+  return m > 0 ? `${h} h ${m} min` : `${h} h`;
+}
+
 const MONTHS_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 /**

@@ -14,8 +14,6 @@ interface WelcomeFlowProps {
   user: UserItem;
   /** Al tocar «Conocer ECO»: guarda las respuestas y abre Mi Día con la guía (§36). */
   onComplete: (answers: WelcomeAnswers) => void;
-  /** «Eres la persona #N en llegar a la Colonia» (efecto wow del lanzamiento, §36.6). */
-  arrival?: { n: number; total: number };
 }
 
 type Step = 'hola' | 'gustos' | 'proposito' | 'mascotas' | 'listo';
@@ -172,7 +170,7 @@ function withViewTransition(update: () => void) {
  * los gustos del perfil como opciones. Todos empiezan sin marcar. Solo los que toque se ponen blancos, suben a su
  * constelación y se guardan.
  */
-export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arrival }) => {
+export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete }) => {
   const [index, setIndex] = useState(0);
   // Opciones para tocar: solo los sugeridos (los deportes repartidos). Ninguna empieza marcada.
   const hobbyOptions = SUGGESTED_HOBBIES;
@@ -534,14 +532,10 @@ export const WelcomeFlow: React.FC<WelcomeFlowProps> = ({ user, onComplete, arri
               <div className="space-y-4 sm:space-y-6">
                 <Heading
                   title="¡Listo! Así te verá el equipo"
-                  subtitle={
-                    arrival
-                      ? `Eres la persona #${arrival.n} en llegar a la Colonia. Puedes cambiar tu carnet desde tu perfil.`
-                      : 'Tu carnet de la Colonia. Puedes cambiarlo cuando quieras desde tu perfil.'
-                  }
+                  subtitle="Ya haces parte de la Colonia. Puedes cambiar tu carnet desde tu perfil."
                 />
                 <div className="pt-12 sm:pt-10">
-                  <CarnetCard user={preview} tags={hobbies} hobbyText={hobbyText.trim()} arrival={arrival} frameRef={carnetRef} />
+                  <CarnetCard user={preview} tags={hobbies} hobbyText={hobbyText.trim()} frameRef={carnetRef} />
                 </div>
                 <div className="flex flex-col items-center gap-1.5">
                   <button
@@ -806,8 +800,8 @@ const FitToScreen: React.FC<{ children: React.ReactNode; top?: boolean }> = ({ c
 
 /** Confeti del carnet: piezas en colores de marca que caen una vez. Solo transform y opacidad; quieto con «reducir movimiento». */
 const CONFETTI_COLORS = ['#d4ff4a', '#8a4dff', '#4be5ff', '#c9b7ff', '#501f92', '#ffffff'];
-export const Confetti: React.FC<{
-  /** Cuántas piezas caen (el carnet usa 64; el final de «La Colonia en vivo», más). */
+const Confetti: React.FC<{
+  /** Cuántas piezas caen. */
   count?: number;
   /** Segundos en que se reparte la caída: más alto = lluvia más larga. */
   spread?: number;
@@ -963,10 +957,9 @@ const CarnetCard: React.FC<{
   tags: string[];
   /** Lo que escribió con sus palabras (o lo que ya tenía en su perfil). */
   hobbyText: string;
-  arrival?: { n: number; total: number };
   /** El marco del carnet: lo que se guarda como imagen. */
   frameRef?: React.MutableRefObject<HTMLDivElement | null>;
-}> = ({ user, tags, hobbyText, arrival, frameRef }) => {
+}> = ({ user, tags, hobbyText, frameRef }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement>(null);
@@ -1078,7 +1071,7 @@ const CarnetCard: React.FC<{
                   <p className="text-[18px] font-black text-white leading-tight mt-0.5">{user.birthDateFormatted || 'Por registrar'}</p>
                 </div>
                 <div>
-                  <p className={CARNET_LABEL}>🎉 En Uhura desde</p>
+                  <p className={CARNET_LABEL}>🎉 En la Colonia desde</p>
                   <p className="text-[18px] font-black text-white leading-tight mt-0.5">{user.joinedDate || 'Pendiente'}</p>
                 </div>
               </div>
@@ -1125,17 +1118,8 @@ const CarnetCard: React.FC<{
               )}
 
               {/* Pie: el momento para compartir */}
-              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-white/25 flex items-center justify-between gap-2">
+              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-white/25">
                 <p className="text-[13px] font-bold text-[#d4ff4a]">✦ Este soy yo en Uhura</p>
-                {arrival && (
-                  <p
-                    className="eco-fly shrink-0 px-2.5 py-0.5 rounded-full bg-[#d4ff4a] text-[#2a0d5e] text-[11.5px] font-black tracking-[-0.01em]"
-                    style={cssVars({ '--delay': `${1 + shown.length * 0.08}s`, '--fy': '0px', '--fx': '0px' })}
-                    aria-label={`Persona número ${arrival.n} en llegar a la Colonia`}
-                  >
-                    #{arrival.n} en llegar
-                  </p>
-                )}
               </div>
             </div>
 

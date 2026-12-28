@@ -1,8 +1,7 @@
 /**
  * «Se habilita cuando termine…» (27 Nov 2026). Mismo campo en «Nueva tarea» de Tareas y en «+ Tarea» del
- * proyecto. Se pueden elegir varias tareas abiertas del mismo proyecto. En fee mensual se muestra abierto
- * (ahí pasan las cascadas tipo campaña); en proyecto único queda detrás de un enlace, porque la cascada ya
- * la ordena el cronograma de «Iniciar proyecto». Reglas en `taskDependencies.ts`.
+ * proyecto. Se pueden elegir varias tareas abiertas del mismo proyecto. Siempre empieza como un enlace, en fee
+ * y en proyecto único, y se puede quitar (23 Dic 2026, §41.4). Reglas en `taskDependencies.ts`.
  */
 import React, { useState } from 'react';
 import { Link2, X } from 'lucide-react';
@@ -14,18 +13,16 @@ interface DependsOnPickerProps {
   options: TaskItem[];
   value: string[];
   onChange: (ids: string[]) => void;
-  /** Mostrarlo abierto (fee mensual) o detrás de un enlace (proyecto único). */
-  emphasize: boolean;
   idPrefix?: string;
 }
 
 const label = (t: TaskItem) =>
   `${t.title}${t.assignee?.name && t.assignee.name !== '-' ? ` · ${t.assignee.name.split(' ')[0]}` : ''}`;
 
-export const DependsOnPicker: React.FC<DependsOnPickerProps> = ({ options, value, onChange, emphasize, idPrefix = 'dep' }) => {
+export const DependsOnPicker: React.FC<DependsOnPickerProps> = ({ options, value, onChange, idPrefix = 'dep' }) => {
   const [open, setOpen] = useState(false);
   if (options.length === 0 && value.length === 0) return null;
-  const shown = emphasize || open || value.length > 0;
+  const shown = open || value.length > 0;
   if (!shown) {
     return (
       <button
@@ -48,6 +45,13 @@ export const DependsOnPicker: React.FC<DependsOnPickerProps> = ({ options, value
         <InfoTip label="Se habilita cuando termine…" hover>
           Úsalo cuando esta tarea no pueda empezar hasta que terminen otras del mismo proyecto. Por ejemplo, «Prender pauta» espera a la landing y a los creativos de pauta. Cuando todas quedan terminadas, a quien la hace le llega «Ya puedes empezar». Mientras tanto queda «En espera» y la agenda no la pone antes.
         </InfoTip>
+        <button
+          type="button"
+          onClick={() => { onChange([]); setOpen(false); }}
+          className="ml-auto text-[11px] font-bold text-[#64748b] hover:text-[#0f172a] hover:underline cursor-pointer"
+        >
+          Quitar
+        </button>
       </div>
       {selected.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-1.5">

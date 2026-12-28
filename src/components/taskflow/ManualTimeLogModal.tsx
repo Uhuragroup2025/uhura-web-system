@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { TaskItem, TimeLog } from './types';
+import { formatWorkedTime } from '../../utils/formatters';
 import { timeLogDateWindow, timeLogDateError } from './schedule/timeLogWindow';
 import {
   X,
@@ -40,8 +41,8 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   const [logDate, setLogDate] = useState(() => timeLogDateWindow().max);
   const logWindow = useMemo(() => timeLogDateWindow(), []);
   const logDateError = timeLogDateError(logDate);
-  const [hours, setHours] = useState('1');
-  const [minutes, setMinutes] = useState('00');
+  const [hours, setHours] = useState('0');
+  const [minutes, setMinutes] = useState('0');
   const [note, setNote] = useState('');
 
   // Find currently selected task object
@@ -84,6 +85,9 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
       searchResults: results
     };
   }, [tasks, searchQuery]);
+
+  // Empieza en 0: sin tiempo escrito no se puede guardar (§41.9)
+  const totalMinutes = (parseInt(hours || '0', 10) || 0) * 60 + (parseInt(minutes || '0', 10) || 0);
 
   if (!isOpen) return null;
 
@@ -448,14 +452,16 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                       <div className="mt-2 p-2.5 rounded-xl bg-[#fffbeb] border border-[#fde68a] text-[11px] text-[#92400e] flex items-center gap-2">
                         <span className="font-bold text-[#b45309]">⚠️ Advertencia:</span>
                         <span>
-                          Con este registro acumularás <strong>{newTotalHours.toFixed(1)}h</strong>, superando el estimado de <strong>{budgeted}h</strong> en la tarea.
+                          Con este registro acumularás <strong>{formatWorkedTime(newTotalHours)}</strong>, superando el estimado de <strong>{formatWorkedTime(budgeted)}</strong> en la tarea.
                         </span>
                       </div>
                     );
                   }
                   return (
                     <p className="text-[10px] text-[#64748b] mt-1">
-                      Registra el tiempo exacto trabajado en esta sesión.
+                      {totalMinutes > 0
+                        ? 'Registra el tiempo exacto trabajado en esta sesión.'
+                        : 'Escribe cuánto trabajaste para poder guardar.'}
                     </p>
                   );
                 })()
@@ -491,7 +497,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
           <button
             type="submit"
             form="manual-log-form"
-            disabled={!selectedTask || Boolean(logDateError)}
+            disabled={!selectedTask || Boolean(logDateError) || totalMinutes <= 0}
             className="px-5 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#381566] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
           >
             Cargar Horas

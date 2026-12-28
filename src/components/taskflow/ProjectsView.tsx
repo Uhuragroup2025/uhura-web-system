@@ -21,7 +21,7 @@ import { PhaseOverflowModal } from './projects/PhaseOverflowModal';
 import { openBridge, saveSnapshot, toClientViewData, clientScheduleUrl } from './projects/clientScheduleBridge';
 import { suggestLoadRebalance } from './schedule/teamLoadAdvisor';
 import { makeUserResolver, roleFit } from './projects/teamFromTasks';
-import { quotedHoursByRole, bagCycleKey, tasksInBag, taskRoleName, roleBagOverruns } from './tasks/roleBag';
+import { quotedHoursByRole, bagCycleKey, tasksInBag, taskRoleName, roleBagOverruns, serviceHoursRows } from './tasks/roleBag';
 import { monthLabel } from './schedule/feeCycles';
 import { distributeReviewRounds } from './schedule/scheduleEngine';
 import { buildFeeCycles, contractEndDate as computeContractEnd, monthKeyOf, taskCycleKey, generateCycleTasks, daysUntil, RENEWAL_NOTICE_DAYS } from './schedule/feeCycles';
@@ -137,6 +137,15 @@ const projectStatusBucket = (status?: string): 'active' | 'closed' | 'archived' 
 /** Rondas de ajuste incluidas = número de presentaciones al cliente (cada una trae su ronda). */
 const roundsFromSteps = (steps?: Array<{ rounds: unknown[] }> | null): number | undefined =>
   steps && steps.length ? steps.reduce((n, st) => n + st.rounds.length, 0) : undefined;
+
+/** Celda «Por agendar» de la Matriz (§40.1): verde si queda espacio, rojo si las tareas pasan lo cotizado. */
+const ToScheduleHours: React.FC<{ hours: number | null; emptyHint: string }> = ({ hours, emptyHint }) => {
+  if (hours === null) return <span className="text-[#64748b]" title={emptyHint}>—</span>;
+  if (Math.abs(hours) < 0.05) return <span className="text-[#64748b]" title="Todo está agendado">0.0 h</span>;
+  return hours > 0
+    ? <span className="text-[#047857]" title="Horas que aún no están en tareas">{hours.toFixed(1)} h</span>
+    : <span className="text-[#be123c]" title="Las tareas pasan las horas aprobadas">{hours.toFixed(1)} h</span>;
+};
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
   productTemplates = [],
@@ -384,7 +393,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       if (consumedHours > effectiveBudgetedHours && effectiveBudgetedHours > 0) {
         healthStatus = 'rojo';
-        healthNote = `Desvío: +${(consumedHours - effectiveBudgetedHours).toFixed(1)}h sobre lo cotizado`;
+        healthNote = `Desvío: +${(consumedHours - effectiveBudgetedHours).toFixed(1)}h sobre lo ${isInternalProject(prj) ? 'estimado' : 'cotizado'}`;
       } else if (consumedHours >= effectiveBudgetedHours * 0.8 && effectiveBudgetedHours > 0) {
         // Alerta al 80 % de las horas cotizadas (Dirección, 30 Nov 2026)
         healthStatus = 'amarillo';
@@ -709,6 +718,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       return {
         ...r,
         budgetedHours: quoted,
+        // Espacio por agendar (§40.1): solo si el proyecto tiene horas aprobadas por rol
+        toSchedule: hasBags ? r.budgetedHours - r.plannedHours : null,
         diff,
         unquoted,
         isOverbudget: unquoted || diff > 0.05,
@@ -724,6 +735,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       };
     });
   }, [currentProject, users, matrixCycleKey]);
+  // Horas por entregable en la Matriz (§40.1). En un fee con «todos los meses» no hay bolsa con qué comparar.
+  const serviceRows = useMemo(
+    () => (currentProject ? serviceHoursRows(currentProject.deliverables, currentProject.tasks) : []),
+    [currentProject]
+  );
+  const matrixShowsAllMonths = isFeeProject && selectedCycleKey === 'all';
   const rolesCycleLabel = matrixCycleKey ? monthLabel(matrixCycleKey) : '';
 
   const toggleCollapseFrente = (frenteName: string, defaultCollapsed: boolean = false) => {
@@ -1870,20 +1887,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#f1f5f9] text-xs">
             {/* 1. Presupuesto */}
             <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">Presupuesto</span>
+              <span className="text-[10px] uppercase font-bold text-[#64748b] block">{isCurrentProjectInternal ? 'Horas estimadas' : 'Presupuesto'}</span>
               <span className="text-base font-extrabold text-[#0f172a] font-mono mt-0.5">
                 {currentProject.budgetedHours % 1 === 0 ? currentProject.budgetedHours : currentProject.budgetedHours.toFixed(1)}h
               </span>
               <span className="text-[10px] text-[#64748b] block mt-0.5 truncate">
                 {currentProject.tasksAssignedHours && currentProject.budgetedHours > currentProject.tasksAssignedHours
                   ? `${currentProject.tasksAssignedHours}h asignadas · ${(currentProject.budgetedHours - currentProject.tasksAssignedHours).toFixed(0)}h disp.`
-                  : 'Bolsa cotizada'}
+                  : isCurrentProjectInternal ? (currentProject.tasksAssignedHours ? 'Todas en tareas' : 'Sin tareas todavía') : 'Bolsa cotizada'}
               </span>
             </div>
 
             {/* 2. Horas ejecutadas */}
             <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">Ejecución</span>
+              <span className="text-[10px] uppercase font-bold text-[#64748b] block">{isCurrentProjectInternal ? 'Horas cargadas' : 'Ejecución'}</span>
               <span className="text-base font-extrabold text-[#0f172a] font-mono mt-0.5">
                 {currentProject.consumedHours.toFixed(1)}h{' '}
                 <span className="text-xs font-normal text-[#64748b]">({percentHours}%)</span>
@@ -2481,7 +2498,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <th className="py-3 px-4 min-w-[200px]">TAREA / DEPENDENCIAS</th>
                       <th className="py-3 px-3 min-w-[90px]">ENTREGABLE</th>
                       <th className="py-3 px-3 min-w-[90px]">SERVICIO</th>
-                      <th className="py-3 px-3 min-w-[100px]">ROL COTIZADO</th>
+                      <th className="py-3 px-3 min-w-[100px]">{isCurrentProjectInternal ? 'ROL' : 'ROL COTIZADO'}</th>
                       <th className="py-3 px-3 min-w-[110px]">RESPONSABLE</th>
                       <th className="py-3 px-3 min-w-[70px]">HORAS</th>
                       <th className="py-3 px-3 min-w-[130px]">CRONOGRAMA & BASELINE</th>
@@ -2511,19 +2528,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             {/* Actividad */}
                             <td className="py-3.5 px-4 max-w-[260px]">
                               <div className="flex items-start gap-2.5">
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onToggleTask(task.id);
-                                  }}
-                                  className="text-[#94a3b8] hover:text-[#501f92] transition-colors cursor-pointer mt-0.5"
-                                >
-                                  {task.completed ? (
-                                    <CheckCircle2 className="w-4 h-4 text-[#10b981]" />
-                                  ) : (
-                                    <div className="w-4 h-4 rounded-full border border-[#cbd5e1] hover:border-[#501f92]" />
-                                  )}
-                                </button>
                                 <div>
                                   <span className={`font-bold text-xs group-hover:text-[#501f92] block ${task.completed ? 'line-through text-[#94a3b8]' : ''}`}>
                                     {task.title}
@@ -2644,10 +2648,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   <Sparkles className="w-5 h-5 text-[#501f92] shrink-0 mt-0.5" />
                   <div>
                     <h4 className="font-bold text-xs text-[#0f172a]">
-                      Análisis Operativo: Horas Cotizadas vs. Horas Reales por Rol
+                      Análisis Operativo: Horas {isCurrentProjectInternal ? 'Estimadas vs. Horas Cargadas' : 'Cotizadas vs. Horas Reales'} por Rol
                     </h4>
                     <p className="text-[11px] text-[#64748b] mt-0.5 leading-relaxed">
-                      ECO compara la matriz de roles comercialmente cotizados contra las horas reales que el equipo ejecutó. 
+                      {isCurrentProjectInternal ? 'ECO compara las horas estimadas de cada rol contra las que el equipo cargó.' : 'ECO compara la matriz de roles comercialmente cotizados contra las horas reales que el equipo ejecutó.'}{' '}
                       Esta data nutre directamente el historial de estimaciones de Uhura para futuros proyectos y cotizaciones.
                     </p>
                   </div>
@@ -2667,10 +2671,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <table className="w-full text-left text-xs min-w-[680px]">
                       <thead>
                         <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider bg-[#f8fafc]">
-                          <th className="py-3 px-5 min-w-[140px]">ROL COTIZADO</th>
-                          <th className="py-3 px-4 text-right min-w-[100px]" title="Bolsa aprobada del rol en el proyecto (en fee, la del mes)">HORAS COTIZADAS</th>
+                          <th className="py-3 px-5 min-w-[140px]">{isCurrentProjectInternal ? 'ROL' : 'ROL COTIZADO'}</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Bolsa aprobada del rol en el proyecto (en fee, la del mes)">HORAS {isCurrentProjectInternal ? 'ESTIMADAS' : 'COTIZADAS'}</th>
                           <th className="py-3 px-4 text-right min-w-[100px]" title="Suma de las horas de las tareas creadas para el rol">HORAS PLANEADAS</th>
-                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS EJECUTADAS</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Aprobadas menos planeadas: lo que todavía se puede agendar en tareas">POR AGENDAR</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS {isCurrentProjectInternal ? 'CARGADAS' : 'EJECUTADAS'}</th>
                           <th className="py-3 px-4 text-right min-w-[110px]">DESVIACIÓN (VAR)</th>
                           <th className="py-3 px-4 min-w-[260px]" title="Horas asignadas a la persona y horas que registró. Si alguien registró horas sin estar asignado o en un rol que no es el suyo, se marca">ASIGNADO · EJECUTÓ</th>
                           <th className="py-3 px-5 text-right pr-6 min-w-[120px]">SALUD / ALERTA</th>
@@ -2695,6 +2700,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                               <td className={`py-3.5 px-4 text-right font-mono font-bold ${r.plannedHours > r.budgetedHours + 0.05 ? 'text-[#be123c]' : 'text-[#475569]'}`}>
                                 {r.plannedHours.toFixed(1)} h
+                              </td>
+
+                              <td className="py-3.5 px-4 text-right font-mono font-bold">
+                                <ToScheduleHours hours={r.toSchedule} emptyHint="El proyecto no tiene horas aprobadas por rol: mira el total en «Consolidado de Horas por Servicio»" />
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0f172a]">
@@ -2743,20 +2752,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                               <td className="py-3.5 px-5 text-right pr-6">
                                 {r.isOverbudget ? (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]">
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]">
                                     <AlertTriangle className="w-3 h-3" />
                                     <span>{r.unquoted ? 'Fuera de la bolsa' : 'Sobreconsumo'}</span>
                                   </span>
                                 ) : r.plannedHours > r.budgetedHours + 0.05 ? (
                                   <span
-                                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#b45309] border border-[#fde68a]"
+                                    className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#b45309] border border-[#fde68a]"
                                     title="Las tareas creadas pasan la bolsa del rol, aunque todavía no se han ejecutado todas esas horas"
                                   >
                                     <AlertTriangle className="w-3 h-3" />
                                     <span>Planeado de más</span>
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]">
                                     <Check className="w-3 h-3" />
                                     <span>En Presupuesto</span>
                                   </span>
@@ -2784,31 +2793,41 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <thead>
                         <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider bg-[#f8fafc]">
                           <th className="py-3 px-5 min-w-[150px]">SERVICIO / ENTREGABLE</th>
-                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS COTIZADAS</th>
-                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS EJECUTADAS</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Horas aprobadas del entregable. Si no tiene, la suma de sus tareas">HORAS {isCurrentProjectInternal ? 'ESTIMADAS' : 'COTIZADAS'}</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Suma de las horas de las tareas del entregable">HORAS PLANEADAS</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]" title="Aprobadas menos planeadas: lo que todavía se puede agendar en tareas">POR AGENDAR</th>
+                          <th className="py-3 px-4 text-right min-w-[100px]">HORAS {isCurrentProjectInternal ? 'CARGADAS' : 'EJECUTADAS'}</th>
                           <th className="py-3 px-4 text-right min-w-[100px]">DESVIACIÓN</th>
                           <th className="py-3 px-4 text-center min-w-[80px]">AVANCE</th>
                           <th className="py-3 px-5 text-right pr-6 min-w-[110px]">ESTADO</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#f1f5f9]">
-                        {frentesBreakdown.map((f) => {
-                          const diff = f.consumedHours - f.budgetedHours;
-                          const percent = f.budgetedHours > 0 ? Math.round((f.consumedHours / f.budgetedHours) * 100) : 0;
+                        {serviceRows.map((f) => {
+                          const diff = f.executedHours - f.quotedHours;
+                          const percent = f.quotedHours > 0 ? Math.round((f.executedHours / f.quotedHours) * 100) : 0;
 
                           return (
                             <tr key={f.name} className="hover:bg-[#f8fafc] transition-colors">
                               <td className="py-3.5 px-5 font-bold text-[#0f172a]">
                                 <span className="text-xs">{f.name}</span>
-                                <span className="text-[10px] text-[#64748b] block font-normal">{f.tasks.length} tareas asociadas</span>
+                                <span className="text-[10px] text-[#64748b] block font-normal">{f.tasksCount === 0 ? 'Sin tareas todavía' : f.tasksCount === 1 ? '1 tarea asociada' : `${f.tasksCount} tareas asociadas`}</span>
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold text-[#501f92]">
-                                {f.budgetedHours.toFixed(1)} h
+                                {f.quotedHours.toFixed(1)} h
+                              </td>
+
+                              <td className="py-3.5 px-4 text-right font-mono font-bold text-[#475569]">
+                                {f.plannedHours.toFixed(1)} h
+                              </td>
+
+                              <td className="py-3.5 px-4 text-right font-mono font-bold">
+                                <ToScheduleHours hours={matrixShowsAllMonths ? null : f.toScheduleHours} emptyHint={matrixShowsAllMonths ? 'Elige un mes para ver lo que falta por agendar' : 'Este entregable no tiene horas aprobadas: mira el total del proyecto'} />
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold text-[#0f172a]">
-                                {f.consumedHours.toFixed(1)} h
+                                {f.executedHours.toFixed(1)} h
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono font-bold">
@@ -2825,11 +2844,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                               <td className="py-3.5 px-5 text-right pr-6">
                                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  f.completedCount === f.tasks.length && f.tasks.length > 0
+                                  f.completedCount === f.tasksCount && f.tasksCount > 0
                                     ? 'bg-[#ecfdf5] text-[#065f46]'
                                     : 'bg-[#f1f5f9] text-[#475569]'
                                 }`}>
-                                  {f.completedCount === f.tasks.length && f.tasks.length > 0 ? 'Entregado' : isProjectPendingToStart ? 'Por iniciar' : isProjectScheduled ? 'Programado' : 'En ejecución'}
+                                  {f.completedCount === f.tasksCount && f.tasksCount > 0 ? 'Entregado' : isProjectPendingToStart ? 'Por iniciar' : isProjectScheduled ? 'Programado' : 'En ejecución'}
                                 </span>
                               </td>
                             </tr>
@@ -2841,6 +2860,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           <td className="py-3.5 px-5 text-[#0f172a]">TOTAL PROYECTO</td>
                           <td className="py-3.5 px-4 text-right font-mono text-[#501f92]">
                             {currentProject.budgetedHours.toFixed(1)} h
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-[#475569]">
+                            {currentProject.tasksAssignedHours.toFixed(1)} h
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono">
+                            <ToScheduleHours hours={matrixShowsAllMonths ? null : currentProject.budgetedHours - currentProject.tasksAssignedHours} emptyHint="Elige un mes para ver lo que falta por agendar" />
                           </td>
                           <td className="py-3.5 px-4 text-right font-mono text-[#0f172a]">
                             {currentProject.consumedHours.toFixed(1)} h

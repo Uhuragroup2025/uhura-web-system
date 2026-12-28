@@ -32,9 +32,11 @@ import {
   FileText,
   Star,
   Tag,
-  FolderOpen
+  FolderOpen,
+  Archive,
+  ArchiveRestore
 } from 'lucide-react';
-import { can } from './auth/permissions';
+import { can, canArchiveClient } from './auth/permissions';
 import { useAlegra, invoicesForClient, sumCop, receivableCop, invoicedCop, formatCop, formatMillions, ECO_BILLING_LIVE_FROM } from './billing/alegraBilling';
 
 interface ClientDetailViewProps {
@@ -50,6 +52,8 @@ interface ClientDetailViewProps {
   onOpenNewProject?: () => void;
   onEditClient?: (client: ClientProfile) => void;
   onUpdateClient?: (client: ClientProfile) => void;
+  /** Abre la confirmación para archivar o reactivar (§41.7). */
+  onArchiveClient?: (client: ClientProfile) => void;
   currentUser?: UserItem;
 }
 
@@ -65,12 +69,14 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
   onOpenNewProject,
   onEditClient,
   onUpdateClient,
+  onArchiveClient,
   currentUser
 }) => {
   // Permisos (30 Nov 2026): crear proyectos `proyectos:create`; editar cuenta, NITs y contactos `clientes:edit`;
   // portal del cliente: administración (`clientes:administer`)
-  const canNewProject = Boolean(onOpenNewProject) && (!currentUser || can(currentUser, 'create', 'proyectos'));
+  const canNewProject = client.status !== 'archived' && Boolean(onOpenNewProject) && (!currentUser || can(currentUser, 'create', 'proyectos'));
   const canEditClients = !currentUser || can(currentUser, 'edit', 'clientes');
+  const canArchive = Boolean(onArchiveClient) && canArchiveClient(currentUser, client);
   const canAdminClients = !currentUser || can(currentUser, 'administer', 'clientes');
   // Facturación desde Alegra, unida por los NIT del cliente
   const alegra = useAlegra();
@@ -205,7 +211,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           {/* NUEVO PROYECTO (Primary CTA) */}
           {canNewProject && <button
             onClick={onOpenNewProject}
-            disabled={client.status === 'archived'}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -236,6 +241,27 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
             <span>Editar cuenta</span>
           </button>}
 
+          {/* Archivar o reactivar (§41.7) */}
+          {canArchive && (client.status === 'archived' ? (
+            <button
+              type="button"
+              onClick={() => onArchiveClient?.(client)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+            >
+              <ArchiveRestore className="w-4 h-4" />
+              <span>Reactivar cliente</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onArchiveClient?.(client)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#f8fafc] text-[#334155] border border-[#e2e8f0] text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5 text-[#64748b]" />
+              <span>Archivar cliente</span>
+            </button>
+          ))}
+
           {/* Volver */}
           <button
             onClick={onBack}
@@ -246,6 +272,12 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
           </button>
         </div>
       </div>
+
+      {client.status === 'archived' && (
+        <p className="px-4 py-3 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] text-xs text-[#475569]">
+          <strong className="text-[#0f172a]">Cliente archivado.</strong> Su historial se conserva. Para crearle proyectos, reactívalo.
+        </p>
+      )}
 
       {/* 4 KPIs calculados con datos reales (clientMetrics.ts) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -614,7 +646,6 @@ export const ClientDetailView: React.FC<ClientDetailViewProps> = ({
 
           {canNewProject && <button
             onClick={onOpenNewProject}
-            disabled={client.status === 'archived'}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f8fafc] hover:bg-[#501f92] text-[#501f92] hover:text-white border border-[#e2e8f0] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />

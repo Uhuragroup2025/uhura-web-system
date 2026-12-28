@@ -264,7 +264,7 @@ const MODULE_GUIDES = {
       {
         id: 'intro',
         title: 'Así funciona Equipo & Accesos',
-        body: 'Quién está en ECO, con qué nivel de acceso y quién tiene la inducción pendiente.'
+        body: 'Quién está en ECO, con qué nivel de acceso y a quién le faltan primeros pasos.'
       },
       {
         id: 'resumen',
@@ -288,13 +288,13 @@ const MODULE_GUIDES = {
         id: 'filtros',
         target: 'usuarios-filtros',
         title: 'Buscar y filtrar',
-        body: 'Busca por nombre, correo, cargo o rol, y filtra por nivel, estado o inducción pendiente.'
+        body: 'Busca por nombre, correo, cargo o rol, y filtra por nivel, estado o primeros pasos.'
       },
       {
         id: 'tabla',
         target: 'usuarios-tabla',
         title: 'El directorio',
-        body: 'Una fila por persona con su nivel, estado, inducción y líder directo. Toca una fila para abrir su perfil.'
+        body: 'Una fila por persona con su nivel, estado y líder directo. En «Primeros pasos» ves si terminó bienvenida, inducción y capacitación. Toca una fila para abrir su perfil.'
       }
     ]
   },

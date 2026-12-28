@@ -265,13 +265,14 @@ export const EditClientModal: React.FC<EditClientModalProps> = ({
                 <label className="block font-semibold text-[#334155] mb-1">Estado de Operación</label>
                 <select
                   value={status}
-                  disabled={client.isInternal}
+                  disabled={client.isInternal || client.status === 'archived'}
                   onChange={(e) => setStatus(e.target.value as ClientStatus)}
                   className="w-full px-3 py-2 rounded-xl border border-[#cbd5e1] bg-white text-[#0f172a] font-semibold focus:outline-none focus:border-[#501f92] cursor-pointer disabled:bg-[#f1f5f9] disabled:border-[#e2e8f0] disabled:text-[#64748b] disabled:cursor-not-allowed"
                 >
                   <option value="active">🟢 Activo (Operación vigente)</option>
                   <option value="paused">🟡 Pausado (Detenido temporalmente)</option>
-                  <option value="archived">⚪ Archivado (Histórico)</option>
+                  {/* Se archiva y se reactiva con su botón, que revisa los proyectos (§41.7) */}
+                  {client.status === 'archived' && <option value="archived">⚪ Archivado</option>}
                 </select>
               </div>
 

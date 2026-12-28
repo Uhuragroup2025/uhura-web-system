@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, Plus, Building2, Trash2, Link2 } from 'lucide-react';
 import { TimeLog } from './types';
+import { formatWorkedTime } from '../../utils/formatters';
 
 interface BandejaDelDiaWidgetProps {
   timeLogs: TimeLog[];
@@ -85,14 +86,14 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-[#0f172a]">
-              Total Registrado: <strong className="font-mono text-sm">{totalHours.toFixed(1)}h / {configuredDailyHours.toFixed(1)}h</strong>
+              Total Registrado: <strong className="font-mono text-sm">{formatWorkedTime(totalHours)} / {formatWorkedTime(configuredDailyHours)}</strong>
             </span>
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}`}>
               {badgeText}
             </span>
           </div>
           <span className="text-[#64748b] text-[11px] sm:text-xs font-medium">
-            {remainingHours > 0 ? `Disponibilidad restante: ${remainingHours.toFixed(1)}h` : 'Disponibilidad cubierta'}
+            {remainingHours > 0 ? `Disponibilidad restante: ${formatWorkedTime(remainingHours)}` : 'Disponibilidad cubierta'}
           </span>
         </div>
 
@@ -160,7 +161,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
 
                   <div className="flex items-center gap-3 self-end sm:self-center">
                     <span className="font-mono text-sm font-black text-[#501f92] bg-[#f2ecfb] px-2.5 py-1 rounded-lg">
-                      {hours.toFixed(2)}h
+                      {formatWorkedTime(hours)}
                     </span>
 
                     {onDeleteLog && (
