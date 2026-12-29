@@ -125,7 +125,11 @@ export const taskScheduleDate = (t: TaskItem): string | null =>
  */
 export function isScheduledForDay(t: TaskItem, todayIso: string = isoDay(new Date())): boolean {
   if (t.completed) return t.scheduledDate === todayIso || t.dueDate === todayIso;
-  const start = isIso(t.scheduledDate) ? t.scheduledDate!.slice(0, 10) : null;
+  // Día elegido en el calendario (§48): manda mientras no pase. Si ya pasó, la tarea ya está en curso.
+  const planned = isIso(t.plannedDay) ? t.plannedDay!.slice(0, 10) : null;
+  if (planned && planned >= todayIso) return planned === todayIso;
+  const own = isIso(t.scheduledDate) ? t.scheduledDate!.slice(0, 10) : null;
+  const start = planned && (!own || planned < own) ? planned : own;
   const due = isIso(t.dueDate) ? t.dueDate!.slice(0, 10) : null;
   if (start === todayIso || due === todayIso) return true;
   if (start && due && start <= todayIso && todayIso <= due) return true;

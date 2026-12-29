@@ -278,7 +278,8 @@ function seedTask(p: SeedProject, t: {
   id: string;
   title: string;
   role: string;
-  who: SeedPerson;
+  /** Sin persona = tarea sin responsable. */
+  who?: SeedPerson;
   hours: number;
   start: string;
   due: string;
@@ -316,7 +317,9 @@ function seedTask(p: SeedProject, t: {
     cycleKey: t.cycleKey,
     budgetedRole: t.role,
     executedRoleSnapshot: t.role,
-    assignee: { id: t.who.id, name: t.who.name, initials: t.who.initials, avatarBg: t.who.avatarBg, role: t.who.role },
+    assignee: t.who
+      ? { id: t.who.id, name: t.who.name, initials: t.who.initials, avatarBg: t.who.avatarBg, role: t.who.role }
+      : { name: 'Sin asignar', initials: '--', avatarBg: 'bg-[#94a3b8]' },
     requestedBy: 'Paola Monsalve',
     reviewer: { name: 'Paola Monsalve', initials: 'PM', avatarBg: 'bg-[#501f92]', role: 'Product Lead' },
     // Líder del proyecto con su nombre real (no el alias «Paola (Lead PM)»): permisos por persona, no por primer nombre
@@ -365,11 +368,13 @@ const battsaverTasks: TaskItem[] = [
   seedTask(SEED_BATT, { id: 't-bs-12', title: 'Ajustes del diseño tras la revisión del cliente', role: 'Digital Designer', who: P.laura, hours: 8, start: D(3), due: D(4), status: 'To Do', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2' }),
   // Entregable 3 · Tienda funcionando en Shopify
   seedTask(SEED_BATT, { id: 't-bs-7', title: 'Setup de Shopify y tema', role: 'Front-End Dev', who: P.oscar, hours: 16, start: D(0), due: D(2), status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
-  seedTask(SEED_BATT, { id: 't-bs-8', title: 'Pasarela de pagos Wompi y PSE', role: 'Front-End Dev', who: P.oscar, hours: 12, start: D(3), due: D(4), status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
+  seedTask(SEED_BATT, { id: 't-bs-8', title: 'Pasarela de pagos Wompi y PSE', role: 'Front-End Dev', who: P.oscar, hours: 12, start: D(3), due: D(4), status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3', dependsOn: ['t-bs-7'] }),
   seedTask(SEED_BATT, { id: 't-bs-9', title: 'Carga del catálogo y fichas de producto', role: 'Digital Content Specialist', who: P.nayeliz, hours: 8, start: '2026-12-07', due: '2026-12-10', status: 'To Do', frente: 'Tienda funcionando en Shopify', deliverableId: 'del-batt-3' }),
   // Entregable 4 · Tienda publicada
   seedTask(SEED_BATT, { id: 't-bs-10', title: 'QA de compra de punta a punta', role: 'Product Lead', who: P.catalina, hours: 4, start: '2026-12-11', due: '2026-12-11', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
-  seedTask(SEED_BATT, { id: 't-bs-11', title: 'Salida a producción y capacitación', role: 'Product Lead', who: P.paola, hours: 6, start: '2026-12-17', due: '2026-12-18', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' })
+  seedTask(SEED_BATT, { id: 't-bs-11', title: 'Salida a producción y capacitación', role: 'Product Lead', who: P.paola, hours: 6, start: '2026-12-17', due: '2026-12-18', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
+  // Sin responsable: se ve en la semana del equipo para probar cómo se asigna arrastrando (§48.2)
+  seedTask(SEED_BATT, { id: 't-bs-13', title: 'Textos de la página de envíos', role: 'Content Creator', hours: 3, start: D(1), due: D(3), status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' })
 ];
 
 // 2) Fee mensual: septiembre y octubre cerrados, noviembre en curso. Cada mes se publica la parrilla

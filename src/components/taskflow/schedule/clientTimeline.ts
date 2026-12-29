@@ -331,12 +331,14 @@ export function addWireframeCheckpoint(steps: PhaseSteps[], phaseIdx: number): P
 
 /** Insumos bloqueantes pendientes con fecha: la fase no empieza antes de esa fecha. */
 export function notBeforeFromDependencies(
-  deps: { deliverableId?: string | null; blocking?: boolean; status?: string; expectedDate?: string; receivedAt?: string | null; shiftsSchedule?: boolean }[] = []
+  deps: { deliverableId?: string | null; blocking?: boolean; status?: string; expectedDate?: string; receivedAt?: string | null; shiftsSchedule?: boolean; assumedArrivalDate?: string }[] = []
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const put = (id: string, date: string) => { if (!out[id] || date > out[id]) out[id] = date; };
   deps.forEach((d) => {
     if (!d.blocking || !d.deliverableId) return;
+    // Ya se recalculó contando con que llegaba ese día (§52): se mantiene hasta que se vuelva a recalcular
+    if (d.assumedArrivalDate) put(d.deliverableId, addBusinessDays(d.assumedArrivalDate, 1));
     if (d.status === 'received') {
       // Recibido tarde y se decidió correr: la fase arranca el día hábil siguiente a la recepción
       if (d.shiftsSchedule && d.receivedAt) put(d.deliverableId, addBusinessDays(d.receivedAt.slice(0, 10), 1));

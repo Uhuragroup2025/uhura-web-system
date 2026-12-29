@@ -36,6 +36,20 @@ export const predecessorsOf = (t: TaskItem, all: TaskItem[]): TaskItem[] => {
   return ids.map((id) => all.find((x) => x.id === id)).filter((x): x is TaskItem => Boolean(x));
 };
 
+/** Tareas que puede esperar: abiertas, del mismo proyecto (y mes, en un fee) y que no la estén esperando a ella. */
+export const dependencyOptions = (t: TaskItem, all: TaskItem[]): TaskItem[] => {
+  const waitsFor = (from: TaskItem, seen = new Set<string>()): boolean =>
+    dependencyIdsOf(from).some((id) => {
+      if (id === t.id) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      const next = all.find((x) => x.id === id);
+      return Boolean(next && waitsFor(next, seen));
+    });
+  const chosen = dependencyIdsOf(t);
+  return all.filter((x) => x.id !== t.id && !x.isArchived && x.projectName === t.projectName && (chosen.includes(x.id) || (!isTaskFinished(x) && (!t.cycleKey || x.cycleKey === t.cycleKey) && !waitsFor(x))));
+};
+
 /** Las que todavía no terminan. */
 export const pendingPredecessors = (t: TaskItem, all: TaskItem[]) => predecessorsOf(t, all).filter((p) => !isTaskFinished(p));
 

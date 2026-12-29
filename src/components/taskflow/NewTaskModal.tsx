@@ -33,7 +33,6 @@ import {
 } from 'lucide-react';
 import { DropdownMenu } from '../ui/DropdownMenu';
 import {
-  clientProjectHierarchy,
   FEE_ACTIVITY_TEMPLATES,
   initialUsers,
   initialAbsenceEvents
@@ -53,6 +52,7 @@ import { useSubmitOnce } from './ui/useSubmitOnce';
 import { useDiscardGuard } from './ui/useDiscardGuard';
 import { todayLocalIso, toBusinessDay } from './schedule/scheduleEngine';
 import { userRoleLabel } from './userRoleLabel';
+import { isOpenProject } from './time/manualLogSearch';
 import { getUserAccessLevel } from './auth/permissions';
 import { addBusinessDays } from './health/projectHealthEngine';
 
@@ -65,6 +65,8 @@ export interface NewTaskModalProps {
   preselectedProjectId?: string;
   preselectedProjectName?: string;
   preselectedClientName?: string;
+  /** Desde el buscador (§45): llega con el título escrito, a nombre de quien la crea y sin proyecto «por defecto». */
+  quickStart?: { title: string };
   projectsList?: ProjectSummaryItem[];
   clientsList?: ClientProfile[];
   currentUserName?: string;
@@ -81,6 +83,15 @@ const TEAM_MEMBERS = initialUsers
     defaultRole: userRoleLabel(u)
   }));
 
+/** Rol cotizable de la persona, si tiene uno (Dirección, por ejemplo, no). */
+const standardRoleOf = (name: string): string | undefined => {
+  const u = initialUsers.find((usr) => usr.id === resolveUserId(name));
+  const candidates = [u?.officialRole, ...(u?.officialRoles || []), u?.professionalRole, ...(u?.professionalRoles || []), TEAM_MEMBERS.find((m) => m.name === name)?.defaultRole];
+  const same = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase();
+  const hit = candidates.find((c) => STANDARD_UHURA_ROLES.some((x) => same(x, c)));
+  return hit && STANDARD_UHURA_ROLES.find((x) => same(x, hit));
+};
+
 export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   isOpen,
   onClose,
@@ -89,6 +100,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   preselectedProjectId,
   preselectedProjectName,
   preselectedClientName,
+  quickStart,
   projectsList = [],
   clientsList = [],
   currentUserName = 'Paola Monsalve'
@@ -106,23 +118,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       internal?: boolean;
     }[] = [];
 
-    // From mock hierarchy
-    clientProjectHierarchy.forEach((cli) => {
-      cli.projects.forEach((prj) => {
-        list.push({
-          id: prj.id,
-          name: prj.name,
-          clientName: cli.name,
-          projectType: prj.projectType || 'fee_monthly',
-          serviceBase: prj.feeCategory || 'Mantenimiento Web',
-          leadName: 'Paola (Lead PM)',
-          internal: Boolean((cli as { isInternal?: boolean }).isInternal) || isInternalProject(prj)
-        });
-      });
-    });
-
-    // From dynamic projectsList
-    projectsList.forEach((p) => {
+    // Solo los proyectos que la persona puede ver y que siguen abiertos (§39.4, §45). Antes sumaba una lista fija de ejemplo.
+    projectsList.filter(isOpenProject).forEach((p) => {
       if (!list.some((existing) => existing.id === p.id || existing.name.toLowerCase() === p.name.toLowerCase())) {
         list.push({
           id: p.id,
@@ -166,26 +163,9 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     const byId = allProjects.find((p) => p.id === selectedProjectId);
     if (byId) return byId;
 
-    if (projectsForSelectedClient.length > 0) {
-      return projectsForSelectedClient[0];
-    }
-
-    // Cliente sin proyectos: no se toma otro proyecto «de relleno» (sus entregables no aplican)
-    if (selectedClientName) {
-      return { id: '', name: '', clientName: selectedClientName, projectType: 'fixed_project' as ProjectType, serviceBase: '', leadName: '' };
-    }
-
-    return (
-      allProjects[0] || {
-        id: 'default',
-        name: 'Campaña Navidad Yamaha',
-        clientName: 'INCOLMOTOS YAMAHA S.A.',
-        projectType: 'fee_monthly' as ProjectType,
-        serviceBase: 'Parrilla de Contenidos & Social',
-        leadName: 'Paola (Lead PM)'
-      }
-    );
-  }, [selectedProjectId, projectsForSelectedClient, allProjects]);
+    // Sin proyecto elegido no se toma otro «de relleno»: la tarea quedaría en el proyecto equivocado (§45)
+    return { id: '', name: '', clientName: selectedClientName, projectType: 'fixed_project' as ProjectType, serviceBase: '', leadName: '' };
+  }, [selectedProjectId, selectedClientName, allProjects]);
 
   // Entregables del proyecto activo (25 Nov 2026): los del proyecto y los que ya usan sus tareas.
   // Sin listas inventadas: si el proyecto no tiene, se escribe uno nuevo.
@@ -253,7 +233,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   }, [existingTasks, activeProject, frente, isCustomFrente, customFrenteText]);
 
   // Context lock check
-  const isContextLocked = Boolean(preselectedProjectId || preselectedProjectName);
+  const isContextLocked = Boolean(preselectedProjectId || preselectedProjectName) && !quickStart;
 
   // Cada vez que se abre, el formulario empieza limpio (28 Nov 2026). Antes guardaba lo de la tarea anterior,
   // incluido «la persona la eligió quien crea la tarea»: al abrirlo otra vez, elegir el rol ya no ponía a nadie.
@@ -280,6 +260,18 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     setCriterionInput('');
     setSelectedTemplateKey('');
     setSelectedProjectId('');
+    if (quickStart) {
+      setTitle(quickStart.title);
+      setSelectedClientName('');
+      const me = TEAM_MEMBERS.find((m) => m.name === creatorUser?.name);
+      if (me) {
+        setProjectLeadName(me.name); // al elegir el proyecto, pasa a su líder
+        setCollaborators([me.name]);
+        setPersonTouched(true);
+        setBudgetedRole(standardRoleOf(me.name) || '');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   // Initialize selected client & project when modal opens
@@ -309,7 +301,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         if (clientPrjs.length > 0) {
           setSelectedProjectId(clientPrjs[0].id);
         }
-      } else if (availableClients.length > 0) {
+      } else if (!quickStart && availableClients.length > 0) {
         // Por defecto, el primer cliente que tiene proyectos (antes: «UHURA Group», sin proyectos)
         const defaultClient = availableClients.find((c) => allProjects.some((p) => p.clientName.toLowerCase() === c.toLowerCase())) || availableClients[0];
         setSelectedClientName(defaultClient);
@@ -321,6 +313,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
         }
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, preselectedProjectId, preselectedProjectName, preselectedClientName, allProjects, availableClients]);
 
   // Handle client select change
@@ -353,7 +346,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     // persona elegida a mano si tiene ese rol o uno afín (p. ej. Oscar cubre Digital Designer). Antes, una vez
     // elegida la persona, ningún rol la cambiaba y quedaba Oscar como «Directora Comercial».
     const current = collaborators[0] ? initialUsers.find((u) => u.id === resolveUserId(collaborators[0])) : undefined;
-    if (personTouched && current && (matchesQuotedRole(current, role) || hasAffineRole(current, role))) return;
+    if (personTouched && current && (isInternalTarget || matchesQuotedRole(current, role) || hasAffineRole(current, role))) return;
     // La del rol con más horas libres en las fechas de la tarea (27 Nov 2026); si no, la de menor ocupación
     const best = bestPersonForRole({ role, start: startDate, due: dueDate, allTasks: existingTasks, users: initialUsers, absences: initialAbsenceEvents })
       || findBestCandidateForRole(role, initialUsers);
@@ -369,9 +362,8 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     setPersonTouched(true);
     const u = initialUsers.find((usr) => usr.id === resolveUserId(name));
     if (u && budgetedRole && matchesQuotedRole(u, budgetedRole)) return;
-    const candidates = [u?.officialRole, ...(u?.officialRoles || []), u?.professionalRole, ...(u?.professionalRoles || []), TEAM_MEMBERS.find((m) => m.name === name)?.defaultRole];
-    const std = candidates.find((r) => r && STANDARD_UHURA_ROLES.some((x) => x.toLowerCase() === r.toLowerCase()));
-    if (std) setBudgetedRole(STANDARD_UHURA_ROLES.find((x) => x.toLowerCase() === std.toLowerCase()) || std);
+    const std = standardRoleOf(name);
+    if (std) setBudgetedRole(std);
   };
 
   // Proyecto interno (§37.2): una capacitación o reunión la hacen varias personas. Se eligen los participantes
@@ -480,7 +472,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     const missing = [
       !activeProject.id && 'el proyecto',
       !(isCustomFrente ? customFrenteText.trim() : frente) && 'el entregable',
-      !budgetedRole && !isGroupTask && (isInternalTarget ? 'el rol' : 'el rol cotizado'),
+      !budgetedRole && !isInternalTarget && 'el rol cotizado',
       collaborators.length === 0 && (isInternalTarget ? 'los participantes' : 'el colaborador')
     ].filter(Boolean);
     if (missing.length) { setFormError(`Falta ${missing.join(', ')}.`); return; }
@@ -754,6 +746,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
           </div>
 
           {/* PASO 2: ENTREGABLE — los del proyecto elegido; si no tiene, se escribe uno */}
+          {activeProject.id && (
           <div className="p-3.5 rounded-2xl bg-[#f5f3ff]/60 border border-[#e9d5ff] space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -801,6 +794,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
               />
             )}
           </div>
+          )}
 
           {/* PASO 3: TÍTULO Y DESCRIPCIÓN */}
           <div className="space-y-3">
@@ -1032,7 +1026,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-bold text-[#0f172a] text-[11px] flex items-center gap-1.5">
                     <Briefcase className="w-3.5 h-3.5 text-[#0284c7]" />
-                    <span>{isGroupTask ? 'Rol (opcional: cada quien con el suyo)' : isInternalTarget ? 'Rol *' : 'Rol cotizado *'}</span>
+                    <span>{isGroupTask ? 'Rol (opcional: cada quien con el suyo)' : isInternalTarget ? 'Rol (opcional)' : 'Rol cotizado *'}</span>
                   </label>
                   <span className="text-[10px] text-[#0284c7] font-medium bg-[#f0f9ff] px-1.5 py-0.5 rounded border border-[#bae6fd]">
                     Tarifario

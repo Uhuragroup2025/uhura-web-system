@@ -380,7 +380,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       roleBudgets: roleBudgetRows.length > 0
         ? roleBudgetRows.map((r, i) => ({ id: `rb-prj-${i + 1}`, roleId: r.role, roleName: r.role, quotedHours: r.hours }))
         : undefined,
-      ...(Number(projectValueCop) > 0 ? { soldValue: Number(projectValueCop), soldValueCOP: Number(projectValueCop) } : {}),
+      // Fee: se escribe la mensualidad y se guarda el contrato completo, como en producción (§54.2)
+      ...(Number(projectValueCop) > 0 ? { soldValue: Number(projectValueCop) * (isFee ? contractMonths : 1), soldValueCOP: Number(projectValueCop) * (isFee ? contractMonths : 1) } : {}),
       startDate,
       endDate,
       brief: brief.trim() || undefined,
@@ -665,7 +666,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   </label>
                   {/* Pesos con los puntos que se ponen solos y su lectura en millones (§35.14) */}
                   <MoneyInput id="np-valor" value={projectValueCop ? Number(projectValueCop) : undefined} onValueChange={(v) => setProjectValueCop(v === undefined ? '' : String(v))} placeholder="Ej.: 45.000.000" className={field} />
-                  {Number(projectValueCop) > 0 && <p className="text-[11px] text-[#64748b]">= {formatMillions(Number(projectValueCop))}</p>}
+                  {Number(projectValueCop) > 0 && <p className="text-[11px] text-[#64748b]">= {formatMillions(Number(projectValueCop))}{isFee && contractMonths > 1 ? ` al mes · ${formatMillions(Number(projectValueCop) * contractMonths)} en ${contractMonths} meses` : ''}</p>}
                 </div>
               )}
               {isFee ? (

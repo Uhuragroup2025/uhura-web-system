@@ -24,6 +24,10 @@
  *      30 h en 19 días ≈ 1,6 h al día. A igual prioridad se ubican antes que las tareas con fecha, que
  *      llenan lo que queda. Si un día no tiene espacio, su parte pasa a los días siguientes; lo que no
  *      quepa en ningún día es «no cabe» (regla 3).
+ *   8. Día elegido a mano (§48): va primero que todo, desde ese día y hasta la jornada completa (8 h); lo que no
+ *      cabe sigue los días siguientes, sin pasarse de la entrega. Si ese día ya pasó, vale la regla normal.
+ *   9. Lo que ya se trabajó hoy ocupa el día (§49): con 3 h registradas quedan 3 h 24 min para planear hoy, no
+ *      otras 6 h 24 min. Cuenta todo lo registrado hoy, también en tareas de otras personas.
  *
  * BACKEND (Indunova): mismo cálculo en `GET /api/agenda?userId&from&to` y en
  * `GET /api/capacity/check` (aviso al asignar). Se recalcula al crear, mover, reasignar o terminar una
@@ -48,6 +52,8 @@ export interface AgendaTask {
   actualByDay?: Map<string, number>;
   /** «Todo el mes» (regla 7): se reparte parejo en su ventana en vez de llenar los primeros días. */
   spread?: boolean;
+  /** Día elegido a mano (regla 8). */
+  plannedDay?: string | null;
 }
 
 export interface AgendaLate {
@@ -61,11 +67,18 @@ export interface AgendaLate {
 export interface AgendaResult {
   byTask: Map<string, Map<string, number>>;
   byDay: Map<string, number>;
+  /** Solo lo que falta por hacer, por día (de hoy en adelante). */
+  pending: Map<string, number>;
+  pendingByTask: Map<string, Map<string, number>>;
+  /** Horas ya trabajadas hoy que no están en `byDay` (regla 9). */
+  spentToday: number;
   late: AgendaLate[];
 }
 
 const isIso = (v?: string | null) => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v));
 const day = (v?: string | null) => (isIso(v) ? v!.slice(0, 10) : '');
+
+const shiftDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 export const priorityRank = (p?: string | null): number => {
   const v = String(p || '').toLowerCase();
@@ -77,11 +90,13 @@ export const priorityRank = (p?: string | null): number => {
 
 export function planPersonAgenda(
   tasks: AgendaTask[],
-  opts: { capacityOf: (d: string) => number; todayIso?: string }
+  opts: { capacityOf: (d: string) => number; todayIso?: string; workedToday?: number }
 ): AgendaResult {
   const today = opts.todayIso || todayLocalIso();
   const byTask = new Map<string, Map<string, number>>();
   const byDay = new Map<string, number>();
+  const pending = new Map<string, number>();
+  const pendingByTask = new Map<string, Map<string, number>>();
   const late: AgendaLate[] = [];
   const add = (taskId: string, d: string, h: number) => {
     if (h <= 0) return;
@@ -99,12 +114,30 @@ export function planPersonAgenda(
     allocateTaskHours(t.hours, start, day(t.due) || start).forEach((h, d) => add(t.id, d, h));
   });
 
+  // Regla 9: lo de las tareas terminadas hoy ya quedó en `byDay`
+  const spentToday = Math.max(0, (opts.workedToday || 0) - (byDay.get(today) || 0));
+  const roomOn = (d: string, ratio: number) => Math.max(0, opts.capacityOf(d) * ratio - (byDay.get(d) || 0) - (d === today ? spentToday : 0));
+  const plan = (taskId: string, d: string, h: number) => {
+    add(taskId, d, h);
+    if (h <= 0) return;
+    pending.set(d, (pending.get(d) || 0) + h);
+    const m = pendingByTask.get(taskId) || new Map<string, number>();
+    m.set(d, (m.get(d) || 0) + h);
+    pendingByTask.set(taskId, m);
+  };
+
   // Regla 1: orden de prioridad
   const open = tasks
     .filter((t) => !t.done)
-    .map((t) => ({ t, start: day(t.start) || day(t.due), due: day(t.due) || day(t.start) }))
+    .map((t) => {
+      const picked = day(t.plannedDay);
+      const start = day(t.start) || day(t.due);
+      // Si el día elegido ya pasó, la tarea ya empezó aunque su inicio fuera después
+      return { t, start: picked && picked < start ? picked : start, due: day(t.due) || day(t.start), picked: picked >= today ? picked : '' };
+    })
     .filter((x) => x.start && x.due)
     .sort((a, b) =>
+      Number(Boolean(b.picked)) - Number(Boolean(a.picked)) || a.picked.localeCompare(b.picked) || // regla 8
       priorityRank(a.t.priority) - priorityRank(b.t.priority) ||
       Number(Boolean(b.t.spread)) - Number(Boolean(a.t.spread)) || // regla 7: lo continuo reserva su parte del día primero
       a.due.localeCompare(b.due) ||
@@ -112,44 +145,39 @@ export function planPersonAgenda(
       (a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0) // orden simple: una tarea nueva («~nueva») queda al final de sus iguales
     );
 
-  open.forEach(({ t, start, due }) => {
+  open.forEach(({ t, start, due, picked }) => {
     // Lo que ya se trabajó en días pasados se pinta donde se hizo (Capacidad no muestra «hecho» sin plan)
     t.actualByDay?.forEach((h, d) => { if (d < today) add(t.id, d, h); });
     let remaining = Math.max(0, (t.hours || 0) - (t.loggedHours || 0));
     if (remaining <= 0) return;
     const overdue = due < today;
-    const from = start > today ? start : today;
+    const from = picked || (start > today ? start : today);
     // No puede empezar antes de su entrega (p. ej. espera a otra tarea que termina después): no cabe
     const startsAfterDue = from > due;
-    const to = overdue || startsAfterDue ? from : due;
+    // Vencida y puesta en un día: 8 h ese día y el resto en los siguientes, no todo apilado
+    const to = overdue && picked ? businessDaysInRange(from, shiftDays(from, 30)).pop() || from : overdue || startsAfterDue ? from : due;
     const days = businessDaysInRange(from, to);
     // Regla 7: parejo en la ventana. La parte de cada día se recalcula con lo que falta y los días que quedan
     if (t.spread && days.length > 1) {
       days.forEach((d, i) => {
         if (remaining <= 0) return;
         const share = remaining / (days.length - i);
-        const room = Math.max(0, opts.capacityOf(d) * AGENDA_FILL_RATIO - (byDay.get(d) || 0));
-        const take = Math.min(share, room);
-        if (take > 0.001) { add(t.id, d, take); remaining -= take; }
+        const take = Math.min(share, roomOn(d, AGENDA_FILL_RATIO));
+        if (take > 0.001) { plan(t.id, d, take); remaining -= take; }
       });
     }
     // Regla 2: hasta el 80 % de la jornada de cada día (en «todo el mes», solo lo que no cupo parejo)
     days.forEach((d) => {
       if (remaining <= 0) return;
-      const room = Math.max(0, opts.capacityOf(d) * AGENDA_FILL_RATIO - (byDay.get(d) || 0));
-      const take = Math.min(remaining, room);
-      if (take > 0.001) { add(t.id, d, take); remaining -= take; }
+      const take = Math.min(remaining, roomOn(d, d === picked ? 1 : AGENDA_FILL_RATIO));
+      if (take > 0.001) { plan(t.id, d, take); remaining -= take; }
     });
     // Reglas 3 y 4: lo que no cabe queda en el último día y se avisa
     if (remaining > 0.05 || overdue || startsAfterDue) {
-      if (remaining > 0.05) add(t.id, days[days.length - 1], remaining);
+      if (remaining > 0.05) plan(t.id, days[days.length - 1], remaining);
       late.push({ id: t.id, missingHours: Number(Math.max(0, startsAfterDue ? t.hours - (t.loggedHours || 0) : remaining).toFixed(1)), due, overdue });
     }
   });
 
-  return { byTask, byDay, late };
+  return { byTask, byDay, pending, pendingByTask, spentToday, late };
 }
-
-/** Horas de la agenda en un conjunto de días. */
-export const agendaHoursIn = (map: Map<string, number> | undefined, days: string[]) =>
-  Number(days.reduce((s, d) => s + (map?.get(d) || 0), 0).toFixed(1));

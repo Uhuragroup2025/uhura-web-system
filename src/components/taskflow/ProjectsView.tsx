@@ -1,6 +1,6 @@
 import { makePersonMatcher } from './auth/taskVisibility';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { formatDate, formatDateRange } from '../../utils/formatters';
+import { formatDate, formatDateRange, formatDayMonth } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
 import { TaskItem, ActiveTimerState, ClientProfile, ProductBacklogTemplate, ProjectType, ProjectPhaseItem, ProjectSummaryItem, TaskPriority, UserItem, normalizeProjectType, isInternalProject, STANDARD_UHURA_ROLES } from './types';
 export type { ProjectSummaryItem };
@@ -10,16 +10,18 @@ import { ImportBacklogModal } from './ImportBacklogModal';
 import { ProjectOverviewTab } from './projects/ProjectOverviewTab';
 import { ProjectTeamTab } from './projects/ProjectTeamTab';
 import { ProjectTasksTab } from './projects/ProjectTasksTab';
-import { ProjectResponsiblesField } from './projects/ProjectResponsiblesField';
+import { ProjectConfigModal } from './projects/ProjectConfigModal';
+import { PROJECT_SOLD_VALUE } from './billing/alegraBilling';
 import { initialUsers, initialAbsenceEvents } from './mockData';
 import { computeScheduleBaseline, planProjectSchedule, buildExistingLoad, businessDaysInRange, DEFAULT_DAILY_CAPACITY, PLANNING_RATIO, todayLocalIso, type CapacityContext } from './schedule/scheduleEngine';
 import { matchesQuotedRole, isEligibleTeamMember, resolveServiceArea, hasAffineRole } from './newbusiness/teamCandidates';
 import { CATALOG_2026 } from './templates/catalog2026';
 import { ClientKickoffView, defaultClientAgreements, type ClientKickoffViewProps } from './projects/ClientKickoffView';
-import { computePhaseSchedule, defaultPhaseSteps, planTasksFromPhases, buildDefaultSteps, isClientReviewedPhase, notBeforeFromDependencies, removeRound, appendRound, rebalanceToTarget, productionTotal, productionMinimum, type PhaseSteps, type PhaseOverflow } from './schedule/clientTimeline';
-import { PhaseOverflowModal } from './projects/PhaseOverflowModal';
+import { computePhaseSchedule, defaultPhaseSteps, planTasksFromPhases, buildDefaultSteps, isClientReviewedPhase, removeRound, appendRound, rebalanceToTarget, productionTotal, productionMinimum, type PhaseSteps } from './schedule/clientTimeline';
 import { openBridge, saveSnapshot, toClientViewData, clientScheduleUrl } from './projects/clientScheduleBridge';
-import { suggestLoadRebalance } from './schedule/teamLoadAdvisor';
+import { loadKey, suggestLoadRebalance, type LoadSuggestion } from './schedule/teamLoadAdvisor';
+import { reassign } from './schedule/moveTask';
+import { EcoNotice } from './EcoNotice';
 import { makeUserResolver, roleFit } from './projects/teamFromTasks';
 import { quotedHoursByRole, bagCycleKey, tasksInBag, taskRoleName, roleBagOverruns, serviceHoursRows } from './tasks/roleBag';
 import { monthLabel } from './schedule/feeCycles';
@@ -30,6 +32,9 @@ import { CloseProjectModal } from './projects/CloseProjectModal';
 import { canViewProjectNotifications } from './integrations/googleChat';
 import { calculateBusinessDays } from './health/projectHealthEngine';
 import { can, canManageProject, canViewProject } from './auth/permissions';
+import { applyShift, applyShiftToTasks, endsOf, planEditedSteps, planReceivedInput, projectNotBefore, type ChosenEnds, type ScheduleShift } from './schedule/scheduleShift';
+import type { ProjectScheduleChange } from './types';
+import { ScheduleShiftModal } from './projects/ScheduleShiftModal';
 import { suggestedClientInputs, pickPhaseId, inputsToDependencies, type ClientInputTemplate } from './schedule/clientInputs';
 import { UserAvatar } from './UserAvatar';
 import { InfoTip } from './ui/InfoTip';
@@ -120,6 +125,7 @@ interface ProjectsViewProps {
   onArchiveProject?: (projectId: string) => void;
   onDeleteProject?: (projectId: string) => void;
   onUpdateAllTasks?: (updatedTasks: TaskItem[]) => void;
+  onUpdateTaskDates?: (taskId: string, startDate: string, dueDate: string, dueText?: string) => void;
   currentUser?: UserItem;
   users?: UserItem[];
 }
@@ -164,13 +170,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onOpenTaskDetail,
   onToggleTask,
   onNavigateToClient,
-  onUpdateProject,
+  onUpdateProject: saveProject,
   onChangeProjectReviewer,
   onAddTaskToProject,
   onImportTasksToProject,
   onArchiveProject,
   onDeleteProject,
   onUpdateAllTasks,
+  onUpdateTaskDates,
   currentUser,
   users
 }) => {
@@ -193,8 +200,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   // El cronograma se abre en una pestaña propia (?app=eco&cronograma=1) conectada a ECO por un canal entre
   // pestañas; si el navegador la bloquea, se muestra como modal aquí mismo.
   const [clientViewExternal, setClientViewExternal] = useState(false);
-  // Sugerencias de carga que el líder decidió ignorar (por tarea)
-  const [dismissedLoadTasks, setDismissedLoadTasks] = useState<string[]>([]);
+  // Alertas de carga que el líder ya decidió o ignoró (§54.1)
+  const [settledLoads, setSettledLoads] = useState<string[]>([]);
+  const [loadNotice, setLoadNotice] = useState<{ title: string; detail?: string; before: TaskItem; key: string } | null>(null);
   const clientViewPropsRef = useRef<ClientKickoffViewProps | null>(null);
   const clientBridgeRef = useRef<ReturnType<typeof openBridge> | null>(null);
   const lastClientSnapshotRef = useRef('');
@@ -310,14 +318,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   // Edit Project Modal State (Reemplaza la pestaña de configuración)
   const [isEditProjectModalOpen, setIsEditProjectModalOpen] = useState(false);
-  const [editProjectName, setEditProjectName] = useState('');
   // Menú de la tarjeta = mismo menú que dentro del proyecto (ronda 2). Las opciones que abren un
   // modal entran al proyecto y lo abren allí.
   const [pendingProjectAction, setPendingProjectAction] = useState<'edit' | 'notifications' | 'close' | null>(null);
-  const [editProjectCode, setEditProjectCode] = useState('');
-  const [editProjectResponsibles, setEditProjectResponsibles] = useState<string[]>([]);
-  const [editProjectStatus, setEditProjectStatus] = useState<string>('Activo');
-  const [editProjectBrief, setEditProjectBrief] = useState('');
   // Fee mensual: ciclo consultado (null = mes en curso, 'all' = contrato completo)
   const [selectedCycleKey, setSelectedCycleKey] = useState<string | null>(null);
   useEffect(() => { setSelectedCycleKey(null); }, [selectedProjectId]);
@@ -348,6 +351,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           ],
           rolloverPolicy: prj.rolloverPolicy,
           rolloverOverrides: prj.rolloverOverrides,
+          hourChanges: prj.monthlyHourChanges,
           tasks: allProjectTasks,
           generatedKeys: (prj.monthlyCycles || []).filter((c) => c.tasksGenerated).map((c) => c.monthKey)
         });
@@ -480,6 +484,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   // Selected project details
   const currentProject = enrichedProjects.find((p) => p.id === selectedProjectId);
+
+  /**
+   * En pantalla, las horas de un fee son las del mes con lo que pasó del anterior, y las de un proyecto único, la suma
+   * de su alcance. Guardar otra cosa (la carpeta, un insumo, las fechas) no puede dejar escritas esas horas (§54.2).
+   */
+  const onUpdateProject = saveProject && ((next: ProjectSummaryItem) => {
+    const saved = projectsList.find((p) => p.id === next.id);
+    const shown = enrichedProjects.find((p) => p.id === next.id);
+    saveProject(saved && shown && next.budgetedHours === shown.budgetedHours ? { ...next, budgetedHours: saved.budgetedHours } : next);
+  });
   const isFeeProject = normalizeProjectType(currentProject?.projectType) === 'fee_monthly';
   // Permisos de la vista de proyecto (sin usuario en sesión, el prototipo asume edición).
   // Líderes: solo guardan y eliminan en los proyectos donde son responsables (22 Dic 2026, §39.4).
@@ -500,11 +514,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   useEffect(() => {
     if (!pendingProjectAction || !currentProject) return;
     if (pendingProjectAction === 'edit') {
-      setEditProjectName(currentProject.name);
-      setEditProjectCode(currentProject.code || '');
-      setEditProjectResponsibles(responsiblesOf(currentProject));
-      setEditProjectStatus(currentProject.status || 'Activo');
-      setEditProjectBrief(currentProject.brief || '');
       setIsEditProjectModalOpen(true);
     } else if (pendingProjectAction === 'notifications') {
       setIsNotificationsModalOpen(true);
@@ -1096,7 +1105,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         }));
 
     // Proyecto iniciado: insumos bloqueantes pendientes con fecha posterior al inicio de su fase corren la fase
-    const projectNotBefore: Record<string, string> = mode === 'project' ? notBeforeFromDependencies(currentProject.dependencies) : {};
+    const notBeforeNow: Record<string, string> = mode === 'project' ? projectNotBefore(currentProject) : {};
 
     const rolloverLabel = { none: 'no se acumulan', carry_over: 'pasan al mes siguiente', contractual_cap: 'pasan hasta un 25 % al mes siguiente' }[currentProject.rolloverPolicy || 'none'];
     const approvalDays = steps.find((st) => st.rounds.length > 0)?.rounds[0]?.reviewDays ?? Math.max(1, roundDays - 2);
@@ -1120,7 +1129,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       },
       steps,
       onChangeSteps: (next) => (mode === 'kickoff' ? setPhaseStepsDraft(next) : setProjectStepsDraft(next)),
-      notBefore: mode === 'kickoff' ? deliverableNotBefore : projectNotBefore,
+      notBefore: mode === 'kickoff' ? deliverableNotBefore : notBeforeNow,
       commitments,
       onChangeCommitmentDate: (key, date) => {
         if (mode === 'kickoff') {
@@ -1149,7 +1158,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         .filter((t) => t.deliverableId === d.id || t.frente === d.name)
         .map((t) => t.title.replace(/\s*\(\d+\)$/, ''))))])),
       contractMonths: mode === 'kickoff' ? scheduleContractMonths : (currentProject.contractMonths ?? undefined),
-      onApply: mode === 'project' ? () => handleApplyPhaseSteps(steps, projectNotBefore) : undefined,
+      onApply: mode === 'project' ? () => handleApplyPhaseSteps(steps) : undefined,
       applyPending: mode === 'project' && projectStepsDraft !== null,
       onClose: () => { setClientViewMode(null); setClientViewExternal(false); }
     };
@@ -1202,74 +1211,89 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     clientBridgeRef.current.post({ kind: 'snapshot', data });
   });
 
-  // Proyecto iniciado: reprograma fases y tareas abiertas con los pasos editados (no toca la línea base)
-  const handleApplyPhaseSteps = (steps: PhaseSteps[], notBefore: Record<string, string>, baseProject?: ProjectSummaryItem) => {
-    if (!currentProject || !currentProject.startDate) return;
-    const base = baseProject || currentProject;
-    const projectTasks = (((currentProject as any).allTasks || currentProject.tasks) || []) as TaskItem[];
-    const sched = computePhaseSchedule(currentProject.startDate, steps, notBefore);
-    const openTasks = projectTasks.filter((t) => !t.completed && t.status !== 'Done');
-    const planned = planTasksFromPhases(sched.phases, openTasks.map((t) => ({ id: t.id, deliverableId: t.deliverableId, budgetedHours: t.budgetedHours, title: t.title })), buildCapacityContext(openTasks));
-    const byId = new Map(sched.phases.map((ph) => [ph.id, ph]));
-    onUpdateProject?.({
-      ...base,
-      phaseSteps: steps,
-      scheduleConfig: { ...(base.scheduleConfig || {}), includedReworkRounds: roundsFromSteps(steps) ?? base.scheduleConfig?.includedReworkRounds } as typeof base.scheduleConfig,
-      deliverables: (base.deliverables || []).map((d) => {
-        const ph = byId.get(d.id);
-        return ph ? { ...d, startDate: ph.start, dueDate: ph.end, endDate: ph.end } as typeof d : d;
-      }),
-      endDate: sched.endDate,
-      forecastEndDate: sched.endDate
-    });
-    if (onUpdateAllTasks) {
-      onUpdateAllTasks(tasks.map((t) => {
-        const slot = planned.tasks[t.id];
-        return slot ? { ...t, date: slot.scheduledDate, startDate: slot.scheduledDate, scheduledDate: slot.scheduledDate, dueDate: slot.dueDate, dueText: `Deadline: ${formatDate(slot.dueDate)}` } : t;
-      }));
-    }
-    setProjectStepsDraft(null);
-    setScheduleSuccessMessage(`Cronograma actualizado: entrega final ${formatDate(sched.endDate)}.`);
+  // Todo cambio de cronograma de un proyecto iniciado pasa por aquí (§52): proyecto y tareas a la vez, sin tocar la línea base
+  const applyScheduleShift = (shift: ScheduleShift, meta: { cause: ProjectScheduleChange['cause']; note?: string; dependencyId?: string }, base: ProjectSummaryItem) => {
+    onUpdateProject?.(applyShift(base, shift, { ...meta, byId: currentUser?.id, byName: currentUser?.name, nowIso: new Date().toISOString() }));
+    onUpdateAllTasks?.(applyShiftToTasks(tasks, shift));
+    const n = shift.tasks.length;
+    setScheduleSuccessMessage(`Cronograma actualizado: entrega ${formatDate(shift.deliveryTo)}${n > 0 ? `. ${n === 1 ? 'Se movió 1 tarea' : `Se movieron ${n} tareas`}` : ''}.`);
     setTimeout(() => setScheduleSuccessMessage(null), 5000);
   };
+  const shiftInput = (project: ProjectSummaryItem) => ({
+    project,
+    tasks: (((currentProject as any)?.allTasks || currentProject?.tasks) || []) as TaskItem[],
+    todayIso: todayLocalIso(),
+    capacityOf: buildCapacityContext
+  });
+  const handleApplyPhaseSteps = (steps: PhaseSteps[]) => {
+    if (!currentProject) return;
+    const shift = planEditedSteps(shiftInput(currentProject), steps);
+    if (!shift) return;
+    const base = { ...currentProject, scheduleConfig: { ...(currentProject.scheduleConfig || {}), includedReworkRounds: roundsFromSteps(steps) ?? currentProject.scheduleConfig?.includedReworkRounds } as typeof currentProject.scheduleConfig };
+    applyScheduleShift(shift, { cause: 'other', note: 'Cronograma editado con el cliente' }, base);
+    setProjectStepsDraft(null);
+  };
 
-  // Insumo recibido DESPUÉS de su fecha: ¿corre el cronograma? Se pregunta antes de mover hitos.
-  const [lateInputPrompt, setLateInputPrompt] = useState<{ depId: string; title: string; receivedDate: string; daysLate: number; overflow: PhaseOverflow } | null>(null);
+  // Insumo recibido DESPUÉS de su fecha: ¿corre el cronograma? Se pregunta antes de mover fechas.
+  const [lateInputPrompt, setLateInputPrompt] = useState<{ depId: string; title: string; receivedDate: string; daysLate: number } | null>(null);
+  const withShift = (deps: ProjectSummaryItem['dependencies'], depId: string, shiftsSchedule: boolean) =>
+    (deps || []).map((d) => (d.id === depId ? { ...d, shiftsSchedule } : d));
   const handleDependencyReceived = (depId: string, updatedProject: ProjectSummaryItem) => {
-    const steps = updatedProject.phaseSteps;
     const dep = (updatedProject.dependencies || []).find((d) => d.id === depId);
-    if (!dep || !dep.blocking || !dep.deliverableId || !steps?.length || !updatedProject.startDate || isCurrentProjectFee) return;
+    if (!dep || !dep.blocking || !dep.deliverableId || isCurrentProjectFee) return;
     const receivedDate = (dep.receivedAt || new Date().toISOString()).slice(0, 10);
     if (!dep.expectedDate || receivedDate <= dep.expectedDate) return;
-    const before = computePhaseSchedule(updatedProject.startDate, steps, notBeforeFromDependencies(updatedProject.dependencies));
-    const shifted = (updatedProject.dependencies || []).map((d) => (d.id === depId ? { ...d, shiftsSchedule: true } : d));
-    const after = computePhaseSchedule(updatedProject.startDate, steps, notBeforeFromDependencies(shifted));
-    if (after.endDate === before.endDate) return; // llegó tarde pero la fase aún no empezaba: no corre nada
-    const idx = Math.max(0, steps.findIndex((st) => st.id === dep.deliverableId));
+    // Llegó tarde, pero la entrega ya lo contaba o su entregable aún no empezaba: no hay nada que preguntar
+    const shift = planReceivedInput(shiftInput(updatedProject), withShift(updatedProject.dependencies, depId, true));
+    if (!shift || shift.deliveryTo === shift.deliveryFrom) return;
     const daysLate = businessDaysInRange(dep.expectedDate, receivedDate).filter((d) => d > dep.expectedDate).length;
-    setLateInputPrompt({
-      depId,
-      title: dep.title,
-      receivedDate,
-      daysLate,
-      overflow: { phaseIndex: idx, phaseName: steps[idx]?.name || '', productionEnd: before.phases[idx]?.productionEnd || '', extraDays: daysLate, nextSteps: steps, before, after }
-    });
+    setLateInputEnds({});
+    setLateInputPrompt({ depId, title: dep.title, receivedDate, daysLate });
   };
-  const confirmLateInputShift = (shift: boolean) => {
+  const [lateInputEnds, setLateInputEnds] = useState<ChosenEnds>({});
+  const receivedWith = (ends: ChosenEnds) => lateInputPrompt && currentProject
+    ? planReceivedInput({ ...shiftInput(currentProject), ends }, withShift(currentProject.dependencies, lateInputPrompt.depId, true))
+    : null;
+  const receivedCalculated = receivedWith({});
+  const receivedShift = Object.keys(lateInputEnds).length ? receivedWith(lateInputEnds) : receivedCalculated;
+  const confirmLateInputShift = (accept: boolean) => {
     if (!lateInputPrompt || !currentProject) { setLateInputPrompt(null); return; }
-    const deps = (currentProject.dependencies || []).map((d) => (d.id === lateInputPrompt.depId ? { ...d, shiftsSchedule: shift } : d));
-    const base = { ...currentProject, dependencies: deps };
-    if (shift && currentProject.phaseSteps) handleApplyPhaseSteps(currentProject.phaseSteps, notBeforeFromDependencies(deps), base);
-    else onUpdateProject?.(base);
+    if (accept && receivedShift) applyScheduleShift(receivedShift, { cause: 'client_input_delay', dependencyId: lateInputPrompt.depId, note: `Llegó tarde: ${lateInputPrompt.title}` }, currentProject);
+    else onUpdateProject?.({ ...currentProject, dependencies: withShift(currentProject.dependencies, lateInputPrompt.depId, false) });
     setLateInputPrompt(null);
   };
 
   const handleReassignForCapacity = (taskId: string, user: UserItem) => {
     if (!onUpdateAllTasks) return;
-    const initials = user.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase();
-    onUpdateAllTasks(tasks.map((t) => (t.id === taskId
-      ? { ...t, assignee: { ...t.assignee, id: user.id, name: user.name, initials, role: user.officialRole || t.budgetedRole || t.assignee?.role }, collaborators: [] }
+    onUpdateAllTasks(tasks.map((t) => (t.id === taskId ? { ...t, ...reassign(t, t.assignee ? { id: t.assignee.id || '', name: t.assignee.name } : null, user) } : t)));
+  };
+
+  /** «Otra persona…» en «Carga del equipo»: quien elige ya decidió, así que la alerta se cierra y se dice cuánto le cabe. */
+  const handleChooseForLoad = (x: LoadSuggestion, userId: string) => {
+    const option = x.options.find((o) => o.user.id === userId);
+    const before = tasks.find((t) => t.id === x.taskId);
+    if (!option || !before) return;
+    const key = loadKey(x.taskId, option.user.name, x.hours, x.windowEnd);
+    handleReassignForCapacity(x.taskId, option.user);
+    setSettledLoads((prev) => [...prev, key]);
+    const h = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 1 });
+    setLoadNotice({
+      title: `«${x.taskTitle}» quedó con ${option.user.name}`,
+      detail: option.freeHours >= x.hours ? undefined : option.peakPct >= 999 && option.freeHours === 0
+        ? 'No está disponible en esas fechas. Puedes mover la entrega desde la tarea.'
+        : `Le caben ${h(option.freeHours)} de las ${h(x.hours)} h antes del ${formatDayMonth(x.windowEnd)}. Puedes mover la entrega desde la tarea.`,
+      before,
+      key
+    });
+  };
+  const undoLoadChoice = () => {
+    if (!loadNotice) return;
+    const { before, key } = loadNotice;
+    onUpdateAllTasks?.(tasks.map((t) => (t.id === before.id
+      ? { ...t, assignee: before.assignee, collaborators: before.collaborators, assigneeIds: before.assigneeIds, assigneeAllocations: before.assigneeAllocations }
       : t)));
+    setSettledLoads((prev) => prev.filter((k) => k !== key));
+    setLoadNotice(null);
   };
 
   const scheduleBreakdown = useMemo(() => {
@@ -1334,8 +1358,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       status: 'Activo',
       startDate: finalStartDate,
       endDate: isCurrentProjectFee ? feeContractEnd : finalEndDate,
-      baselineStartDate: isFirstKickoff ? finalStartDate : currentProject.baselineStartDate,
-      baselineEndDate: isCurrentProjectFee ? feeContractEnd : (isFirstKickoff ? finalEndDate : currentProject.baselineEndDate),
+      // Si ya se fijó como plan original en «Editar proyecto», iniciar no lo cambia (§54.2)
+      baselineStartDate: currentProject.baselineEndDate ? currentProject.baselineStartDate : finalStartDate,
+      baselineEndDate: currentProject.baselineEndDate || (isCurrentProjectFee ? feeContractEnd : finalEndDate),
       forecastEndDate: isCurrentProjectFee ? feeContractEnd : finalEndDate,
       ...(isCurrentProjectFee
         ? {
@@ -1352,7 +1377,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       dependencies:
         askClientInputs && selectedScheduleInputs.length > 0
           ? [
-              ...(currentProject.dependencies || []),
+              ...(currentProject.dependencies || []).map((d) => ({ ...d, assumedArrivalDate: undefined })),
               ...inputsToDependencies({
                 projectId: currentProject.id,
                 kickoffDate: finalStartDate,
@@ -1366,8 +1391,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 followUpOwnerName: currentProject.leadName
               })
             ]
-          : currentProject.dependencies,
+          : (currentProject.dependencies || []).map((d) => ({ ...d, assumedArrivalDate: undefined })),
       isKickedOff: true,
+      phaseNotBefore: undefined, // «Ajustar» vuelve a planear desde el inicio
       phaseSteps: isCurrentProjectFee ? currentProject.phaseSteps : (phaseStepsDraft || kickoffDefaultSteps),
       clientApproverName: clientContactsDraft?.approver ?? currentProject.clientApproverName,
       clientApproverBackupName: clientContactsDraft?.backup ?? currentProject.clientApproverBackupName,
@@ -1468,56 +1494,45 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               Proyectos
             </button>
             <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8]" />
-            <span className="font-bold text-[#0f172a] truncate max-w-xs sm:max-w-md">
+            <button
+              type="button"
+              onClick={() => onNavigateToClient?.(currentProject.clientName)}
+              className="font-semibold text-[#0f172a] hover:text-[#501f92] hover:underline underline-offset-2 truncate max-w-xs sm:max-w-md cursor-pointer"
+            >
               {currentProject.clientName}
-            </span>
+            </button>
           </div>
         </div>
 
-        {/* Project Header Banner */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] shadow-xs space-y-4">
-          {/* Fila 1: cliente y tipo a la izquierda, acciones a la derecha (misma línea, también en tablet).
-              Debajo, el título a todo el ancho con corte equilibrado. */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 items-start">
-            <div className="contents">
-              <div className="flex flex-wrap items-center gap-2 col-start-1 row-start-1 self-center">
-                <span
-                  onClick={() => onNavigateToClient && onNavigateToClient(currentProject.clientName)}
-                  className="text-xs font-bold text-[#501f92] hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  {currentProject.clientName}
+        {/* Encabezado del proyecto (§53): nombre, una línea de contexto y cuatro datos. Cada cosa se dice una sola vez. */}
+        <div data-testid="project-header" className="bg-white rounded-2xl p-5 sm:p-6 border border-[#e2e8f0] space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-semibold text-[#0f172a] tracking-tight [text-wrap:balance]">{currentProject.name}</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-[#475569]">
+                <span className="inline-flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${isProjectCompleted || isProjectArchived ? 'bg-[#94a3b8]' : currentProject.status === 'En Pausa' ? 'bg-[#f59e0b]' : isProjectPendingToStart || isProjectScheduled ? 'bg-[#2563eb]' : 'bg-[#16a34a]'}`} aria-hidden="true" />
+                  <span className="text-[#0f172a]">{isProjectScheduled ? `Programado · inicia ${formatDate(currentProject.startDate)}` : projectStageLabel}</span>
+                  {!isProjectPendingToStart && !isProjectCompleted && canEditProject && (
+                    <button
+                      type="button"
+                      onClick={() => setIsScheduleModalOpen(true)}
+                      className="text-[#501f92] underline underline-offset-2 cursor-pointer"
+                      title="Ajustar el arranque o recalcular el cronograma"
+                    >
+                      Ajustar
+                    </button>
+                  )}
                 </span>
-                <span className="text-[#cbd5e1] font-bold">/</span>
-                <span
-                  className={`text-[11px] font-bold px-2 py-0.5 rounded-lg ${
-                    currentProject.projectType === 'fee_monthly'
-                      ? 'bg-[#d4ff4a]/20 text-[#2e5e04] border border-[#d4ff4a]/40'
-                      : currentProject.projectType === 'fixed_project'
-                      ? 'bg-[#eff6ff] text-[#2563eb] border border-[#dbeafe]'
-                      : 'bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]'
-                  }`}
-                >
-                  {currentProject.projectType === 'fee_monthly'
-                    ? 'Fee mensual'
-                    : currentProject.projectType === 'fixed_project'
-                    ? 'Proyecto único'
-                    : 'Interno / No facturable'}
+                <span>
+                  {isFeeProject ? 'Fee mensual' : 'Proyecto único'}{isCurrentProjectInternal ? ' · interno, no facturable' : ''}
                 </span>
-                {currentProject.nonBillable && (
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]" title="Proyecto de UHURA Group: no se cobra">
-                    Interno · no facturable
-                  </span>
+                {responsiblesOf(currentProject).length > 0 && (
+                  <span>{responsiblesOf(currentProject).length === 1 ? 'Responsable' : 'Responsables'}: <span className="text-[#0f172a]">{responsiblesOf(currentProject).join(', ')}</span></span>
                 )}
-              </div>
-              
-              <h1 className="col-span-2 text-xl sm:text-2xl font-extrabold text-[#0f172a] pt-0.5 tracking-tight [text-wrap:balance] max-w-4xl">{currentProject.name}</h1>
-              
-              {currentProject.leadName ? (
-              <p className="col-span-2 text-xs text-[#64748b] flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>Responsables: <strong className="text-[#0f172a]">{responsiblesOf(currentProject).join(', ')}</strong></span>
-                <span className="text-[#cbd5e1]">·</span>
-                <span>Revisa por defecto:</span>
+                {currentProject.leadName ? (
+                  <span className="inline-flex items-center">
+                    Revisa:
                 {onChangeProjectReviewer && (currentUser?.accessLevel === 'executive' || currentUser?.accessLevel === 'system_admin' || (!!currentUser && makePersonMatcher(currentUser, users || [])({ name: currentProject.leadName }))) ? (
                   <select
                     id="project-default-reviewer"
@@ -1530,7 +1545,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         : { name: currentProject.leadName, initials: currentProject.leadName.split(' ').map((w) => w[0]).slice(0, 2).join(''), avatarBg: currentProject.leadAvatarBg, role: currentProject.leadRole };
                       onChangeProjectReviewer(currentProject.name, person);
                     }}
-                    className="rounded-lg border border-[#e2e8f0] bg-white px-2 py-0.5 text-xs font-bold text-[#0f172a] cursor-pointer"
+                    aria-label="Revisa por defecto"
+                    className="h-8 max-w-[12rem] [field-sizing:content] rounded-lg border border-transparent hover:border-[#cbd5e1] bg-transparent pl-1 pr-6 text-sm text-[#0f172a] cursor-pointer"
                   >
                     {!(users || []).some((u) => u.name === currentProject.leadName) && <option value={currentProject.leadName}>{currentProject.leadName}</option>}
                     {(users || []).filter((u) => u.status === 'Active').map((u) => (
@@ -1538,102 +1554,36 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     ))}
                   </select>
                 ) : (
-                  <strong className="text-[#0f172a]">{currentProject.defaultReviewer?.name || currentProject.leadName}</strong>
+                  <span className="ml-1 text-[#0f172a]">{currentProject.defaultReviewer?.name || currentProject.leadName}</span>
                 )}
-              </p>
-              ) : (
-                // Proyecto manual sin líder único (16 Dic 2026, §37.14): los líderes son los Project Lead de sus tareas
-                <p className="col-span-2 text-xs text-[#64748b] flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {(currentProject.responsibleNames || []).length > 0 && (
-                    <>
-                      <span>Responsables: <strong className="text-[#0f172a]">{responsiblesOf(currentProject).join(', ')}</strong></span>
-                      <span className="text-[#cbd5e1]">·</span>
-                    </>
-                  )}
-                  {(() => {
-                    const leaders = Array.from(new Set(currentProject.tasks.map((t) => t.projectLead?.name).filter(Boolean) as string[]));
-                    return leaders.length > 0
-                      ? <span>{leaders.length === 1 ? 'Líder' : 'Líderes'}: <strong className="text-[#0f172a]">{leaders.join(', ')}</strong></span>
-                      : <span>Líderes: <strong className="text-[#0f172a]">los define cada entregable</strong> (el Project Lead de sus tareas)</span>;
-                  })()}
-                </p>
-              )}
-              {/* Badges de Estado, Gates y Tandas */}
-              <div className="col-span-2 flex items-center gap-2 flex-wrap pt-1.5">
-                {/* 1. Estado Chip con la misma UI exacta de Gates y Tandas */}
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                    isProjectArchived
-                      ? 'bg-[#f1f5f9] text-[#64748b] border border-[#cbd5e1]'
-                      : isProjectCompleted
-                      ? 'bg-[#f1f5f9] text-[#475569] border border-[#cbd5e1]'
-                      : isProjectPendingToStart
-                      ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
-                      : 'bg-[#ecfdf5] text-[#166534] border border-[#bbf7d0]'
-                  }`}
-                  title={isProjectPendingToStart ? 'La fecha de arranque aún no inicia o el proyecto está pendiente de iniciar' : 'El proyecto se encuentra formalmente en ejecución'}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isProjectPendingToStart ? 'bg-[#2563eb] animate-pulse' : isProjectCompleted || isProjectArchived ? 'bg-[#64748b]' : 'bg-[#10b981]'
-                    }`}
-                  />
-                  <span>
-                    Estado: {isProjectScheduled ? `Programado · inicia ${formatDate(currentProject.startDate)}` : projectStageLabel}
                   </span>
-                </span>
-
-                {!isFeeProject && !isInternalProject(currentProject) && (
-                  <>
-                    <span
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#f0fdf4] text-[#166534] border border-[#bbf7d0]"
-                      title={`Rondas de ajuste incluidas en contrato · ${currentProject.scheduleConfig?.reworkRoundDays ?? 5} días hábiles por ronda`}
-                    >
-                      🔄 Rondas de ajuste: {currentProject.scheduleConfig?.includedReworkRounds ?? 2}
-                    </span>
-                  </>
-                )}
+                ) : (() => {
+                  // Proyecto manual sin líder único (16 Dic 2026, §37.14): los líderes son los Project Lead de sus tareas
+                  const leaders = Array.from(new Set(currentProject.tasks.map((t) => t.projectLead?.name).filter(Boolean) as string[]));
+                  return <span>{leaders.length === 1 ? 'Líder' : 'Líderes'}: <span className="text-[#0f172a]">{leaders.length > 0 ? leaders.join(', ') : 'los define cada entregable'}</span></span>;
+                })()}
               </div>
             </div>
 
-            {/* Schedule Kickoff Action Button & Project Options Menu (siempre en la misma fila) */}
-            <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 flex-wrap min-w-0">
-              {isProjectCompleted ? (
-                <span className="px-4 py-2 rounded-2xl bg-[#f1f5f9] border border-[#e2e8f0] text-[#334155] text-xs font-bold">
-                  🏁 Cerrado · Fin real: {formatDate(currentProject.actualEndDate || currentProject.closure?.actualEndDate)}
-                </span>
-              ) : isProjectPendingToStart && !canStartProject ? (
-                <span className="px-4 py-2 rounded-2xl bg-[#faf5ff] border border-[#e9d5ff] text-[#501f92] text-xs font-bold">
-                  Por iniciar
-                </span>
-              ) : isProjectPendingToStart ? (
+            <div className="flex flex-wrap items-center gap-2 lg:justify-end shrink-0">
+              {isProjectPendingToStart && canStartProject && (
                 <button
                   type="button"
                   onClick={() => setIsScheduleModalOpen(true)}
-                  className="inline-flex items-center gap-2 h-9 pl-1.5 pr-4 rounded-full bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-sm transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#501f92]/40 focus-visible:ring-offset-2"
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
                   title="Fija la fecha de arranque y programa las fechas de las tareas del equipo"
                 >
-                  {/* 16 Dic 2026: ícono blanco en un círculo suave, sin el verde que no comunicaba nada */}
-                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-white/15" aria-hidden="true">
-                    <Play className="w-3 h-3 fill-current text-white ml-px" />
-                  </span>
-                  <span>Iniciar proyecto</span>
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" /> Iniciar proyecto
                 </button>
-              ) : (
+              )}
+              {!isProjectPendingToStart && (isCurrentProjectFee || (currentProject.deliverables || []).length > 0) && (
                 <button
                   type="button"
-                  disabled={!canEditProject}
-                  onClick={() => canEditProject && setIsScheduleModalOpen(true)}
-                  className="disabled:cursor-default inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full whitespace-nowrap shrink-0 bg-white hover:bg-[#f8fafc] border border-[#cbd5e1] hover:border-[#501f92] text-[#0f172a] text-xs font-semibold transition-colors cursor-pointer group"
-                  title="Proyecto iniciado. Clic para ajustar el arranque o recalcular el cronograma (las fechas están en la tarjeta «Cronograma»)"
+                  onClick={() => openClientView('project')}
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#cbd5e1] bg-white hover:border-[#501f92] text-[#0f172a] text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Cronograma, reuniones y acuerdos para mostrar al cliente"
                 >
-                  <span className={`w-2 h-2 rounded-full ${isProjectScheduled ? 'bg-[#8a4dff]' : 'bg-[#16a34a]'}`} aria-hidden="true" />
-                  <span className="text-xs text-[#334155] font-semibold">{projectStageLabel}</span>
-                  {canEditProject && (
-                    <span className="text-[11px] text-[#64748b] group-hover:text-[#501f92] underline ml-1">
-                      Ajustar
-                    </span>
-                  )}
+                  <Calendar className="w-4 h-4 text-[#64748b]" /> Cronograma cliente
                 </button>
               )}
               {currentProject.driveFolderUrl ? (
@@ -1641,23 +1591,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   href={currentProject.driveFolderUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#faf5ff] hover:border-[#501f92] text-[#501f92] text-xs font-semibold whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#cbd5e1] bg-white hover:border-[#501f92] text-[#0f172a] text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
                   title="Carpeta de Drive del proyecto: insumos del cliente y entregables"
                 >
-                  <FolderOpen className="w-3.5 h-3.5" /> Ver carpeta
+                  <FolderOpen className="w-4 h-4 text-[#64748b]" /> Ver carpeta
                 </a>
               ) : canAddDriveFolder && onUpdateProject && (
                 <div className="relative shrink-0">
                   <button
                     type="button"
                     onClick={() => { setDriveDraft(''); setIsDriveEditorOpen((v) => !v); }}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-dashed border-[#f59e0b] bg-[#fffbeb] text-[#92400e] text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-[#cbd5e1] bg-white hover:border-[#501f92] text-[#0f172a] text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
                     title="Este proyecto no tiene carpeta de Drive"
                   >
-                    <FolderOpen className="w-3.5 h-3.5" /> Agregar carpeta
+                    <FolderOpen className="w-4 h-4 text-[#64748b]" /> Agregar carpeta
                   </button>
                   {isDriveEditorOpen && (
-                    <div className="absolute right-0 top-full mt-1.5 w-80 max-w-[85vw] p-3 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] z-50 space-y-2">
+                    <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-1.5 w-80 max-w-[85vw] p-3 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] z-50 space-y-2">
                       <label htmlFor="prj-drive" className="block text-xs font-bold text-[#334155]">Enlace de la carpeta de Drive</label>
                       <input
                         id="prj-drive"
@@ -1678,23 +1628,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   )}
                 </div>
               )}
-              {!isProjectPendingToStart && (isCurrentProjectFee || (currentProject.deliverables || []).length > 0) && (
-                <button
-                  type="button"
-                  onClick={() => openClientView('project')}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-[#cbd5e1] bg-white hover:bg-[#faf5ff] hover:border-[#501f92] text-[#501f92] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                  title="Cronograma, reuniones y acuerdos para mostrar al cliente (se corrige con «Ajustar»)"
-                >
-                  <Calendar className="w-3.5 h-3.5" /> Cronograma cliente
-                </button>
-              )}
-
               {/* Project Actions Menu (3 dots) — solo si hay acciones para el perfil */}
               {(canEditProject || canViewProjectNotifications(currentUser?.accessLevel)) && (
               <div className="relative project-menu-container shrink-0">
                 <button
                   onClick={() => setActiveProjectMenu(activeProjectMenu === currentProject.id ? null : currentProject.id)}
-                  className="p-2.5 rounded-2xl bg-white hover:bg-[#f8fafc] text-[#64748b] hover:text-[#0f172a] border border-[#cbd5e1] hover:border-[#501f92] transition-colors cursor-pointer shadow-xs"
+                  aria-label="Opciones del proyecto"
+                  className="w-10 h-10 flex items-center justify-center rounded-xl bg-white text-[#475569] hover:text-[#0f172a] border border-[#cbd5e1] hover:border-[#501f92] cursor-pointer"
                   title="Opciones del proyecto"
                 >
                   <MoreVertical className="w-4 h-4" />
@@ -1705,11 +1645,6 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     {canEditProject && (
                     <button
                       onClick={() => {
-                        setEditProjectName(currentProject.name);
-                        setEditProjectCode(currentProject.code || '');
-                        setEditProjectResponsibles(responsiblesOf(currentProject));
-                        setEditProjectStatus(currentProject.status || 'Activo');
-                        setEditProjectBrief(currentProject.brief || '');
                         setIsEditProjectModalOpen(true);
                         setActiveProjectMenu(null);
                       }}
@@ -1818,10 +1753,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <option value="all">Contrato completo</option>
                   </select>
                 </label>
-                {viewCycle && (
-                  <span className="text-[#64748b]">
-                    Bolsa {viewCycle.quotedHours}h{viewCycle.rolloverHoursIn ? ` + ${viewCycle.rolloverHoursIn}h trasladadas` : ''} · {viewCycle.executedHours}h ejecutadas
-                  </span>
+                {/* Lo vendido y lo ejecutado del mes se leen abajo: aquí solo lo que viene del mes anterior */}
+                {Boolean(viewCycle?.rolloverHoursIn) && (
+                  <span className="text-[#475569]">Incluye {viewCycle!.rolloverHoursIn!.toLocaleString('es-CO')} h del mes anterior</span>
                 )}
                 {/* Al abrir cada mes: decidir qué pasa con las horas no usadas del mes anterior
                     (excepción puntual; por defecto aplica la regla del contrato). */}
@@ -1883,91 +1817,72 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             );
           })()}
 
-          {/* Quick 4 KPIs Bar (Compact, horizontal strip) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#f1f5f9] text-xs">
-            {/* 1. Presupuesto */}
-            <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">{isCurrentProjectInternal ? 'Horas estimadas' : 'Presupuesto'}</span>
-              <span className="text-base font-extrabold text-[#0f172a] font-mono mt-0.5">
-                {currentProject.budgetedHours % 1 === 0 ? currentProject.budgetedHours : currentProject.budgetedHours.toFixed(1)}h
-              </span>
-              <span className="text-[10px] text-[#64748b] block mt-0.5 truncate">
-                {currentProject.tasksAssignedHours && currentProject.budgetedHours > currentProject.tasksAssignedHours
-                  ? `${currentProject.tasksAssignedHours}h asignadas · ${(currentProject.budgetedHours - currentProject.tasksAssignedHours).toFixed(0)}h disp.`
-                  : isCurrentProjectInternal ? (currentProject.tasksAssignedHours ? 'Todas en tareas' : 'Sin tareas todavía') : 'Bolsa cotizada'}
-              </span>
-            </div>
+          {/* Los cuatro datos del proyecto */}
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5 pt-5 border-t border-[#e2e8f0]">
+            {(() => {
+              const h = (n: number) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 1 })} h`;
+              const monthly = isFeeProject && Boolean((currentProject as any).viewCycleKey);
+              const toSchedule = currentProject.budgetedHours - (currentProject.tasksAssignedHours || 0);
+              // Las no facturables van aparte (#243): no suman a lo vendido ni a su avance
+              const nonBillable = isCurrentProjectInternal ? 0 : (currentProject.nonBillableRoleBudgets || []).reduce((acc, r) => acc + (r.quotedHours || 0), 0);
+              const pendingCount = currentProject.totalTasksCount - currentProject.completedTasksCount;
 
-            {/* 2. Horas ejecutadas */}
-            <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">{isCurrentProjectInternal ? 'Horas cargadas' : 'Ejecución'}</span>
-              <span className="text-base font-extrabold text-[#0f172a] font-mono mt-0.5">
-                {currentProject.consumedHours.toFixed(1)}h{' '}
-                <span className="text-xs font-normal text-[#64748b]">({percentHours}%)</span>
-              </span>
-              <div className="w-full h-1.5 bg-[#e2e8f0] rounded-full overflow-hidden mt-1.5">
-                <div
-                  style={{ width: `${Math.min(percentHours, 100)}%` }}
-                  className={`h-full rounded-full transition-all ${
-                    percentHours > 100
-                      ? 'bg-[#ef4444]'
-                      : percentHours > 85
-                      ? 'bg-[#f59e0b]'
-                      : 'bg-[#10b981]'
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* 3. Tareas / Entregables */}
-            <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">Tareas</span>
-              <span className="text-base font-extrabold text-[#0f172a] mt-0.5">
-                {currentProject.completedTasksCount}/{currentProject.totalTasksCount}{' '}
-                <span className="text-xs font-normal text-[#64748b]">
-                  ({currentProject.totalTasksCount > 0 ? Math.round((currentProject.completedTasksCount / currentProject.totalTasksCount) * 100) : 0}%)
-                </span>
-              </span>
-              <span className="text-[10px] text-[#64748b] block mt-0.5">
-                {currentProject.totalTasksCount - currentProject.completedTasksCount} pendientes
-              </span>
-            </div>
-
-            {/* 4. Cronograma */}
-            <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] flex flex-col justify-between">
-              <span className="text-[10px] uppercase font-bold text-[#64748b] block">Cronograma</span>
-              <span className="text-xs font-bold text-[#0f172a] block truncate mt-0.5">
-                {isProjectPendingToStart && !currentProject.startDate
-                  ? 'Se define al iniciar'
-                  : formatDateRange(currentProject.startDate, currentProject.forecastEndDate || currentProject.endDate)}
-              </span>
-              {(() => {
-                const base = currentProject.baselineEndDate;
-                const fc = currentProject.forecastEndDate;
-                if (!base || !fc || base === fc) return null;
-                const late = fc > base;
-                const d = late ? calculateBusinessDays(base, fc) : calculateBusinessDays(fc, base);
-                return (
-                  <span className={`text-[10px] block mt-0.5 font-semibold ${late ? 'text-[#b45309]' : 'text-[#15803d]'}`}>
-                    Base {base} · {late ? '+' : '−'}{d} d hábiles
-                  </span>
-                );
-              })()}
-              <div className="mt-1">
-                <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                  currentProject.status === 'Archivado'
-                    ? 'bg-[#f1f5f9] text-[#64748b]'
-                    : currentProject.status === 'En Pausa'
-                    ? 'bg-[#fffbeb] text-[#b45309]'
-                    : isProjectPendingToStart
-                    ? 'bg-[#faf5ff] text-[#501f92]'
-                    : 'bg-[#ecfdf5] text-[#166534]'
-                }`}>
-                  {projectStageLabel}
-                </span>
-              </div>
-            </div>
-          </div>
+              const delivery = (currentProject.forecastEndDate || currentProject.endDate || '').slice(0, 10);
+              const base = (currentProject.baselineEndDate || '').slice(0, 10);
+              const isOpen = !isProjectPendingToStart && !isProjectCompleted && !isProjectArchived;
+              const overdueDays = isOpen && !isFeeProject && delivery && delivery < todayStr && pendingCount > 0 ? calculateBusinessDays(delivery, todayStr) : 0;
+              const moved = !isFeeProject && base && delivery && base !== delivery ? (delivery > base ? calculateBusinessDays(base, delivery) : -calculateBusinessDays(delivery, base)) : 0;
+              const days = (n: number) => `${n} ${n === 1 ? 'día hábil' : 'días hábiles'}`;
+              const actualEnd = currentProject.actualEndDate || currentProject.closure?.actualEndDate;
+              const date = isProjectCompleted && actualEnd
+                ? { label: 'Entrega', value: formatDate(actualEnd), note: 'Fecha real de cierre', warn: false }
+                : isProjectPendingToStart && !currentProject.startDate
+                ? { label: 'Entrega', value: 'Sin fecha', note: 'Se define al iniciar', warn: false }
+                : {
+                    label: isFeeProject ? 'Fin del contrato' : 'Entrega',
+                    value: formatDate(isFeeProject ? currentProject.contractEndDate || delivery : delivery),
+                    note: overdueDays > 0 ? `Pasó hace ${days(overdueDays)}`
+                      : moved ? `Pactada ${formatDate(base)} · ${days(Math.abs(moved))} ${moved > 0 ? 'más' : 'antes'}`
+                      : `${isProjectScheduled || isProjectPendingToStart ? 'Empieza' : 'Empezó'} el ${formatDate(currentProject.contractStartDate && isFeeProject ? currentProject.contractStartDate : currentProject.startDate)}`,
+                    warn: overdueDays > 0 || moved > 0
+                  };
+              const items = [
+                {
+                  label: `${isCurrentProjectInternal ? 'Horas estimadas' : 'Horas vendidas'}${monthly ? ' del mes' : ''}`,
+                  value: h(currentProject.budgetedHours),
+                  note: [
+                    nonBillable > 0 ? `Aparte, ${h(nonBillable)} no facturables` : '',
+                    toSchedule > 0.05 ? `${h(toSchedule)} por agendar` : ''
+                  ].filter(Boolean).join(' · ') || (currentProject.tasksAssignedHours ? 'Todas en tareas' : 'Sin tareas todavía')
+                },
+                {
+                  label: `${isCurrentProjectInternal ? 'Horas cargadas' : 'Horas ejecutadas'}${monthly ? ' del mes' : ''}`,
+                  value: h(currentProject.consumedHours),
+                  note: currentProject.budgetedHours > 0 ? `${percentHours} % de lo ${isCurrentProjectInternal ? 'estimado' : 'vendido'}` : '',
+                  bar: currentProject.budgetedHours > 0
+                },
+                { label: 'Tareas terminadas', value: `${currentProject.completedTasksCount} de ${currentProject.totalTasksCount}`, note: pendingCount === 0 ? 'Ninguna pendiente' : `${pendingCount} ${pendingCount === 1 ? 'pendiente' : 'pendientes'}` },
+                date
+              ] as { label: string; value: string; note: string; warn?: boolean; bar?: boolean }[];
+              return items.map((it) => (
+                <div key={it.label} className="min-w-0">
+                  <dt className="text-sm text-[#475569]">{it.label}</dt>
+                  <dd className="mt-1">
+                    <span className="block text-lg font-semibold text-[#0f172a] whitespace-nowrap">{it.value}</span>
+                    {it.bar && (
+                      <span className="block h-1 mt-1.5 mb-1 max-w-[11rem] bg-[#e2e8f0] rounded-full overflow-hidden" aria-hidden="true">
+                        <span
+                          style={{ width: `${Math.min(percentHours, 100)}%` }}
+                          className={`block h-full rounded-full ${percentHours > 100 ? 'bg-[#dc2626]' : percentHours >= 80 ? 'bg-[#f59e0b]' : 'bg-[#16a34a]'}`}
+                        />
+                      </span>
+                    )}
+                    <span className={`block text-sm ${it.warn ? 'text-[#b45309]' : 'text-[#475569]'}`}>{it.note}</span>
+                  </dd>
+                </div>
+              ));
+            })()}
+          </dl>
         </div>
 
         {/* Main Tabs: Resumen | Tareas | Matriz Horas | Backlog? */}
@@ -2042,98 +1957,109 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           const projectTasks = (((currentProject as any).allTasks || currentProject.tasks) || []) as TaskItem[];
           const pool = users && users.length > 0 ? users : initialUsers;
           const list = suggestLoadRebalance({ projectTasks, allTasks: tasks, users: pool, absences: initialAbsenceEvents, todayIso: todayStr })
-            .filter((x) => !dismissedLoadTasks.includes(x.taskId));
+            .filter((x) => !settledLoads.includes(loadKey(x.taskId, x.from, x.hours, x.windowEnd)));
           if (list.length === 0) return null;
           const people = Array.from(new Set(list.map((x) => x.from)));
           const applicable = list.filter((x) => x.to);
+          const h = (n: number) => `${n.toLocaleString('es-CO', { maximumFractionDigits: 1 })} h`;
+          const first = (name: string) => name.split(' ')[0];
           return (
-            <div className="p-4 rounded-2xl bg-[#fffbeb] border border-[#fde68a] text-xs space-y-3">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div>
-                  <p className="font-extrabold text-sm text-[#92400e]">Carga del equipo: {list.length} tarea{list.length === 1 ? '' : 's'} con la agenda llena</p>
-                  <p className="text-[#92400e]/80 mt-0.5">El alcance se cotizó por rol. Según todos sus proyectos, estas personas pasan su jornada en los días de estas tareas; ECO sugiere a alguien del mismo rol con espacio.</p>
-                </div>
+            <section aria-label="Carga del equipo" data-testid="team-load" className="p-4 rounded-2xl bg-[#fffbeb] border border-[#fde68a] text-sm space-y-3">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h3 className="font-semibold text-[#92400e]">
+                  {list.length === 1 ? 'Una tarea no cabe en la agenda' : `${list.length} tareas no caben en la agenda`}
+                  <InfoTip label="Carga del equipo" hover>
+                    El alcance se cotizó por rol. ECO suma lo que cada persona tiene en todos sus proyectos y avisa cuando una tarea no le cabe antes de la entrega. Si alguien del mismo rol tiene espacio, lo sugiere; si no, propone otra fecha.
+                  </InfoTip>
+                </h3>
                 {applicable.length > 1 && canEditProject && (
-                  <button type="button" onClick={() => applicable.forEach((x) => handleReassignForCapacity(x.taskId, x.to!.user))} className="shrink-0 px-3 py-1.5 rounded-lg bg-[#501f92] hover:bg-[#3d1572] text-white font-bold cursor-pointer">
+                  <button type="button" onClick={() => applicable.forEach((x) => handleReassignForCapacity(x.taskId, x.to!.user))} className="shrink-0 h-9 px-3 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white font-semibold cursor-pointer">
                     Aplicar las {applicable.length} sugerencias
                   </button>
                 )}
               </div>
               {people.map((person) => {
                 const rows = list.filter((x) => x.from === person);
-                const peak = Math.max(...rows.map((x) => x.peakPct));
-                const roles = Array.from(new Set(rows.map((x) => x.role))).join(', ');
+                const away = Math.max(...rows.map((x) => x.peakPct)) >= 999;
                 return (
                   <div key={person} className="space-y-1.5">
-                    <p className="text-[#0f172a]"><strong>{person}</strong> {peak >= 999 ? 'está ausente esos días' : `llega al ${peak} % de su jornada`}{rows.some((x) => x.fromAbsent) && peak < 999 ? ' (tiene una ausencia esos días)' : ''} · {rows.length} tarea{rows.length === 1 ? '' : 's'} sin empezar de {roles}</p>
+                    {people.length > 1 && <p className="text-[#0f172a] font-medium">{person}</p>}
                     <ul className="space-y-1.5">
-                      {rows.map((x) => (
-                        <li key={x.taskId} className="flex items-center justify-between gap-2 bg-white rounded-lg border border-[#fde68a] px-2.5 py-1.5 flex-wrap">
-                          <span className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => { const task = projectTasks.find((t) => t.id === x.taskId); if (task) onOpenTaskDetail(task); }}
-                              className="block font-semibold text-[#0f172a] truncate hover:text-[#501f92] hover:underline cursor-pointer text-left"
-                              title="Abrir la tarea"
-                            >
-                              {x.taskTitle}
-                            </button>
-                            <span className="block text-[10.5px] text-[#64748b]">{x.hours}h · {formatDate(x.windowStart)} → {formatDate(x.windowEnd)} · {x.overHours}h por encima de su jornada</span>
-                          </span>
-                          {!canEditProject ? (
-                            <span className="shrink-0 text-[10.5px] text-[#475569] font-semibold" title="Reasignar lo hace quien puede editar el proyecto">
-                              {x.to ? `Sugerido: ${x.to.user.name.split(' ')[0]} (${x.to.freeHours}h libres) · lo decide el líder` : 'Nadie más del rol tiene espacio · lo decide el líder'}
-                            </span>
-                          ) : (
-                          <span className="flex items-center gap-2 shrink-0">
-                            {x.to ? (
+                      {rows.map((x) => {
+                        const workdays = businessDaysInRange(x.windowStart, x.windowEnd).length;
+                        return (
+                          <li key={x.taskId} className="bg-white rounded-xl border border-[#fde68a] px-3 py-2.5 flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+                            <div className="min-w-0 flex-1 basis-64">
                               <button
                                 type="button"
-                                disabled={!canEditProject}
-                                onClick={() => handleReassignForCapacity(x.taskId, x.to!.user)}
-                                className="px-2.5 py-1 rounded-lg bg-[#501f92] hover:bg-[#3d1572] text-white text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
-                                title={`${x.to.user.name} (${x.to.fit === 'affine' ? `rol afín a ${x.role}` : x.role}) tiene ${x.to.freeHours}h libres en esa ventana`}
+                                onClick={() => { const task = projectTasks.find((t) => t.id === x.taskId); if (task) onOpenTaskDetail(task); }}
+                                className="block max-w-full font-medium text-[#0f172a] truncate hover:text-[#501f92] hover:underline cursor-pointer text-left"
                               >
-                                Asignar a {x.to.user.name.split(' ')[0]}{x.to.user.name.split(' ')[1] ? ` ${x.to.user.name.split(' ')[1]}` : ''} · {x.to.freeHours}h libres
+                                {x.taskTitle}
                               </button>
+                              <span className="block text-[#475569]">
+                                {away
+                                  ? `${first(x.from)} no está disponible en esas fechas`
+                                  : `${first(x.from)} tiene ${workdays} ${workdays === 1 ? 'día hábil' : 'días hábiles'} para ${h(x.hours)}. Entrega: ${formatDayMonth(x.windowEnd)}`}
+                              </span>
+                            </div>
+                            {!canEditProject ? (
+                              <span className="text-[#475569]">Lo decide quien lidera el proyecto</span>
                             ) : (
-                              <span className="text-[10.5px] text-[#92400e] font-semibold">Nadie más del rol tiene espacio: mueve la fecha o habla con Dirección</span>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {x.to ? (
+                                  <button type="button" onClick={() => handleReassignForCapacity(x.taskId, x.to!.user)} className="h-9 px-3 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white font-semibold cursor-pointer">
+                                    Asignar a {x.to.user.name.split(' ').slice(0, 2).join(' ')}
+                                  </button>
+                                ) : x.fitsBy && onUpdateTaskDates ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => { const task = projectTasks.find((t) => t.id === x.taskId); onUpdateTaskDates(x.taskId, task?.scheduledDate || x.windowStart, x.fitsBy!); }}
+                                    className="h-9 px-3 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white font-semibold cursor-pointer"
+                                  >
+                                    Entregar el {formatDayMonth(x.fitsBy)}
+                                  </button>
+                                ) : null}
+                                {/* Elegir a mano: todas las personas activas, primero las del rol y con más espacio */}
+                                <select
+                                  value=""
+                                  onChange={(e) => handleChooseForLoad(x, e.target.value)}
+                                  className="h-9 w-40 px-2 rounded-xl border border-[#cbd5e1] bg-white text-sm text-[#334155] cursor-pointer"
+                                  aria-label={`Elegir otra persona para ${x.taskTitle}`}
+                                >
+                                  <option value="">Otra persona…</option>
+                                  {(['own', 'affine', 'cover'] as const).map((fit) => {
+                                    const group = x.options.filter((o) => o.fit === fit);
+                                    if (group.length === 0) return null;
+                                    return (
+                                      <optgroup key={fit} label={fit === 'own' ? `Mismo rol (${x.role})` : fit === 'affine' ? 'Rol afín' : 'Otro rol'}>
+                                        {group.map((o) => (
+                                          <option key={o.user.id} value={o.user.id}>
+                                            {o.user.name} · {o.freeHours >= x.hours ? 'le cabe' : o.peakPct >= 999 && o.freeHours === 0 ? 'no disponible' : `le caben ${h(o.freeHours)}`}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    );
+                                  })}
+                                </select>
+                                <button type="button" onClick={() => setSettledLoads((prev) => [...prev, loadKey(x.taskId, x.from, x.hours, x.windowEnd)])} className="h-9 px-2 text-[#475569] hover:text-[#0f172a] cursor-pointer">Ignorar</button>
+                              </div>
                             )}
-                            {/* Elegir a mano: todas las personas activas, primero las del rol y con más espacio */}
-                            <select
-                              value=""
-                              disabled={!canEditProject}
-                              onChange={(e) => { const opt = x.options.find((o) => o.user.id === e.target.value); if (opt) handleReassignForCapacity(x.taskId, opt.user); }}
-                              className="h-7 max-w-[190px] px-2 rounded-lg border border-[#cbd5e1] bg-white text-[10.5px] font-semibold text-[#334155] cursor-pointer"
-                              aria-label={`Elegir otra persona para ${x.taskTitle}`}
-                            >
-                              <option value="">Otra persona…</option>
-                              {(['own', 'affine', 'cover'] as const).map((fit) => {
-                                const group = x.options.filter((o) => o.fit === fit);
-                                if (group.length === 0) return null;
-                                return (
-                                  <optgroup key={fit} label={fit === 'own' ? `Mismo rol (${x.role})` : fit === 'affine' ? 'Rol afín' : 'Otro rol (queda «cubre rol»)'}>
-                                    {group.map((o) => (
-                                      <option key={o.user.id} value={o.user.id}>
-                                        {o.user.name} · {o.peakPct >= 999 ? 'ausente' : `${o.freeHours}h libres`}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                );
-                              })}
-                            </select>
-                            <button type="button" onClick={() => setDismissedLoadTasks((prev) => [...prev, x.taskId])} className="text-[10.5px] text-[#64748b] hover:text-[#0f172a] underline cursor-pointer">Ignorar</button>
-                          </span>
-                          )}
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 );
               })}
-            </div>
+            </section>
           );
         })()}
+        {loadNotice && (
+          <div className="fixed z-40 top-20 lg:top-auto lg:bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[480px]">
+            <EcoNotice testId="load-choice" title={loadNotice.title} detail={loadNotice.detail} onClose={() => setLoadNotice(null)} secondary={{ label: 'Deshacer', onClick: undoLoadChoice }} />
+          </div>
+        )}
 
         {/* TAB 0: RESUMEN EJECUTIVO (OVERVIEW) */}
         {activeTab === 'overview' && (
@@ -2147,6 +2073,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             currentUser={currentUser}
             allUsers={users || initialUsers}
             onUpdateProject={onUpdateProject}
+            capacityOf={buildCapacityContext}
+            onApplyShift={(shift, meta) => applyScheduleShift(shift, meta, currentProject)}
             onNavigateToDeliverables={() => {
               setActiveTab('overview');
             }}
@@ -3347,17 +3275,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </div>
         )}
 
-        {lateInputPrompt && (
-          <PhaseOverflowModal
-            taskTitle={lateInputPrompt.title}
-            overflow={lateInputPrompt.overflow}
+        {lateInputPrompt && receivedShift && receivedCalculated && (
+          <ScheduleShiftModal
             title="Este insumo llegó tarde"
-            description={<>«{lateInputPrompt.title}» llegó el <strong>{formatDate(lateInputPrompt.receivedDate)}</strong>, {lateInputPrompt.daysLate} día{lateInputPrompt.daysLate === 1 ? '' : 's'} hábil{lateInputPrompt.daysLate === 1 ? '' : 'es'} después de lo acordado. Como bloquea «{lateInputPrompt.overflow.phaseName}», el cronograma se corre así:</>}
-            hint="Es un retraso del cliente: avísale la nueva fecha. Según los acuerdos, el segundo pago se mantiene en la fecha original si el corrimiento supera 15 días hábiles."
-            confirmLabel="Recalcular cronograma"
+            description={<>{lateInputPrompt.title}: {lateInputPrompt.daysLate} {lateInputPrompt.daysLate === 1 ? 'día hábil' : 'días hábiles'} después de lo acordado.</>}
+            shift={receivedShift}
+            ends={lateInputEnds}
+            onChangeEnds={setLateInputEnds}
+            minEnds={endsOf(receivedCalculated)}
+            editPhases
+            hint="Avísale al cliente la nueva fecha. Según los acuerdos, el segundo pago se mantiene en la fecha original si el cambio supera 15 días hábiles."
             cancelLabel="Mantener fechas"
-            onExtend={() => confirmLateInputShift(true)}
-            onKeepTaskOnly={() => confirmLateInputShift(false)}
+            onConfirm={() => confirmLateInputShift(true)}
+            onCancel={() => confirmLateInputShift(false)}
           />
         )}
 
@@ -3368,145 +3298,28 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           return <ClientKickoffView {...viewProps} />;
         })()}
 
-        {/* Modal: Editar Información del Proyecto */}
-        {isEditProjectModalOpen && (
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setIsEditProjectModalOpen(false);
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
-          >
-            <div className="bg-white rounded-2xl max-w-lg w-full border border-[#e2e8f0] shadow-2xl p-6 sm:p-7 space-y-5 animate-in zoom-in-95">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#501f92]/10 text-[#501f92] flex items-center justify-center shrink-0">
-                    <Pencil className="w-6 h-6 text-[#501f92]" />
-                  </div>
-                  <div>
-                    <h3 className="font-extrabold text-base sm:text-lg text-[#0f172a]">
-                      Editar Proyecto
-                    </h3>
-                    <p className="text-xs text-[#64748b]">
-                      {currentProject.clientName}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsEditProjectModalOpen(false)}
-                  className="p-1 rounded-lg text-[#94a3b8] hover:text-[#0f172a] hover:bg-[#f1f5f9] transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (editProjectResponsibles.length === 0) return;
-                  if (onUpdateProject) {
-                    // El líder (quien revisa por defecto) se conserva mientras siga entre los responsables
-                    const leadStays = editProjectResponsibles.includes(responsiblesOf({ leadName: currentProject.leadName })[0] || '');
-                    onUpdateProject({
-                      ...currentProject,
-                      name: editProjectName.trim(),
-                      code: editProjectCode.trim() || undefined,
-                      leadName: leadStays ? currentProject.leadName : '',
-                      responsibleNames: editProjectResponsibles,
-                      status: editProjectStatus as any,
-                      brief: editProjectBrief.trim() || undefined
-                    });
-                  }
-                  setIsEditProjectModalOpen(false);
-                }}
-                className="space-y-4 text-xs"
-              >
-                <div>
-                  <label className="block font-bold text-[#475569] mb-1">Nombre del Proyecto *</label>
-                  <input
-                    type="text"
-                    value={editProjectName}
-                    onChange={(e) => setEditProjectName(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs text-[#0f172a] focus:ring-2 focus:ring-[#501f92]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-[#475569] mb-1">Código Operativo</label>
-                    <input
-                      type="text"
-                      value={editProjectCode}
-                      onChange={(e) => setEditProjectCode(e.target.value)}
-                      placeholder="Ej: PRJ-01"
-                      className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs font-mono text-[#0f172a] placeholder:text-[#7C8AA0] focus:ring-2 focus:ring-[#501f92]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-[#475569] mb-1">Estado</label>
-                    <select
-                      value={editProjectStatus}
-                      onChange={(e) => setEditProjectStatus(e.target.value)}
-                      className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs font-semibold text-[#0f172a] bg-white focus:ring-2 focus:ring-[#501f92]"
-                    >
-                      <option value="Activo">Activo (En ejecución)</option>
-                      <option value="Planificación">Planificación / Arranque</option>
-                      <option value="En Pausa">En Pausa</option>
-                      <option value="Cerrado">Cerrado (Completado)</option>
-                      <option value="Archivado">Archivado</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Un solo campo de acceso (22 Dic 2026, §39.4): reemplaza «Líder del proyecto» y «Otros líderes» */}
-                <div>
-                  <label htmlFor="edit-project-responsibles" className="block font-bold text-[#475569] mb-1">Responsables del proyecto *</label>
-                  <ProjectResponsiblesField
-                    id="edit-project-responsibles"
-                    value={editProjectResponsibles}
-                    onChange={setEditProjectResponsibles}
-                    users={users || []}
-                    currentUserName={currentUser?.name}
-                  />
-                  {editProjectResponsibles.length === 0 ? (
-                    <p role="alert" className="mt-1 text-[11px] font-semibold text-[#b91c1c]">Agrega al menos una persona.</p>
-                  ) : currentUser && !canViewProject(currentUser, { ...currentProject, responsibleNames: editProjectResponsibles }) && (
-                    <p role="alert" className="mt-1 text-[11px] font-semibold text-[#b45309]">Si guardas así, dejarás de ver este proyecto.</p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block font-bold text-[#475569] mb-1">Brief / Alcance General</label>
-                  <textarea
-                    value={editProjectBrief}
-                    onChange={(e) => setEditProjectBrief(e.target.value)}
-                    rows={3}
-                    placeholder="Objetivo y contexto estratégico del proyecto..."
-                    className="w-full px-3 py-2 border border-[#cbd5e1] rounded-xl text-xs text-[#0f172a] focus:ring-2 focus:ring-[#501f92]"
-                  />
-                </div>
-
-                <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[#f1f5f9]">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditProjectModalOpen(false)}
-                    className="px-4 py-2 rounded-xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafc] text-xs font-semibold text-[#64748b] transition-colors cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-xl bg-[#501f92] hover:bg-[#3d1572] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                  >
-                    Guardar Cambios
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
+        {/* Editar proyecto: los campos de producción (§54.2) */}
+        {isEditProjectModalOpen && (() => {
+          // El proyecto guardado, no el de pantalla: ese trae las horas del mes con lo que pasó del anterior
+          const saved = projectsList.find((p) => p.id === currentProject.id) || currentProject;
+          const lead = responsiblesOf({ leadName: saved.leadName })[0];
+          const names = responsiblesOf(saved);
+          return (
+            <ProjectConfigModal
+              project={saved}
+              responsibles={lead && names.includes(lead) ? [lead, ...names.filter((n) => n !== lead)] : names}
+              soldValue={PROJECT_SOLD_VALUE[saved.id]?.sold}
+              cycles={isFeeProject && saved.contractStartDate ? currentProject.monthlyCycles : undefined}
+              client={clients.find((c) => c.id === saved.clientId)}
+              users={users || []}
+              currentUserName={currentUser?.name}
+              started={!isProjectPendingToStart}
+              losesAccess={(responsibleNames) => Boolean(currentUser) && !canViewProject(currentUser!, { ...saved, leadName: responsibleNames[0] || '', responsibleNames })}
+              onSave={(next) => { saveProject?.(next); setIsEditProjectModalOpen(false); }}
+              onClose={() => setIsEditProjectModalOpen(false)}
+            />
+          );
+        })()}
       </div>
     );
   }

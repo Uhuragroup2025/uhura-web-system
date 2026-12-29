@@ -1,0 +1,38 @@
+/**
+ * La semana del equipo, por necesidad (§50.1): primero quien necesita ayuda, después quien tiene trabajo y al
+ * final quien no tiene tareas por hacer y puede recibir.
+ */
+import type { AgendaResult } from './personalAgenda';
+import { formatWorkedTime } from '../../../utils/formatters';
+
+/** Lo que no alcanza a tiempo y se entrega en estos días. Una semana futura no repite lo de antes. */
+export const tightIn = (agenda: Pick<AgendaResult, 'late'>, firstIso: string, lastIso: string) =>
+  agenda.late.filter((l) => !l.overdue && l.missingHours > 0 && l.due >= firstIso && l.due <= lastIso);
+
+/** Por qué necesita ayuda una persona en estos días. Vacío = va bien. */
+export function personNeeds(agenda: Pick<AgendaResult, 'late'>, opts: { firstIso: string; lastIso: string; overdue: number; over: number }): string[] {
+  const { overdue } = opts;
+  const tight = tightIn(agenda, opts.firstIso, opts.lastIso).length;
+  return [
+    overdue && `${overdue} ${overdue === 1 ? 'tarea vencida' : 'tareas vencidas'}`,
+    tight && `${tight} ${tight === 1 ? 'tarea no le alcanza' : 'tareas no le alcanzan'}`,
+    opts.over > 0.05 && `${formatWorkedTime(opts.over)} de más`
+  ].filter(Boolean) as string[];
+}
+
+export interface Rankable { needs: string[]; /** Tiene tareas en estos días. */ busy: boolean; free: number; away: boolean; name: string }
+
+export function groupByNeed<T extends Rankable>(people: T[]): { help: T[]; working: T[]; idle: T[] } {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, 'es');
+  return {
+    help: people.filter((p) => p.needs.length > 0).sort((a, b) => b.needs.length - a.needs.length || a.free - b.free || byName(a, b)),
+    // Quien tiene menos espacio, primero
+    working: people.filter((p) => !p.needs.length && p.busy).sort((a, b) => a.free - b.free || byName(a, b)),
+    // Quien más puede recibir, primero; quien no está, al final
+    idle: people.filter((p) => !p.needs.length && !p.busy).sort((a, b) => Number(a.away) - Number(b.away) || b.free - a.free || byName(a, b))
+  };
+}
+
+/** Una sola idea arriba (§50.8): el detalle ya está en cada persona, justo debajo. */
+export const teamPhrase = (needHelp: number): string =>
+  needHelp === 0 ? 'El equipo va bien.' : needHelp === 1 ? '1 persona necesita ayuda.' : `${needHelp} personas necesitan ayuda.`;

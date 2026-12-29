@@ -748,6 +748,8 @@ Entidad persistente para insumos, accesos o gates que condicionan la ruta críti
 - `followUpNotes`: String | null.
 
 #### 11.6 Historial de Reforecast y Atribución (`ProjectScheduleChange`)
+> **29 Dic 2026 (§52 de `BACKEND_REQUIREMENTS.md`):** recalcular mueve juntos la entrega, los entregables, las tareas pendientes y el cronograma del cliente. «Reforecast controlado» ahora se llama «Cambiar fechas». Las fechas se pueden cambiar a mano antes de confirmar. Al mover una tarea para más tarde, ECO propone correr también las que dependen de ella y los entregables que siguen (§52.6). El encabezado del proyecto dice «Horas vendidas» y, aparte, las no facturables (§53). «Editar proyecto» tiene los mismos campos que producción, y «Carga del equipo» propone otra entrega cuando la tarea no le cabe a nadie (§54).
+
 - `id`: UUID.
 - `projectId`: FK a `ProjectProfile`.
 - `previousForecastEndDate`, `newForecastEndDate`: Date.
@@ -851,7 +853,7 @@ El modal de detalle de tarea representa la experiencia integral de ejecución co
    - Pestaña de Entregables con links de entrega, checklist de criterios de aceptación y marcación de estado.
    - Pestaña de Actividad con auditoría inmutable de cambios de estado, reasignaciones y registros de tiempo.
 
-7. **Registro Formal de Retrabajos / Rondas de Ajuste (`TaskRework`):**
+7. **Registro Formal de Retrabajos / Rondas de Ajuste (`TaskRework`):** ⚠ *Cambio (29 Dic 2026, `BACKEND_REQUIREMENTS.md` §55.2): no se pide ningún nombre, lo registra quien está en sesión; solo el feedback del cliente lleva número de ronda.*
    - Panel dedicado para auditar iteraciones de ajuste sobre la tarea:
      - **Número de Ronda:** Ronda 1, Ronda 2, Ronda 3...
      - **Origen:** `client` (*Por Cliente · Solicitud de ajuste externo*) vs. `internal` (*QA / Interno · Control de calidad Uhura*).
@@ -1000,6 +1002,21 @@ Captura fidedigna, sin fricción y auditable de las horas realmente invertidas p
 
 #### 17.1 Propósito
 Pantalla principal de inicio para todo usuario de ECO, diseñada como una bandeja de acción contextual viva que responde en tiempo real a la pregunta: *"¿Quién tiene la siguiente acción?"*. Elimina la dispersión entre dashboards analíticos y listas de tareas desconectadas, organizando el día en tres niveles esenciales:
+
+> **Cambio del 28 Dic 2026 (`BACKEND_REQUIREMENTS.md` §44):** el día va por bloques. Primero «¿Qué tengo que hacer hoy?» («Ahora», «Después», «Si terminas antes»), luego la atención y al final «¿Cómo voy?». Todo a la vista, sin desplegables. Prevalece sobre el orden de abajo. **29 Dic (§51):** los títulos en pregunta se cambian por un saludo, «Requiere tu atención» y la franja de horas.
+>
+> **Buscador (28 Dic 2026, §45):** el buscador de arriba encuentra tareas y proyectos, y deja crear la tarea que falta con la ventana «Nueva tarea».
+
+> **Mi semana (28 Dic 2026, §46):** Capacidad › Mi Capacidad muestra la semana como calendario, con la misma agenda, los mismos íconos y los mismos colores de Mi Día. Las dos pantallas se enlazan.
+>
+> **ECO abierto todo el día (28 Dic 2026, §47):** al entregar, Mi Día presenta «Sigue esta»; los comentarios nuevos salen en Mi Día antes que en Chat; y ECO pregunta «¿Estás trabajando en esta tarea?» sin iniciar ni cargar tiempo por su cuenta.
+
+> **La semana se mueve (28 Dic 2026, §48):** en Capacidad las tareas se arrastran de un día a otro y, en «Organización», de una persona a otra. Quien recibe la tarea y quien la deja reciben aviso, y Mi Día cambia enseguida. Un ajuste vuelve solo a la agenda con sus propias horas.
+>
+> **Las mismas horas en todas partes (29 Dic 2026, §49):** lo trabajado hoy ocupa el día, y las tarjetas de Capacidad, la concentración por proyecto y Mi Día suman lo mismo.
+>
+> **Pantallas más simples (29 Dic 2026, §50):** Organización agrupa al equipo por quién necesita ayuda, una frase reemplaza las tarjetas de números y Mi Día avisa lo que empieza pronto. Al entregar desde cualquier pantalla, ECO dice qué sigue.
+
 1. **¿Qué requiere mi atención hoy?** (Bandeja dinámica de excepciones y handoffs por rol; si el contador es 0, la sección desaparece).
 2. **¿Qué tengo que hacer hoy?** (Lista priorizada de tareas asignadas para hoy con timer integrado y botón para solicitar revisión).
 3. **¿Cómo voy?** (Progreso de horas de la jornada, carga rápida y consulta de registros de tiempo).
@@ -1310,7 +1327,7 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 20. **Insumos por gestionar en Mi Día:** para líder, Comercial y Relación con clientes, solo de sus proyectos. Ya no aparecen todas las dependencias del cliente: solo las vencidas y las que se necesitan en los próximos 5 días hábiles. Orden: vencidas primero (más atraso arriba), luego bloqueantes, luego por la fecha en que empieza la fase que las necesita. Cada una dice el proyecto, la fase y cuántos días hábiles faltan para que bloquee; al hacer clic abre ese proyecto. Debajo, «+ N insumos más adelante». La gestión del insumo (nota y seguimiento) sigue igual que hoy.
 
 **3e. Entrega del 24 Nov 2026 (rama `claude/mejoras-2026-11-24`, sin La Colonia).** Reglas completas en `BACKEND_REQUIREMENTS.md` §33 y §34.
-1. **Tarea simplificada (§33):** un solo botón según el momento (Iniciar → Entregar o Terminar → Aprobar o Pedir ajustes); al entregar se pide «¿Qué hiciste?»; «Revisa» reemplaza al Project Lead en la tarea (por defecto el líder del proyecto, con aviso si está ausente); «Sin revisión» solo líder o Dirección; el selector de estado solo para Dirección; prioridad Urgente.
+1. **Tarea simplificada (§33):** un solo botón según el momento (Iniciar → Entregar o Terminar → Aprobar o Pedir ajustes); al entregar se pide «¿Qué hiciste?»; «Revisa» reemplaza al Project Lead en la tarea (por defecto el líder del proyecto, con aviso si está ausente); «Sin revisión» solo líder o Dirección; el selector de estado solo para Dirección; prioridad Urgente. ⚠ *Cambio (29 Dic 2026, §55): vuelve «Estado» para los responsables del proyecto y Dirección, y los botones se llaman «Devolver» y «Aprobar y completar», como en producción.*
 2. **Correcciones (§34.1):** ciclos del fee por fechas del contrato; rondas = presentaciones; fee sin rondas; un solo nombre de estado del proyecto; responsable de cliente por defecto; fecha de creación real de la tarea; comercial por defecto en la oportunidad; «Pedir ajuste de alcance» solo para Comercial; Comercial no reasigna; capacidad semanal con lo planeado en la semana.
 3. **Proyecto → Tareas (§34.2–34.3):** las tareas primero y los «Insumos del cliente» debajo, sin filtros y con 🗑 para eliminar uno creado por error; «Frentes» → «Entregables»; encabezado del cronograma del cliente en tablet.
 4. **New Business y Mi Día (§34.4–34.5):** «Importar alcance» / «Crear alcance»; «actividad» → «tarea»; preventa solo en horas; botones cortos en Mi Día (▶ y «Abrir →»).
@@ -1334,7 +1351,7 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 14. **Valor sin IVA y moneda en el Resumen (11 Dic 2026, §35.4):** el valor de cada servicio se pide «(COP, sin IVA)», como en Nuevo proyecto (Comercial confirmó que la calculadora da el valor sin IVA). En el Resumen, debajo del valor en COP, dice «Sin IVA · precio oficial» y «Cotizado al cliente: MXN … · tasa … COP» por cada moneda distinta de COP.
 15. **Guía de bienvenida (11 Dic 2026, §36):** la primera vez que alguien entra, la mascota ECO le muestra ECO sobre la pantalla real, en 7 pasos (Mi Día, sus tres bloques, las horas y Tareas; QA de diseño del 12 Dic 2026). Al terminarla queda «Inducción completa». Se puede saltar y retomar desde la foto › «Ver la guía de ECO». No bloquea el acceso.
 16. **Guía de cada módulo y burbuja nueva (12 Dic 2026, §36.2 y §36.7):** cada módulo (Proyectos, Tareas, Capacidad, New Business, Clientes, Servicios, Dirección y Finanzas, Equipo & Accesos, Licencias, Hardware y La Colonia) tiene su propia guía, con el mismo detalle que Mi Día, que se abre la primera vez que la persona entra, si ya terminó la guía de bienvenida (si la saltó, quedan en la foto). Se repite desde la foto › «Ver la guía de {módulo}». La burbuja es más limpia, lleva solo la cara de la mascota ECO, sin la apariencia de Navidad, y nunca tapa la parte resaltada.
-17. **Bienvenida a ECO (lanzamiento 18 Dic 2026, §36.6):** al entrar, después del cambio de contraseña, la mascota ECO da la bienvenida y pregunta gustos (obligatorio), propósito (obligatorio) y mascotas; muestra su Ficha humana como «Carnet de la Colonia» y «Conocer ECO» abre Mi Día con la guía. Diseño «Amanecer ECO»: un cielo con los fondos del design system (Deep Cosmic Glow, Violet Deep y Holographic Flow, con grano) que termina en amanecer, gustos como constelación y carnet holográfico. Lo respondido se ve en el perfil, la Ficha humana, Equipo & Accesos y La Colonia. Sale sola la primera vez que cada persona entra (`users.welcome_completed_at` vacío); el lanzamiento al equipo fue una sola vez y su botón se retira (28 Dic 2026, §42.6). Después, «Tus primeros pasos» en Mi Día lleva a las guías y a la capacitación, y el Radar avisa «Llegó {persona}». QA de diseño (12 Dic 2026): contraste AA, áreas para tocar de 44 px, foco con teclado y lector de pantalla, colores de marca en los botones y salida suave hacia la guía. El propósito tiene ondas holográficas tipo «Wrapped». ECO se presenta en primera persona («Soy ECO y mi nombre viene de…»). También (§36.8): confeti al ver el carnet, «Guardar mi carnet» como imagen y ECO reacciona a los gustos. Se retiran «#N en llegar» y «La Colonia en vivo».
+17. **Bienvenida a ECO (lanzamiento 18 Dic 2026, §36.6):** al entrar, después del cambio de contraseña, la mascota ECO da la bienvenida y pregunta gustos (obligatorio), propósito (obligatorio) y mascotas; muestra su Ficha humana como «Carnet de la Colonia» y «Conocer ECO» abre Mi Día con la guía. Diseño «Amanecer ECO»: un cielo con los fondos del design system (Deep Cosmic Glow, Violet Deep y Holographic Flow, con grano) que termina en amanecer, gustos como constelación y carnet holográfico. Lo respondido se ve en el perfil, la Ficha humana, Equipo & Accesos y La Colonia. Sale sola la primera vez que cada persona entra (`users.welcome_completed_at` vacío); el lanzamiento al equipo fue una sola vez y su botón se retira (28 Dic 2026, §42.6). Después, si tiene capacitación pendiente, «Tus primeros pasos» en Mi Día lleva a las guías y a la capacitación, y el Radar avisa «Llegó {persona}». QA de diseño (12 Dic 2026): contraste AA, áreas para tocar de 44 px, foco con teclado y lector de pantalla, colores de marca en los botones y salida suave hacia la guía. El propósito tiene ondas holográficas tipo «Wrapped». ECO se presenta en primera persona («Soy ECO y mi nombre viene de…»). También (§36.8): confeti al ver el carnet, «Guardar mi carnet» como imagen y ECO reacciona a los gustos. Se retiran «#N en llegar» y «La Colonia en vivo».
 
 **4. Lo que solo es del prototipo (no va a producción):** Simulador QA, botón «QA · Webhook HubSpot» de New Business, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
 

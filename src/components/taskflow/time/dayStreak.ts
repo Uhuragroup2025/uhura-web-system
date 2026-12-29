@@ -129,6 +129,20 @@ export function markDayClosed(userId: string | undefined, iso: string) {
   window.dispatchEvent(new CustomEvent(DAY_CLOSED_EVENT, { detail: { userId, iso } }));
 }
 
+/** Cargar tiempo de hoy después de cerrar el día lo vuelve a abrir (§43.4): hay algo nuevo por confirmar. */
+export function reopenDay(userId: string | undefined, iso: string) {
+  if (!isDayClosed(userId, iso)) return;
+  const key = userId || 'anon';
+  try {
+    const all: Record<string, string[]> = JSON.parse(localStorage.getItem(CLOSED_KEY) || '{}');
+    all[key] = (all[key] || []).filter((d) => d !== iso);
+    localStorage.setItem(CLOSED_KEY, JSON.stringify(all));
+  } catch {
+    /* sin almacenamiento */
+  }
+  window.dispatchEvent(new CustomEvent(DAY_CLOSED_EVENT, { detail: { userId, iso } }));
+}
+
 /** Texto corto de la racha, siempre en positivo. */
 export function streakLabel(n: number): string {
   if (n <= 0) return 'Empieza tu racha hoy';

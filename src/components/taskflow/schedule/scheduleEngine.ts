@@ -237,7 +237,7 @@ export function placeByCapacity(
 ): string {
   const person = ctx.assigneeOf(taskId);
   if (!person || !(hours > 0)) return windowStart;
-  // Hasta el 85 % de la jornada (regla global)
+  // Hasta el 80 % de la jornada (regla global)
   const cap = (ctx.dailyCapacity || DEFAULT_DAILY_CAPACITY) * PLANNING_RATIO;
   const days = businessDaysInRange(windowStart, windowEnd);
   const perDay = ctx.existingLoad.get(person) || new Map<string, number>();

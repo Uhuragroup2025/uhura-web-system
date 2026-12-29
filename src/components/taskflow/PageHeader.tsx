@@ -13,8 +13,8 @@ interface PageHeaderProps {
 export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, actions }) => (
   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
     <div className="min-w-0">
-      <h1 className="text-xl sm:text-2xl font-bold text-[#0f172a] tracking-tight">{title}</h1>
-      {description && <div className="text-xs sm:text-sm text-[#64748b] mt-1">{description}</div>}
+      <h1 className="text-xl sm:text-2xl font-semibold text-[#0f172a] tracking-tight">{title}</h1>
+      {description && <div className="text-xs sm:text-sm text-[#475569] mt-1">{description}</div>}
     </div>
     {actions && <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">{actions}</div>}
   </div>

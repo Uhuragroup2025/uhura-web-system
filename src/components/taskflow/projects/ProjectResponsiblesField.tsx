@@ -1,7 +1,5 @@
-import React from 'react';
-import { X } from 'lucide-react';
+import React, { useState } from 'react';
 import type { UserItem } from '../types';
-import { userRoleLabel } from '../userRoleLabel';
 
 interface ProjectResponsiblesFieldProps {
   id: string;
@@ -15,8 +13,8 @@ interface ProjectResponsiblesFieldProps {
 }
 
 /**
- * «Responsables del proyecto» (22 Dic 2026, §39.4): quién ve el proyecto completo. Es el mismo campo al
- * crear y al editar. Quien solo tiene una tarea no va aquí: ve esa tarea y nada más.
+ * «Responsables del proyecto» (§39.4): quién ve el proyecto completo. Es el mismo campo al crear y al editar, y
+ * desde el 29 Dic 2026 es una lista con casillas, como en producción (§54.2). El primero marcado es el principal.
  */
 export const ProjectResponsiblesField: React.FC<ProjectResponsiblesFieldProps> = ({
   id,
@@ -26,41 +24,36 @@ export const ProjectResponsiblesField: React.FC<ProjectResponsiblesFieldProps> =
   currentUserName,
   lockCurrentUser = false
 }) => {
-  const options = users.filter((u) => u.status === 'Active' && u.accessLevel !== 'pending' && !value.includes(u.name));
+  // Primero los que ya están; el orden no salta mientras se marca
+  const [first] = useState(() => (lockCurrentUser && currentUserName ? [currentUserName, ...value.filter((n) => n !== currentUserName)] : value));
+  const names = users.filter((u) => u.status === 'Active' && u.accessLevel !== 'pending').map((u) => u.name);
+  const options = [
+    ...first,
+    ...Array.from(new Set([...names, ...value])).filter((n) => !first.includes(n)).sort((a, b) => a.localeCompare(b, 'es'))
+  ];
   return (
     <div>
-      <div className="min-h-9 px-2 py-1.5 rounded-xl border border-[#cbd5e1] bg-white flex flex-wrap items-center gap-1.5 focus-within:border-[#501f92]">
-        {value.map((name) => {
+      <div id={id} role="group" aria-label="Responsables del proyecto" className="max-h-52 overflow-y-auto custom-scrollbar p-1.5 rounded-xl border border-[#cbd5e1] bg-white grid grid-cols-1 sm:grid-cols-2 gap-x-2">
+        {options.map((name) => {
           const isMe = name === currentUserName;
+          const checked = value.includes(name);
+          const locked = isMe && lockCurrentUser;
           return (
-            <span key={name} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f3eefb] text-[#501f92] text-[11px] font-semibold">
-              {name}{isMe ? ' (tú)' : ''}
-              {!(isMe && lockCurrentUser) && (
-                <button
-                  type="button"
-                  aria-label={`Quitar a ${name}`}
-                  onClick={() => onChange(value.filter((n) => n !== name))}
-                  className="p-0.5 rounded-full hover:bg-[#e4d8f5] cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </span>
+            <label key={name} className={`min-h-10 px-2 flex items-center gap-2 rounded-lg text-sm text-[#0f172a] ${checked ? 'bg-[#f8f6fd]' : 'hover:bg-[#f8fafc]'} ${locked ? '' : 'cursor-pointer'}`}>
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={locked}
+                onChange={(e) => onChange(e.target.checked ? [...value, name] : value.filter((n) => n !== name))}
+                className="w-4 h-4 shrink-0 accent-[#501f92]"
+              />
+              <span className="min-w-0 truncate">{name}{isMe ? ' (tú)' : ''}</span>
+              {value[0] === name && <span className="shrink-0 text-xs text-[#475569]">principal</span>}
+            </label>
           );
         })}
-        <select
-          id={id}
-          value=""
-          onChange={(e) => { if (e.target.value) onChange([...value, e.target.value]); }}
-          className="flex-1 min-w-[9rem] h-6 bg-transparent text-xs text-[#64748b] focus:outline-none cursor-pointer"
-        >
-          <option value="">+ Agregar persona</option>
-          {options.map((u) => (
-            <option key={u.id} value={u.name}>{u.name} · {userRoleLabel(u)}</option>
-          ))}
-        </select>
       </div>
-      <p className="mt-1 text-[11px] text-[#64748b]">Ven el proyecto completo. Quien solo tenga una tarea verá esa tarea.</p>
+      <p className="mt-1.5 text-xs text-[#475569]">Ven el proyecto completo. Quien solo está en una tarea, ve esa tarea. El principal recibe los avisos y revisa las tareas que no tienen Project Lead.</p>
     </div>
   );
 };

@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Bell, Menu, X, LogOut, ShieldAlert, Sparkles, Check, ChevronDown, ExternalLink, Clock, Play, Pause, Square, Building2, Search, ArrowRight, PanelLeftClose, PanelLeftOpen, User, Edit3, Plus, Volume2, VolumeX } from 'lucide-react';
 import { formatWorkedTime } from '../../utils/formatters';
 import { isNotificationSoundOn, playNotificationSound, setNotificationSoundOn } from './notificationSound';
 import { SessionClosedOverlay, requestLogout } from './auth/SessionClosedOverlay';
 import { orbitOperationalAlerts } from './mockData';
-import { ActiveTimerState, TaskItem, TimeLog, UserItem } from './types';
+import { ActiveTimerState, ProjectSummaryItem, TaskItem, TimeLog, UserItem } from './types';
+import { searchEverything } from './tasks/globalSearch';
+import { isOpenProject, taskMonth, taskProjectName } from './time/manualLogSearch';
+import { getTaskStatusLabel } from './tasks/taskEngine';
 import { UserAvatar } from './UserAvatar';
 import { userRoleLabel } from './userRoleLabel';
 /** Nivel de acceso en español (30 Nov 2026; antes «LEADER», «CLIENT_RELATIONSHIP»…). */
@@ -27,6 +30,12 @@ interface TaskflowHeaderProps {
   onOpenTaskDetail?: (taskId: string) => void;
   tasks?: TaskItem[];
   onSelectTask?: (task: TaskItem) => void;
+  /** Proyectos que la persona puede ver (§45). */
+  projects?: ProjectSummaryItem[];
+  onSelectProject?: (projectId: string) => void;
+  isMyTask?: (task: TaskItem) => boolean;
+  /** Abre «Nueva tarea» desde el buscador. Solo llega si la persona puede crear tareas. */
+  onCreateTask?: (draft: { title: string; projectId?: string }) => void;
   loggedHoursToday?: number;
   targetDayHours?: number;
   onNavigateToDashboard?: () => void;
@@ -63,6 +72,10 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
   onOpenTaskDetail,
   tasks = [],
   onSelectTask,
+  projects = [],
+  onSelectProject,
+  isMyTask,
+  onCreateTask,
   loggedHoursToday = 3.5,
   targetDayHours = 8.0,
   onNavigateToDashboard,
@@ -161,24 +174,25 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
     setActiveAlerts((prev) => prev.filter((a) => a.id !== id));
   };
 
-  // Filter tasks for global search
-  const matchingTasks = globalSearchQuery.trim()
-    ? tasks.filter((t) => {
-        if (t.isArchived) return false;
-        const q = globalSearchQuery.toLowerCase();
-        return (
-          t.title.toLowerCase().includes(q) ||
-          (t.clientName && t.clientName.toLowerCase().includes(q)) ||
-          (t.projectName && t.projectName.toLowerCase().includes(q)) ||
-          t.board.toLowerCase().includes(q) ||
-          t.assignee.name.toLowerCase().includes(q)
-        );
-      }).slice(0, 8)
-    : [];
-
-  const handleSelectSearchResult = (task: TaskItem) => {
+  // Buscador (§45): tareas y proyectos que la persona puede ver
+  const found = useMemo(
+    () => searchEverything(tasks, projects, globalSearchQuery, isMyTask || (() => false)),
+    [tasks, projects, globalSearchQuery, isMyTask]
+  );
+  const nothingFound = found.totalTasks + found.totalProjects === 0;
+  const canCreateFromSearch = Boolean(onCreateTask) && projects.some(isOpenProject);
+  const closeSearch = () => {
     setIsSearchOpen(false);
     setGlobalSearchQuery('');
+    searchInputRef.current?.blur();
+  };
+  const createFromSearch = (draft: { title: string; projectId?: string }) => {
+    closeSearch();
+    onCreateTask?.(draft);
+  };
+
+  const handleSelectSearchResult = (task: TaskItem) => {
+    closeSearch();
     if (onSelectTask) {
       onSelectTask(task);
     } else if (onOpenTaskDetail) {
@@ -222,13 +236,20 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Buscar..."
+            aria-label="Buscar tareas y proyectos"
+            placeholder="Buscar tareas o proyectos"
             value={globalSearchQuery}
             onChange={(e) => {
               setGlobalSearchQuery(e.target.value);
               setIsSearchOpen(true);
             }}
             onFocus={() => setIsSearchOpen(true)}
+            onKeyDown={(e) => {
+              // Enter: si no hay nada con ese nombre, crea la tarea
+              if (e.key !== 'Enter' || !globalSearchQuery.trim() || !nothingFound || !canCreateFromSearch) return;
+              e.preventDefault();
+              createFromSearch({ title: found.draft.title });
+            }}
             className={`w-full ${isDarkTheme ? 'bg-white/5 hover:bg-white/10 focus:bg-white/15 border border-white/10 focus:border-[#d4ff4a] text-white placeholder-white/40' : 'bg-[#f8fafc] hover:bg-[#f1f5f9] focus:bg-white border border-[#e2e8f0] focus:border-[#501f92] text-[#0f172a] placeholder:text-[#7C8AA0]'} pl-8 pr-9 sm:pr-14 py-1.5 rounded-xl text-xs focus:outline-none transition-all`}
           />
           <kbd className={`hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono px-1.5 py-0.5 rounded shadow-2xs pointer-events-none ${isDarkTheme ? 'text-white/40 bg-white/5 border border-white/10' : 'text-[#94a3b8] bg-white border border-[#e2e8f0]'}`}>
@@ -236,70 +257,97 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
           </kbd>
         </div>
 
-        {/* Global Search Results Dropdown */}
+        {/* Resultados: proyectos, tareas y, siempre a la vista, crear la que falta (§45) */}
         {isSearchOpen && globalSearchQuery.trim().length > 0 && (
-          <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] z-50 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="p-2.5 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center justify-between text-[11px] text-[#64748b]">
-              <span className="font-semibold">Resultados de búsqueda ({matchingTasks.length})</span>
-              <span className="text-[10px]">Presiona Esc para cerrar</span>
-            </div>
-
-            <div className="max-h-80 overflow-y-auto divide-y divide-[#f1f5f9]">
-              {matchingTasks.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[#94a3b8]">
-                  No se encontraron tareas que coincidan con &ldquo;{globalSearchQuery}&rdquo;
-                </div>
-              ) : (
-                matchingTasks.map((task) => {
-                  const consumedHours = ((task.consumedSeconds || 0) / 3600).toFixed(1);
-                  const budgetedHours = (task.budgetedHours || 1).toFixed(1);
-                  return (
-                    <div
-                      key={task.id}
-                      onClick={() => handleSelectSearchResult(task)}
-                      className="p-3 hover:bg-[#f8fafc] transition-colors cursor-pointer flex items-center justify-between gap-3 group"
-                    >
-                      <div className="space-y-1 min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[10px] text-[#64748b]">
-                          <span className="font-semibold text-[#2563eb] truncate max-w-[120px]">
-                            {task.clientName || 'Uhura'}
-                          </span>
-                          <span>›</span>
-                          <span className="truncate max-w-[140px]">{task.projectName || task.board}</span>
-                        </div>
-                        <p className="text-xs font-bold text-[#0f172a] group-hover:text-[#501f92] transition-colors truncate">
-                          {task.title}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="text-[11px] font-mono text-[#64748b]">
-                          {consumedHours}/{budgetedHours}h
-                        </span>
-
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            task.status === 'Done'
-                              ? 'bg-[#ecfdf5] text-[#166534]'
-                              : task.status === 'In Progress'
-                              ? 'bg-[#fff7ed] text-[#c2410c]'
-                              : 'bg-[#f1f5f9] text-[#475569]'
-                          }`}
+          <div
+            data-testid="search-results"
+            className="fixed left-3 right-3 top-[58px] sm:absolute sm:left-0 sm:right-0 sm:top-auto sm:mt-2 bg-white rounded-2xl shadow-xl border border-[#e2e8f0] z-50 overflow-hidden text-left"
+          >
+            <div className="max-h-[60vh] overflow-y-auto p-2">
+              {found.projects.length > 0 && (
+                <section aria-label="Proyectos">
+                  <h3 className="px-2 pt-1.5 pb-1 text-xs font-bold text-[#64748b]">Proyectos</h3>
+                  <ul>
+                    {found.projects.map((p) => (
+                      <li key={p.id} className="flex items-center rounded-xl hover:bg-[#f8fafc]">
+                        <button
+                          type="button"
+                          onClick={() => { closeSearch(); onSelectProject?.(p.id); }}
+                          className="flex-1 min-w-0 px-2 py-2 text-left cursor-pointer group"
                         >
-                          {task.status === 'Done'
-                            ? 'Listo'
-                            : task.status === 'In Progress'
-                            ? 'En Proceso'
-                            : 'Por Hacer'}
-                        </span>
+                          <span className="block text-sm font-semibold text-[#0f172a] group-hover:text-[#501f92]">{p.name}</span>
+                          <span className="block text-xs text-[#64748b]">{[p.clientName, !isOpenProject(p) && 'Cerrado'].filter(Boolean).join(' · ')}</span>
+                        </button>
+                        {canCreateFromSearch && isOpenProject(p) && (
+                          <button
+                            type="button"
+                            onClick={() => createFromSearch({ title: '', projectId: p.id })}
+                            aria-label={`Crear tarea en ${p.name}`}
+                            className="shrink-0 h-10 px-3 rounded-xl text-sm font-semibold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer"
+                          >
+                            Crear tarea
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
-                        <ArrowRight className="w-3.5 h-3.5 text-[#94a3b8] group-hover:text-[#501f92] group-hover:translate-x-0.5 transition-all" />
-                      </div>
-                    </div>
-                  );
-                })
+              {found.tasks.length > 0 && (
+                <section aria-label="Tareas">
+                  <h3 className="px-2 pt-2 pb-1 text-xs font-bold text-[#64748b]">Tareas</h3>
+                  <ul>
+                    {found.tasks.map((task) => (
+                      <li key={task.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSearchResult(task)}
+                          className="w-full px-2 py-2 rounded-xl text-left hover:bg-[#f8fafc] cursor-pointer group"
+                        >
+                          <span className="block text-sm font-semibold text-[#0f172a] group-hover:text-[#501f92]">{task.title}</span>
+                          <span className="block text-xs text-[#64748b]">
+                            {[
+                              getTaskStatusLabel(task.status),
+                              taskProjectName(task),
+                              taskMonth(task),
+                              isMyTask?.(task) ? 'Es tuya' : task.assignee?.name && task.assignee.name !== '-' ? `La hace ${task.assignee.name.split(' ')[0]}` : 'Sin asignar'
+                            ].filter(Boolean).join(' · ')}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {found.totalTasks > found.tasks.length && (
+                    <p className="px-2 py-1.5 text-xs text-[#64748b]">Hay {found.totalTasks - found.tasks.length} más. Escribe algo más para encontrar la tuya.</p>
+                  )}
+                </section>
+              )}
+
+              {nothingFound && (
+                <p className="px-2 py-3 text-sm text-[#475569]">
+                  No encontramos «{globalSearchQuery.trim()}».
+                  {!canCreateFromSearch && ' Si falta una tarea, pídesela a tu líder.'}
+                </p>
               )}
             </div>
+
+            {canCreateFromSearch && (
+              <div className="p-2 border-t border-[#f1f5f9]">
+                <button
+                  type="button"
+                  onClick={() => createFromSearch({ title: found.draft.title, projectId: found.draft.project?.id })}
+                  className={`w-full min-h-11 px-3 py-2 rounded-xl text-sm font-bold text-left flex items-center gap-2 cursor-pointer ${
+                    nothingFound ? 'bg-[#501f92] hover:bg-[#381566] text-white' : 'bg-[#f5f3ff] hover:bg-[#ede9fe] text-[#501f92]'
+                  }`}
+                >
+                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">
+                    {found.draft.project ? `Crear tarea en ${found.draft.project.name}` : found.draft.title ? `Crear tarea «${found.draft.title}»` : 'Crear una tarea nueva'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -335,9 +383,10 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               const key = l.taskId || l.taskTitle || l.id;
               const prev = groupedToday.get(key);
               const hrs = (l.durationSeconds || 0) / 3600;
-              const matched = tasks.find(
-                (t) => t.id === l.taskId || t.title.toLowerCase() === (l.taskTitle || '').toLowerCase()
-              );
+              // Primero por ID: en un fee la misma tarea se repite cada mes con el mismo nombre
+              const matched =
+                tasks.find((t) => t.id === l.taskId) ||
+                (l.taskId ? undefined : tasks.find((t) => t.title.toLowerCase() === (l.taskTitle || '').toLowerCase()));
               groupedToday.set(key, {
                 taskId: matched?.id || l.taskId,
                 title: matched?.title || l.taskTitle || 'Registro de tiempo',
@@ -398,7 +447,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
                       className="w-full py-2 px-3 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Cargar tiempo</span>
+                      <span>Cargar horas</span>
                     </button>
                   )}
 
@@ -426,7 +475,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
         </div>
         {/* Active Timer Capsule (Clean & Integrated) */}
         {activeTimer && (
-          <div className="flex items-center bg-[#f8fafc] border border-[#501f92]/30 px-3 py-1.5 rounded-2xl shadow-xs gap-2.5 animate-in fade-in zoom-in-95">
+          <div className="hidden lg:flex items-center bg-[#f8fafc] border border-[#501f92]/30 px-3 py-1.5 rounded-2xl shadow-xs gap-2.5 animate-in fade-in zoom-in-95">
             <span className="relative flex h-2 w-2">
               <span
                 className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
@@ -442,7 +491,7 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
 
             <button
               onClick={() => onOpenTaskDetail && onOpenTaskDetail(activeTimer.taskId)}
-              className="text-left hidden lg:block hover:underline cursor-pointer"
+              className="text-left hidden min-[1400px]:block hover:underline cursor-pointer"
             >
               <p className="text-[10px] font-bold uppercase text-[#501f92] leading-none truncate max-w-[140px]">
                 {activeTimer.clientName}
@@ -452,9 +501,15 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               </p>
             </button>
 
-            <span className="font-mono text-xs font-bold text-[#501f92] bg-[#f2ecfb] px-2 py-0.5 rounded-lg border border-[#8a4dff]/20">
+            <button
+              type="button"
+              onClick={() => onOpenTaskDetail?.(activeTimer.taskId)}
+              title={`${activeTimer.isPaused ? 'En pausa' : 'Trabajando en'}: ${activeTimer.taskTitle}`}
+              aria-label={`Abrir «${activeTimer.taskTitle}»`}
+              className="font-mono text-xs font-bold text-[#501f92] bg-[#f2ecfb] px-2 py-0.5 rounded-lg border border-[#8a4dff]/20 cursor-pointer"
+            >
               {formatHeaderTime(activeTimer.elapsedSeconds)}
-            </span>
+            </button>
 
             <div className="flex items-center gap-1">
               {onPauseResumeTimer && (
@@ -516,10 +571,10 @@ export const TaskflowHeader: React.FC<TaskflowHeaderProps> = ({
               <div className="p-3.5 bg-[#f9fafb] border-b border-[#e5e7eb] flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 text-[#501f92]" />
-                  <h4 className="font-bold text-xs text-[#111827]">Alertas Operativas & Desvíos</h4>
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[#fee2e2] text-[#dc2626]">
+                  <h4 className="font-bold text-xs text-[#111827]">Notificaciones</h4>
+                  {unreadCount > 0 && <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[#fee2e2] text-[#dc2626]">
                     {unreadCount}
-                  </span>
+                  </span>}
                 </div>
                 <div className="flex items-center gap-3">
                 <button

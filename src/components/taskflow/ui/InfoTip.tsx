@@ -58,7 +58,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({ label, children, hover = false
         onMouseLeave={hover ? () => setOpen(false) : undefined}
         onFocus={hover ? () => setOpen(true) : undefined}
         onBlur={hover ? () => setOpen(false) : undefined}
-        className="inline-flex align-middle ml-1 p-0.5 rounded-full text-[#94a3b8] hover:text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer"
+        className="relative before:absolute before:-inset-3 before:content-[''] inline-flex align-middle ml-1 p-0.5 rounded-full text-[#64748b] hover:text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer"
         aria-label={`¿Qué es «${label}»?`}
         aria-expanded={open}
       >

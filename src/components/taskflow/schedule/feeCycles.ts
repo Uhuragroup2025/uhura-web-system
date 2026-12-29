@@ -101,6 +101,8 @@ export function buildFeeCycles(params: {
    * política del contrato.
    */
   rolloverOverrides?: Record<string, FeeRolloverPolicy>;
+  /** Bolsa nueva desde un mes (§54.3). Vale hasta la siguiente renovación, que trae la suya. */
+  hourChanges?: Array<{ from: string; hours: number }>;
 }): ProjectMonthlyCycle[] {
   const policyFor = (key: string): FeeRolloverPolicy | undefined => params.rolloverOverrides?.[key] ?? params.rolloverPolicy;
   const today = (params.todayIso || new Date().toISOString()).slice(0, 10);
@@ -115,12 +117,14 @@ export function buildFeeCycles(params: {
   let carry = 0;
   let offset = 0;
   params.periods.forEach((period, pIdx) => {
+    const periodStart = addMonthsToKey(startKey, offset);
     for (let i = 0; i < period.months; i++, offset++) {
       const key = addMonthsToKey(startKey, offset);
       const startDate = cycleStartDate(params.contractStartDate, offset);
       const endDate = dayBefore(cycleStartDate(params.contractStartDate, offset + 1));
       const status: ProjectMonthlyCycle['status'] = endDate < today ? 'closed' : startDate <= today ? 'active' : 'upcoming';
       const executed = Number((executedBy.get(key) || 0).toFixed(1));
+      const quoted = (params.hourChanges || []).filter((c) => c.from >= periodStart && c.from <= key).sort((a, b) => a.from.localeCompare(b.from)).pop()?.hours ?? period.monthlyHours;
       const policyIn = policyFor(key);
       const rolloverIn = policyIn && policyIn !== 'none' ? carry : 0;
       cycles.push({
@@ -128,7 +132,7 @@ export function buildFeeCycles(params: {
         monthLabel: cycleLabel(startDate, endDate),
         startDate,
         endDate,
-        quotedHours: period.monthlyHours,
+        quotedHours: quoted,
         rolloverHoursIn: rolloverIn > 0 ? Number(rolloverIn.toFixed(1)) : undefined,
         executedHours: executed,
         status,
@@ -136,13 +140,13 @@ export function buildFeeCycles(params: {
         tasksGenerated: (params.generatedKeys || []).includes(key) || executedBy.has(key)
       });
       // Saldo que pasa al siguiente mes (solo meses cerrados)
-      const available = period.monthlyHours + rolloverIn;
+      const available = quoted + rolloverIn;
       const unused = status === 'closed' ? Math.max(0, available - executed) : 0;
       const nextPolicy = policyFor(addMonthsToKey(key, 1));
       carry = nextPolicy === 'carry_over'
         ? unused
         : nextPolicy === 'contractual_cap'
-          ? Math.min(unused, period.monthlyHours * ROLLOVER_CAP_RATIO)
+          ? Math.min(unused, quoted * ROLLOVER_CAP_RATIO)
           : 0;
     }
   });
