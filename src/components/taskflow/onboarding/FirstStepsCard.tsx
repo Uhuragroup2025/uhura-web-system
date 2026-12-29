@@ -1,6 +1,7 @@
-/** «Tus primeros pasos» en Mi Día (§42.6): la misma lista que ve Administración, con un solo botón para seguir. */
+/** «Tus primeros pasos» en Mi Día (§42.6): la misma lista que ve Administración, con un botón para seguir. */
 import React from 'react';
 import { ArrowRight, Check } from 'lucide-react';
+import { RowAction } from '../TaskLook';
 import { FirstStepKey, FIRST_STEP_LABEL } from './firstSteps';
 
 export interface FirstStepsCardProps {
@@ -12,26 +13,26 @@ export interface FirstStepsCardProps {
   onContinue: () => void;
 }
 
+/** Una franja de una línea (§51): acompaña, no compite con la tarea de ahora. */
 export const FirstStepsCard: React.FC<FirstStepsCardProps> = ({ steps, next, onlyNewVideos, onContinue }) => (
-  <section aria-labelledby="tus-primeros-pasos" className="bg-white rounded-2xl p-5 border border-[#ddd6fe] shadow-xs flex flex-col sm:flex-row sm:items-center gap-4">
-    <div className="flex-1 min-w-0">
-      <h2 id="tus-primeros-pasos" className="text-base font-bold text-[#0f172a]">{onlyNewVideos ? 'Hay contenido nuevo para ti' : 'Tus primeros pasos'}</h2>
-      {!onlyNewVideos && (
-        <ol className="flex flex-wrap gap-x-5 gap-y-2 mt-3">
-          {steps.map((s) => (
-            <li key={s.key} className={`flex items-center gap-2 text-sm ${s.done ? 'text-[#64748b]' : 'font-semibold text-[#0f172a]'}`}>
-              <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${s.done ? 'bg-[#dcfce7] text-[#15803d]' : 'border-2 border-[#cbd5e1]'}`}>
-                {s.done && <Check className="w-3 h-3" aria-label="Listo" />}
-              </span>
-              {FIRST_STEP_LABEL[s.key]}
-            </li>
-          ))}
-        </ol>
-      )}
-      <p className="text-xs text-[#64748b] mt-3">Sigue {next}</p>
-    </div>
-    <button type="button" onClick={onContinue} className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#501f92] text-white text-xs font-bold hover:bg-[#381566] cursor-pointer">
-      Seguir<ArrowRight className="w-3.5 h-3.5" />
-    </button>
+  <section aria-labelledby="tus-primeros-pasos" data-testid="first-steps" className="bg-white rounded-2xl pl-4 sm:pl-5 pr-2 py-1 border border-[#e2e8f0] flex flex-wrap items-center gap-x-6">
+    <h2 id="tus-primeros-pasos" className="min-w-0 flex-1 lg:flex-none text-sm font-medium text-[#0f172a]">
+      {onlyNewVideos ? <>Hay contenido nuevo para ti<span className="font-normal text-[#475569]">: {next}</span></> : 'Tus primeros pasos'}
+    </h2>
+    {!onlyNewVideos && (
+      <ol className="order-last lg:order-none w-full lg:w-auto lg:flex-1 flex flex-wrap items-center gap-x-5 gap-y-1 max-lg:pb-2">
+        {steps.map((s) => (
+          <li key={s.key} className={`flex items-center gap-1.5 text-sm ${s.done ? 'text-[#475569]' : 'text-[#0f172a]'}`}>
+            <span className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${s.done ? 'bg-[#dcfce7] text-[#15803d]' : 'border-2 border-[#cbd5e1]'}`}>
+              {s.done && <Check className="w-3 h-3" aria-label="Listo" />}
+            </span>
+            {FIRST_STEP_LABEL[s.key]}
+          </li>
+        ))}
+      </ol>
+    )}
+    <RowAction onClick={onContinue} label={`Seguir con ${next}`} title={`Sigue ${next}`}>
+      Seguir <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+    </RowAction>
   </section>
 );

@@ -28,11 +28,19 @@ interface Props {
   /** Moneda de facturación y tasa cotizada del proyecto (§35). */
   billingCurrency?: BillingCurrency;
   quoteExchangeRate?: number;
+  /** Valor del contrato escrito en «Editar proyecto» (sin IVA). Manda sobre el de ejemplo (§54.2). */
+  soldValueCOP?: number;
+  contractMonths?: number | null;
+  contractStartDate?: string | null;
 }
 
-export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours, contractEndDate, billingCurrency, quoteExchangeRate }) => {
+export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgetedHours, consumedHours, contractEndDate, billingCurrency, quoteExchangeRate, soldValueCOP, contractMonths, contractStartDate }) => {
   const alegra = useAlegra();
-  const value = PROJECT_SOLD_VALUE[projectId];
+  const value: { sold: number; monthlyFee?: number; feeSince?: string } | undefined = soldValueCOP
+    ? isFee && contractMonths && contractStartDate
+      ? { sold: soldValueCOP, monthlyFee: soldValueCOP / contractMonths, feeSince: contractStartDate }
+      : { sold: soldValueCOP }
+    : PROJECT_SOLD_VALUE[projectId];
   const invoices = invoicesForProject(projectId, alegra);
   const milestones = BILLING_MILESTONES.filter((m) => m.projectId === projectId);
   const hasForeignBilling = Boolean(billingCurrency && billingCurrency !== 'COP') || Boolean(PROJECT_QUOTED_RATE[projectId]);

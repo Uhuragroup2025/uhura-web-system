@@ -1,33 +1,78 @@
-import React, { useState, useMemo } from 'react';
-import { TaskItem, TimeLog } from './types';
+import React, { useEffect, useState, useMemo } from 'react';
+import { ProjectSummaryItem, TaskItem, TimeLog, UserItem } from './types';
 import { formatWorkedTime } from '../../utils/formatters';
 import { timeLogDateWindow, timeLogDateError } from './schedule/timeLogWindow';
+import { isTaskOwner, makePersonMatcher, makeTaskProjectResolver } from './auth/taskVisibility';
 import {
-  X,
-  Clock,
-  Calendar,
-  Search,
-  Folder,
-  CheckSquare,
-  Building2,
-  Sparkles,
-  ChevronRight
-} from 'lucide-react';
+  buildTaskFromLog,
+  isFinishedTask,
+  isOpenProject,
+  myOpenTasks,
+  projectFromQuery,
+  searchLogTasks,
+  similarTasks,
+  taskMonth,
+  taskProjectName
+} from './time/manualLogSearch';
+import { userRoleLabel } from './userRoleLabel';
+import { useDiscardGuard } from './ui/useDiscardGuard';
+import { useSubmitOnce } from './ui/useSubmitOnce';
+import { X, Clock, Calendar, Search, ChevronRight, Info, Plus } from 'lucide-react';
 
 interface ManualTimeLogModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Las tareas que la persona puede ver (§39.4): la búsqueda no abre accesos nuevos. */
   tasks: TaskItem[];
   defaultTaskId?: string;
+  currentUser?: UserItem | null;
+  users?: UserItem[];
+  /** Proyectos que la persona puede ver: donde puede crear la tarea que falta. */
+  projects?: ProjectSummaryItem[];
+  canCreateTasks?: boolean;
   onSaveManualLog: (log: Omit<TimeLog, 'id'>) => void;
+  /** Crea la tarea a nombre de quien carga y le suma este tiempo (§43). */
+  onCreateTaskWithLog?: (task: TaskItem, log: Omit<TimeLog, 'id'>) => void;
 }
+
+/** Cuántas tareas se muestran por grupo; el resto sale al escribir algo más. */
+const MAX_ROWS = 8;
+
+const fieldClass =
+  'w-full bg-white border border-[#cbd5e1] px-3 py-2 rounded-xl text-xs font-semibold text-[#0f172a] placeholder:text-[#7C8AA0] placeholder:font-normal focus:outline-none focus:border-[#501f92]';
+
+const TaskRow: React.FC<{ task: TaskItem; person?: string; onSelect: (t: TaskItem) => void }> = ({ task, person, onSelect }) => (
+  <button
+    type="button"
+    onClick={() => onSelect(task)}
+    className="w-full text-left p-2.5 rounded-xl border bg-white border-[#e2e8f0] hover:border-[#c4b5fd] transition-all cursor-pointer flex items-center justify-between gap-2"
+  >
+    <span className="min-w-0 flex-1 block">
+      <span className="font-bold text-xs text-[#0f172a] truncate block">{task.title}</span>
+      <span className="text-[11px] text-[#64748b] block truncate mt-0.5">
+        <strong className="text-[#501f92]">{task.clientName || 'Cliente'}</strong> · {taskProjectName(task)}
+      </span>
+      {(person || taskMonth(task) || isFinishedTask(task)) && (
+        <span className="text-[11px] text-[#64748b] block truncate">
+          {[person, taskMonth(task), isFinishedTask(task) ? 'Completada' : ''].filter(Boolean).join(' · ')}
+        </span>
+      )}
+    </span>
+    <ChevronRight className="w-4 h-4 text-[#94a3b8] shrink-0" aria-hidden="true" />
+  </button>
+);
 
 export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   isOpen,
   onClose,
   tasks,
   defaultTaskId,
-  onSaveManualLog
+  currentUser,
+  users = [],
+  projects = [],
+  canCreateTasks = false,
+  onSaveManualLog,
+  onCreateTaskWithLog
 }) => {
   // Selected task state
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
@@ -56,54 +101,97 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   // Is direct task mode: opened specifically from a task (defaultTaskId provided)
   const isDirectTaskMode = Boolean(defaultTaskId && selectedTask);
 
-  // Filter tasks for the search selector
-  const { recentTasks, activeTasks, searchResults } = useMemo(() => {
-    const active = tasks.filter((t) => !t.completed && !t.isArchived && t.status !== 'Done');
-    // Simulate recent tasks: in progress, with logged time, or first active tasks
-    const recent = active.filter((t) => (t.consumedSeconds || 0) > 0 || t.status === 'In Progress').slice(0, 5);
+  // ¿Es una tarea mía? Colaborador de la tarea; revisar o seguir no cuenta (§43)
+  const isMine = useMemo(() => {
+    const matches = makePersonMatcher(currentUser, users);
+    return (t: TaskItem) => !currentUser || isTaskOwner(t, currentUser, matches);
+  }, [currentUser, users]);
+  const projectOf = useMemo(() => makeTaskProjectResolver(projects), [projects]);
+  const minMonth = logWindow.min.slice(0, 7);
+  const ownTasks = useMemo(() => myOpenTasks(tasks, isMine), [tasks, isMine]);
+  const results = useMemo(() => searchLogTasks(tasks, searchQuery, isMine, projectOf, minMonth), [tasks, searchQuery, isMine, projectOf, minMonth]);
+  const isSearching = searchQuery.trim().length > 0;
+  const resultCount = results.mine.length + results.others.length;
+  const personOf = (t: TaskItem) => (t.assignee?.name ? `La hace ${t.assignee.name}` : 'Sin asignar');
 
-    if (!searchQuery.trim()) {
-      return {
-        recentTasks: recent.length > 0 ? recent : active.slice(0, 4),
-        activeTasks: active,
-        searchResults: []
-      };
-    }
+  // Crear la tarea que falta, sin salir de «Cargar horas»
+  const openProjects = useMemo(
+    () => projects.filter(isOpenProject).sort((a, b) => a.clientName.localeCompare(b.clientName, 'es') || a.name.localeCompare(b.name, 'es')),
+    [projects]
+  );
+  const projectsByClient = useMemo(() => {
+    const map = new Map<string, ProjectSummaryItem[]>();
+    openProjects.forEach((p) => map.set(p.clientName, [...(map.get(p.clientName) || []), p]));
+    return Array.from(map.entries());
+  }, [openProjects]);
+  const canCreateHere = canCreateTasks && Boolean(currentUser) && Boolean(onCreateTaskWithLog) && openProjects.length > 0;
+  const [isCreating, setIsCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newProjectId, setNewProjectId] = useState('');
+  const [newDeliverableId, setNewDeliverableId] = useState('');
+  const newProject = openProjects.find((p) => p.id === newProjectId);
+  const newDeliverables = newProject?.deliverables || [];
+  const lookalikes = useMemo(
+    () => (isCreating && newProject ? similarTasks(newTitle, tasks.filter((t) => projectOf(t)?.id === newProject.id), minMonth) : []),
+    [isCreating, newProject, newTitle, tasks, projectOf, minMonth]
+  );
+  const newTaskReady = Boolean(newTitle.trim() && newProject && (newDeliverables.length === 0 || newDeliverableId));
 
-    const query = searchQuery.toLowerCase().trim();
-    const results = tasks.filter((t) => {
-      const matchTitle = t.title.toLowerCase().includes(query);
-      const matchClient = (t.clientName || '').toLowerCase().includes(query);
-      const matchProject = (t.projectName || t.board || '').toLowerCase().includes(query);
-      const matchFrente = (t.frente || '').toLowerCase().includes(query);
-      return matchTitle || matchClient || matchProject || matchFrente;
-    });
+  /** Con el buscador abierto («Cambiar») no se guarda en la tarea anterior: primero hay que elegir. */
+  const targetReady = isCreating ? newTaskReady : Boolean(selectedTask) && !isTaskSelectorOpen;
 
-    return {
-      recentTasks: recent,
-      activeTasks: active,
-      searchResults: results
-    };
-  }, [tasks, searchQuery]);
+  const chooseNewProject = (id: string) => {
+    setNewProjectId(id);
+    const list = openProjects.find((p) => p.id === id)?.deliverables || [];
+    setNewDeliverableId(list.length === 1 ? list[0].id : '');
+  };
+  const startCreating = () => {
+    const fromQuery = projectFromQuery(openProjects, searchQuery);
+    // Si la búsqueda nombra el proyecto, queda elegido; si no encontró nada, lo escrito es el nombre de la tarea
+    setNewTitle(!fromQuery && resultCount === 0 ? searchQuery.trim() : '');
+    chooseNewProject(fromQuery?.id || '');
+    setIsCreating(true);
+  };
 
   // Empieza en 0: sin tiempo escrito no se puede guardar (§41.9)
   const totalMinutes = (parseInt(hours || '0', 10) || 0) * 60 + (parseInt(minutes || '0', 10) || 0);
+
+  // Si ya escribió tiempo, nota o el nombre de una tarea, pregunta antes de cerrar (§41.1). Escape también cierra.
+  const { claim } = useSubmitOnce(); // un doble clic no carga dos veces (§34.17)
+  const guard = useDiscardGuard({ isOpen, onClose, title: '¿Salir sin cargar las horas?', discardLabel: 'Salir sin cargar' });
+  const hasContent = totalMinutes > 0 || Boolean(note.trim()) || (isCreating && Boolean(newTitle.trim()));
+  useEffect(() => {
+    if (hasContent) guard.markDirty();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasContent]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation(); // no cierra también la ventana de la tarea que está detrás
+      guard.requestClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
 
   if (!isOpen) return null;
 
   const handleSelectTask = (task: TaskItem) => {
     setSelectedTaskId(task.id);
     setIsTaskSelectorOpen(false);
+    setIsCreating(false);
     setSearchQuery('');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTask) return;
+    if (!targetReady) return;
     if (logDateError) return; // mes cerrado o fecha futura
 
     const totalSeconds = (parseInt(hours || '0', 10) * 3600) + (parseInt(minutes || '0', 10) * 60);
     if (totalSeconds <= 0) return;
+    if (!claim()) return;
 
     // Format date string for human display (e.g. "29 Ago 2026")
     let formattedDate = 'Hoy';
@@ -119,17 +207,19 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
       }
     }
 
-    onSaveManualLog({
-      taskId: selectedTask.id,
-      taskTitle: selectedTask.title,
-      clientName: selectedTask.clientName || 'Cliente',
-      projectName: selectedTask.projectName || selectedTask.board,
-      categoryType: selectedTask.categoryType,
-      userId: selectedTask.assignee?.id || 'u-pao',
-      budgetedRoleId: selectedTask.budgetedRoleId || selectedTask.budgetedRole || 'Creative Designer',
-      userName: selectedTask.assignee?.name || 'Usuario',
-      userInitials: selectedTask.assignee?.initials || 'US',
-      userAvatarBg: selectedTask.assignee?.avatarBg || 'bg-[#501f92]',
+    // Queda a nombre de quien carga, no de quien tiene la tarea (§43)
+    const makeLog = (task: TaskItem): Omit<TimeLog, 'id'> => ({
+      taskId: task.id,
+      taskTitle: task.title,
+      clientName: task.clientName || 'Cliente',
+      projectName: taskProjectName(task),
+      categoryType: task.categoryType,
+      userId: currentUser?.id,
+      budgetedRoleId: task.budgetedRoleId || task.budgetedRole || userRoleLabel(currentUser),
+      userName: currentUser?.name || 'Usuario',
+      userInitials: currentUser?.initials || 'US',
+      userAvatarBg: currentUser?.avatarBg || 'bg-[#501f92]',
+      isAdHocSupport: !isMine(task) || undefined,
       durationSeconds: totalSeconds,
       source: 'manual',
       description: note.trim() || undefined,
@@ -142,15 +232,43 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
       createdAt: new Date().toISOString()
     });
 
+    if (isCreating && newProject && currentUser) {
+      const created = buildTaskFromLog({
+        title: newTitle,
+        project: newProject,
+        deliverableId: newDeliverableId || undefined,
+        user: currentUser,
+        durationSeconds: totalSeconds,
+        logDate,
+        todayIso: logWindow.max
+      });
+      onCreateTaskWithLog?.(created, makeLog(created));
+    } else if (selectedTask) {
+      onSaveManualLog(makeLog(selectedTask));
+    }
+
     onClose();
   };
+
+  const notMineNotice = selectedTask && !isCreating && !isTaskSelectorOpen && !isMine(selectedTask) && (
+    <div role="status" className="mt-2 p-3 rounded-xl bg-[#fffbeb] border border-[#fcd34d] text-xs leading-snug text-[#78350f] flex items-start gap-2.5">
+      <Info className="w-4 h-4 text-[#b45309] shrink-0" aria-hidden="true" />
+      <div>
+        <p className="font-bold">No estás en esta tarea</p>
+        <p className="mt-0.5">{personOf(selectedTask)}. Puedes cargar tu tiempo igual: queda a tu nombre.</p>
+      </div>
+    </div>
+  );
 
   return (
     <div
       id="manual-time-log-overlay"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) guard.requestClose();
       }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="manual-log-title"
       className="fixed inset-0 z-60 flex items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200"
     >
       <div
@@ -164,13 +282,14 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
               <Clock className="w-4 h-4 text-[#d4ff4a]" />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-white">Cargar Horas</h3>
-              <p className="text-[11px] text-[#94a3b8]">Registro manual de tiempo de trabajo</p>
+              <h3 id="manual-log-title" className="font-bold text-sm text-white">Cargar horas</h3>
+              <p className="text-[11px] text-[#94a3b8]">Queda a tu nombre</p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={guard.requestClose}
+            aria-label="Cerrar"
             className="text-[#94a3b8] hover:text-white p-1.5 rounded-xl hover:bg-white/10 cursor-pointer transition-colors shrink-0 ml-2"
           >
             <X className="w-5 h-5" />
@@ -189,7 +308,9 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
               <span className="font-semibold text-[#334155]">{selectedTask.projectName || selectedTask.board}</span>
               <span className="text-[#94a3b8] font-bold">›</span>
               <span className="font-bold text-[#0f172a]">{selectedTask.title}</span>
+              {taskMonth(selectedTask) && <span>· {taskMonth(selectedTask)}</span>}
             </div>
+            {notMineNotice}
           </div>
         )}
 
@@ -204,6 +325,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
 
               {/* Display Chosen Task or Selection Button */}
               {selectedTask && !isTaskSelectorOpen ? (
+                <>
                 <div className="p-3 bg-[#f8fafc] border border-[#cbd5e1] rounded-2xl flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-[11px] text-[#64748b] mb-0.5">
@@ -212,6 +334,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                       <span className="font-semibold truncate">{selectedTask.projectName || selectedTask.board}</span>
                     </div>
                     <h4 className="text-xs font-bold text-[#0f172a] truncate">{selectedTask.title}</h4>
+                    {taskMonth(selectedTask) && <span className="text-[11px] text-[#64748b]">{taskMonth(selectedTask)}</span>}
                   </div>
                   <button
                     type="button"
@@ -220,6 +343,65 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                   >
                     Cambiar
                   </button>
+                </div>
+                {notMineNotice}
+                </>
+              ) : isCreating ? (
+                /* Tarea nueva: nombre, proyecto y entregable. Queda a nombre de quien carga. */
+                <div className="border border-[#cbd5e1] rounded-2xl bg-white p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-bold text-xs text-[#0f172a]">Tarea nueva, a tu nombre</h4>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreating(false)}
+                      className="text-xs font-semibold text-[#501f92] hover:underline cursor-pointer"
+                    >
+                      Volver a buscar
+                    </button>
+                  </div>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-[#475569] mb-1">Nombre de la tarea *</span>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="Ej.: Seguimiento comercial de enero"
+                      className={fieldClass}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-[#475569] mb-1">Proyecto *</span>
+                    <select value={newProjectId} onChange={(e) => chooseNewProject(e.target.value)} className={`${fieldClass} cursor-pointer`}>
+                      <option value="">Elige el proyecto</option>
+                      {projectsByClient.map(([client, list]) => (
+                        <optgroup key={client} label={client}>
+                          {list.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  {newDeliverables.length > 1 && (
+                    <label className="block">
+                      <span className="block text-[11px] font-semibold text-[#475569] mb-1">Entregable *</span>
+                      <select value={newDeliverableId} onChange={(e) => setNewDeliverableId(e.target.value)} className={`${fieldClass} cursor-pointer`}>
+                        <option value="">Elige el entregable</option>
+                        {newDeliverables.map((d) => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {lookalikes.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-[#fffbeb] border border-[#fde68a] space-y-1.5">
+                      <p className="text-[11px] font-semibold text-[#92400e]">Ya hay una tarea parecida. ¿Es esta?</p>
+                      {lookalikes.map((t) => (
+                        <TaskRow key={t.id} task={t} person={isMine(t) ? 'Es tuya' : personOf(t)} onSelect={handleSelectTask} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 /* Searchable Selector Box / Panel */
@@ -230,113 +412,61 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                     <input
                       type="text"
                       autoFocus
-                      placeholder="Buscar por tarea, proyecto o cliente..."
+                      aria-label="Buscar por cliente, proyecto o tarea"
+                      placeholder="Busca por cliente, proyecto o tarea"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full bg-[#f8fafc] border border-[#e2e8f0] pl-9 pr-3 py-2 rounded-xl text-xs text-[#0f172a] placeholder:text-[#7C8AA0] focus:outline-none focus:border-[#501f92] focus:bg-white"
                     />
                   </div>
 
-                  {/* Tasks List */}
-                  <div className="max-h-56 overflow-y-auto space-y-3 divide-y divide-[#f1f5f9] pr-1">
-                    {/* Search Results */}
-                    {searchQuery.trim() ? (
-                      <div>
-                        <span className="text-[10px] font-bold uppercase text-[#64748b] block mb-1.5">
-                          Resultados ({searchResults.length})
-                        </span>
-                        {searchResults.length === 0 ? (
-                          <p className="text-xs text-[#94a3b8] py-4 text-center">
-                            No se encontraron tareas con "{searchQuery}"
-                          </p>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {searchResults.map((task) => (
-                              <button
-                                key={task.id}
-                                type="button"
-                                onClick={() => handleSelectTask(task)}
-                                className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                                  selectedTaskId === task.id
-                                    ? 'bg-[#f5f3ff] border-[#8a4dff] text-[#0f172a]'
-                                    : 'bg-[#f8fafc] border-[#f1f5f9] hover:border-[#cbd5e1] text-[#334155]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <h5 className="font-bold text-xs text-[#0f172a] truncate">{task.title}</h5>
-                                  <span className="text-[10px] text-[#64748b] block truncate mt-0.5">
-                                    <strong className="text-[#501f92]">{task.clientName || 'Cliente'}</strong> · {task.projectName || task.board}
-                                  </span>
-                                </div>
-                                <ChevronRight className="w-4 h-4 text-[#94a3b8] shrink-0" />
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                  {/* Sin buscar: solo las propias. Al buscar: las propias primero y después las de otras personas. */}
+                  <div className="max-h-64 overflow-y-auto space-y-3 pr-1">
+                    {(isSearching ? results.mine : ownTasks).length > 0 && (
+                      <div className="space-y-1.5">
+                        <h4 className="text-[11px] font-bold text-[#475569]">Tus tareas</h4>
+                        {(isSearching ? results.mine : ownTasks).slice(0, MAX_ROWS).map((t) => (
+                          <TaskRow key={t.id} task={t} onSelect={handleSelectTask} />
+                        ))}
                       </div>
-                    ) : (
-                      <>
-                        {/* 1. Mis tareas recientes */}
-                        <div>
-                          <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#64748b] mb-1.5">
-                            <Sparkles className="w-3 h-3 text-[#501f92]" />
-                            <span>Mis Tareas Recientes</span>
-                          </div>
-                          <div className="space-y-1.5">
-                            {recentTasks.map((task) => (
-                              <button
-                                key={`rec-${task.id}`}
-                                type="button"
-                                onClick={() => handleSelectTask(task)}
-                                className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                                  selectedTaskId === task.id
-                                    ? 'bg-[#f5f3ff] border-[#8a4dff]'
-                                    : 'bg-[#f8fafc] border-[#f1f5f9] hover:border-[#cbd5e1]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <h5 className="font-bold text-xs text-[#0f172a] truncate">{task.title}</h5>
-                                  <span className="text-[10px] text-[#64748b] block truncate mt-0.5">
-                                    <strong className="text-[#501f92]">{task.clientName || 'Cliente'}</strong> · {task.projectName || task.board}
-                                  </span>
-                                </div>
-                                <ChevronRight className="w-4 h-4 text-[#94a3b8] shrink-0" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* 2. Mis tareas activas */}
-                        <div className="pt-2">
-                          <span className="text-[10px] font-bold uppercase text-[#64748b] block mb-1.5">
-                            Mis Tareas Activas ({activeTasks.length})
-                          </span>
-                          <div className="space-y-1.5">
-                            {activeTasks.slice(0, 8).map((task) => (
-                              <button
-                                key={`act-${task.id}`}
-                                type="button"
-                                onClick={() => handleSelectTask(task)}
-                                className={`w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                                  selectedTaskId === task.id
-                                    ? 'bg-[#f5f3ff] border-[#8a4dff]'
-                                    : 'bg-white border-[#e2e8f0] hover:border-[#cbd5e1]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <h5 className="font-bold text-xs text-[#0f172a] truncate">{task.title}</h5>
-                                  <span className="text-[10px] text-[#64748b] block truncate mt-0.5">
-                                    <strong className="text-[#501f92]">{task.clientName || 'Cliente'}</strong> · {task.projectName || task.board}
-                                  </span>
-                                </div>
-                                <ChevronRight className="w-4 h-4 text-[#94a3b8] shrink-0" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </>
+                    )}
+                    {isSearching && results.others.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h4 className="text-[11px] font-bold text-[#475569]">Tareas de otras personas</h4>
+                        {results.others.slice(0, MAX_ROWS).map((t) => (
+                          <TaskRow key={t.id} task={t} person={personOf(t)} onSelect={handleSelectTask} />
+                        ))}
+                      </div>
+                    )}
+                    {isSearching && (results.mine.length > MAX_ROWS || results.others.length > MAX_ROWS) && (
+                      <p className="text-[11px] text-[#64748b] text-center">Hay más tareas. Escribe algo más para encontrar la tuya.</p>
+                    )}
+                    {isSearching && resultCount === 0 && (
+                      <p className="text-xs text-[#64748b] py-3 text-center">
+                        No encontramos «{searchQuery.trim()}».
+                        {!canCreateHere && ' Pídele al líder del proyecto que te agregue a la tarea.'}
+                      </p>
+                    )}
+                    {!isSearching && (
+                      <p className="text-[11px] text-[#64748b] text-center py-1">
+                        {ownTasks.length === 0
+                          ? 'No tienes tareas abiertas. Busca en la que trabajaste.'
+                          : ownTasks.length > MAX_ROWS
+                            ? `Tienes ${ownTasks.length - MAX_ROWS} más. Búscalas arriba.`
+                            : '¿Trabajaste en otra? Búscala arriba.'}
+                      </p>
                     )}
                   </div>
+                  {canCreateHere && (isSearching || ownTasks.length === 0) && (
+                    <button
+                      type="button"
+                      onClick={startCreating}
+                      className="w-full px-3 py-2.5 rounded-xl border border-dashed border-[#c4b5fd] text-xs font-bold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      No está: crear la tarea
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -439,7 +569,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
               </div>
 
               {/* Advertencia si la carga supera el presupuesto estimado de la tarea */}
-              {selectedTask && (
+              {selectedTask && !isCreating && (
                 (() => {
                   const inputHours = (parseInt(hours, 10) || 0) + (parseInt(minutes, 10) || 0) / 60;
                   const currentConsumedHours = (selectedTask.consumedSeconds || 0) / 3600;
@@ -489,7 +619,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
         <div className="p-4 sm:p-5 bg-white border-t border-[#f1f5f9] flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={guard.requestClose}
             className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer transition-colors"
           >
             Cancelar
@@ -497,13 +627,14 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
           <button
             type="submit"
             form="manual-log-form"
-            disabled={!selectedTask || Boolean(logDateError) || totalMinutes <= 0}
+            disabled={!targetReady || Boolean(logDateError) || totalMinutes <= 0}
             className="px-5 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#381566] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
           >
-            Cargar Horas
+            {isCreating ? 'Crear tarea y cargar horas' : 'Cargar horas'}
           </button>
         </div>
       </div>
+      {guard.dialog}
     </div>
   );
 };

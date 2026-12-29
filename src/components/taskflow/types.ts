@@ -274,6 +274,8 @@ export interface ProjectDependency {
   receivedAt?: string | null;
   /** Llegó tarde y se decidió correr el cronograma: la fase no empieza antes del día hábil siguiente a la recepción. */
   shiftsSchedule?: boolean;
+  /** Sin llegar aún: día con el que se contó al recalcular (§52). El entregable no empieza antes del día hábil siguiente. */
+  assumedArrivalDate?: string;
   status: DependencyStatus;
   blocking: boolean;
   // Campos de seguimiento auditable objetivo
@@ -446,6 +448,12 @@ export interface ProjectSummaryItem {
   clientAgreements?: string[];
   /** El cliente aprobó el cronograma y los acuerdos (kickoff). */
   clientScheduleApproval?: { name: string; date: string } | null;
+  /** Fee: bolsa mensual nueva desde ese mes; los meses cerrados conservan la suya (§54.3). */
+  monthlyHourChanges?: Array<{ from: string; hours: number }>;
+  /** Festivos con los que se planea (§54.2). Vacío = el calendario de cada persona. */
+  holidayCalendar?: 'CO' | 'MX';
+  /** Cambio de fecha a mano (§52): el entregable no empieza antes de este día (clave = id del entregable). */
+  phaseNotBefore?: Record<string, string>;
   /** Pasos editables de cada fase (días hábiles): producción, QA interno y rondas de presentación/aprobación/ajustes. */
   phaseSteps?: { id: string; name: string; productionDays: number; qaDays: number; rounds: { reviewDays: number; adjustDays: number; label?: string; kind?: 'checkpoint' | 'approval'; workDays?: number; qaDays?: number }[] }[];
   projectType: ProjectType;
@@ -536,6 +544,8 @@ export interface ProjectSummaryItem {
    * del proyecto (en fee, por mes) y manda sobre las de los entregables; vacío = la suma de los entregables.
    */
   roleBudgets?: DeliverableRoleBudget[];
+  /** Horas no facturables por rol (#243), p. ej. gestión comercial. No suman a las vendidas ni a su avance. */
+  nonBillableRoleBudgets?: DeliverableRoleBudget[];
   /**
    * Las horas vendidas las escribió Comercial al crear el proyecto a mano (§37.12, §37.14). Mandan sobre
    * la suma de los entregables, también cuando el líder importa el alcance después.
@@ -598,9 +608,12 @@ export interface TaskRework {
   rootCause?: ReworkRootCause;
   roundNumber: number; // Ronda 1, Ronda 2, etc.
   reason: string;
+  /** Nombre de quien lo registró: lo pone ECO con la sesión (§55.2). En registros viejos es texto libre. */
   requestedBy: string;
+  registeredByUserId?: string;
   date: string;
   hoursSpent?: number;
+  /** Horas que se reservan para el ajuste. */
   estimatedHours?: number;
   resolved?: boolean;
 }
@@ -738,9 +751,11 @@ export type TaskActivityType =
   | 'deliverable_change'
   | 'priority_change'
   | 'due_date_change'
+  | 'plan_day_change'
   | 'comment_added'
   | 'time_logged'
   | 'rework_added'
+  | 'placement_change'
   | 'blocker_change';
 
 export interface TaskActivityLogEntry {
@@ -879,6 +894,15 @@ export interface TaskItem {
    * antes de su fecha límite. Las actividades del alcance del fee nacen en «Todo el mes»; cada ciclo lo copia.
    */
   spreadEvenly?: boolean;
+  /**
+   * Día elegido a mano en el calendario (§48, AAAA-MM-DD): la agenda la pone ahí primero y lo que no quepa sigue
+   * los días siguientes. No cambia la entrega. Cuando ese día pasa, la tarea vuelve a la regla normal.
+   */
+  plannedDay?: string;
+  /** Lo último que otra persona cambió del plan de quien la hace: se la asignó, la movió de día o pidió ajustes (§48). */
+  planChange?: { kind: 'assigned' | 'moved' | 'adjusted'; byId?: string; byName: string; at: string };
+  /** Ajuste en curso (§48.4): horas del ajuste y las que la tarea ya llevaba al pedirlo. Se quita al volver a entregar. */
+  adjustment?: { hours: number; loggedBefore: number };
   id: string;
   title: string;
   description?: string;
@@ -1237,7 +1261,7 @@ export interface ServiceProfitability {
   color: string;
 }
 
-export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN' | 'COTIZAR';
+export type OperationalAlertType = 'RETRASO' | 'RENTABILIDAD' | 'CARTERA' | 'ASIGNACIÓN' | 'REVISIÓN' | 'COTIZAR' | 'COMENTARIO';
 
 export interface OperationalAlert {
   id: string;

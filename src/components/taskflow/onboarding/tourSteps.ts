@@ -36,24 +36,24 @@ export function buildTourSteps(
       target: 'nav-mi-dia',
       mobileTarget: 'm-mi-dia',
       title: 'Mi Día',
-      body: 'Aquí empieza tu día. Todo lo tuyo, en orden: lo urgente, lo de hoy y cómo vas.'
-    },
-    {
-      id: 'atencion',
-      target: 'midia-atencion',
-      title: '¿Qué requiere mi atención?',
-      body: 'Lo que no puede esperar: insumos que frenan una entrega, tareas vencidas o que no te caben. Cada tarjeta trae el botón para resolverlo.'
+      body: 'Aquí empieza tu día. Todo lo tuyo, en orden: lo de hoy, lo que requiere tu atención y cómo vas.'
     },
     {
       id: 'hoy',
       target: 'midia-hoy',
-      title: '¿Qué tengo que hacer hoy?',
-      body: 'Tus tareas con fecha de hoy. Dale «Iniciar» y el timer cuenta el tiempo por ti.'
+      title: 'Lo de hoy',
+      body: 'Empieza por «Ahora» y dale «Iniciar»: el tiempo se cuenta solo. Al entregar, sube la siguiente. En «Ver mi semana» tienes el calendario de los demás días.'
+    },
+    {
+      id: 'atencion',
+      target: 'midia-atencion',
+      title: 'Requiere tu atención',
+      body: 'Lo que depende de ti además de tus tareas: insumos del cliente, bloqueos o alcances. Cada asunto trae el botón para resolverlo.'
     },
     {
       id: 'como-voy',
       target: 'midia-como-voy',
-      title: '¿Cómo voy?',
+      title: 'Tus horas',
       body: 'Carga tus horas y, al terminar, dale «Cerrar mi día». La meta es registrar al menos el 80 % de tu jornada. Arriba, en «HOY», siempre ves cuántas llevas.'
     },
     {
@@ -178,31 +178,25 @@ const MODULE_GUIDES = {
         id: 'controles',
         target: 'capacidad-controles',
         title: 'Qué estás mirando',
-        body: 'Cambia entre «Mi Capacidad» y «Organización» (si lideras o diriges), y entre Hoy, Semana y Mes. Con las flechas ves las semanas siguientes, para saber quién tiene espacio antes de asignar.'
+        body: 'Elige Semana o Mes, y con las flechas avanza a lo que viene, para saber quién tiene espacio antes de asignar. «Hoy» abre Mi Día; en «Organización», muestra al equipo hoy. Si lideras o diriges, arriba cambias entre «Mi Capacidad» y «Organización».'
       },
       {
-        id: 'kpis',
-        target: 'capacidad-kpis',
-        title: 'Los números clave',
-        body: 'Horas asignadas contra las disponibles, lo que todavía se puede planear y cuánto llevas registrado frente a la meta del 80 % de la jornada.'
-      },
-      {
-        id: 'detalle',
-        target: 'capacidad-detalle',
-        title: 'La carga en detalle',
-        body: 'En «Mi Capacidad», lo planeado contra lo hecho de cada día: toca un día para ver sus tareas y tiempos. En «Organización», una tarjeta por persona para ver quién está sobrecargado o tiene espacio.'
-      },
-      {
-        id: 'proyectos',
-        target: 'capacidad-proyectos',
-        title: 'Dónde se va tu tiempo',
-        body: 'Cómo se reparten tus horas planeadas entre proyectos y clientes.'
+        id: 'equipo',
+        target: 'capacidad-equipo',
+        title: 'La semana del equipo',
+        body: 'Primero ves a quien necesita ayuda y al final a quien puede recibir trabajo. Arrastra una tarea a otro día o a otra persona: le llega el aviso y aparece en su Mi Día. Si te equivocas, toca «Deshacer».'
       },
       {
         id: 'sin-asignar',
         target: 'capacidad-sin-asignar',
-        title: 'Horas sin asignar',
-        body: 'Trabajo vendido en tareas abiertas que todavía no tiene responsable, agrupado por rol. No le suma carga a nadie hasta que se asigna.'
+        title: 'Sin responsable',
+        body: 'Trabajo vendido que todavía no tiene responsable. Arrástralo hacia una persona. No le suma carga a nadie hasta que se asigna.'
+      },
+      {
+        id: 'detalle',
+        target: 'capacidad-detalle',
+        title: 'Tu semana',
+        body: 'Arriba, cuánto tienes y cuánto te queda libre. Abajo, tu semana como un calendario: arrastra una tarea para pasarla a otro día y toca un día para ver sus tiempos.'
       }
     ]
   },

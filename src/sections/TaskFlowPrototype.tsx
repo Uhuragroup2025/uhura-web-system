@@ -23,7 +23,9 @@ import {
 import { serviceDraftFromTemplate, type ScopeServiceDraft } from '../components/taskflow/newbusiness/BacklogScoper';
 import { SOWModal } from '../components/taskflow/newbusiness/SOWModal';
 import { isEligibleScopingLeader, suggestActivityOwners } from '../components/taskflow/newbusiness/teamCandidates';
-import { withUpcomingUtilization } from '../components/taskflow/schedule/teamLoadAdvisor';
+import { planDayBlocks } from '../components/taskflow/schedule/dayBlocks';
+import { myDayTasks, nextUpNotice } from '../components/taskflow/schedule/nextUp';
+import { buildLoadContext, withUpcomingUtilization } from '../components/taskflow/schedule/teamLoadAdvisor';
 import { getCommercialOwnerName, getOperationalQuote, withOperationalQuote } from '../components/taskflow/newbusiness/quoteRules';
 import { INITIAL_PRODUCT_BACKLOG_TEMPLATES } from '../components/taskflow/templates/templateData';
 import { TemplateLibraryView } from '../components/taskflow/templates/TemplateLibraryView';
@@ -54,7 +56,8 @@ import { InviteUserModal } from '../components/taskflow/InviteUserModal';
 import { NewTaskModal } from '../components/taskflow/NewTaskModal';
 import { ManualTimeLogModal } from '../components/taskflow/ManualTimeLogModal';
 import { BandejaDelDiaWidget } from '../components/taskflow/BandejaDelDiaWidget';
-import { TaskDetailModal } from '../components/taskflow/TaskDetailModal';
+import { TaskDetailModal, type TaskPlacementPatch } from '../components/taskflow/TaskDetailModal';
+import { isClientRound, nextClientRound } from '../components/taskflow/tasks/rework';
 import { ErrorBoundary } from '../components/ui/ErrorBoundary';
 import { CapacityView } from '../components/taskflow/CapacityView';
 import { MiDiaView } from '../components/taskflow/MiDiaView';
@@ -62,8 +65,8 @@ import { LaColoniaView } from '../components/taskflow/colonia/LaColoniaView';
 import { TeamHumanProfileModal } from '../components/taskflow/copilot/TeamHumanProfileModal';
 import { FloatingBeaverWidget } from '../components/taskflow/FloatingBeaverWidget';
 import { DayCloseModal } from '../components/taskflow/time/DayCloseModal';
-import { hoursByDay, computeStreak, isDayClosed, markDayClosed, isOwnLog, logIsoDate, toIsoLocal, DAY_CLOSED_EVENT, streakLabel } from '../components/taskflow/time/dayStreak';
-import { makePersonMatcher, isTaskOwner, isScheduledForDay, makeTaskProjectResolver } from '../components/taskflow/auth/taskVisibility';
+import { hoursByDay, computeStreak, isDayClosed, markDayClosed, reopenDay, isOwnLog, logIsoDate, toIsoLocal, DAY_CLOSED_EVENT, streakLabel } from '../components/taskflow/time/dayStreak';
+import { makePersonMatcher, isTaskOwner, getTaskRelation, isScheduledForDay, makeTaskProjectResolver } from '../components/taskflow/auth/taskVisibility';
 import { TimerSummaryModal, TimerSummaryData } from '../components/taskflow/TimerSummaryModal';
 import { StopTimerRegisterModal } from '../components/taskflow/time/StopTimerRegisterModal';
 import { AssistedTimerRecoveryModal } from '../components/taskflow/time/AssistedTimerRecoveryModal';
@@ -81,13 +84,19 @@ import { INITIAL_NEW_BUSINESS_OPPORTUNITIES } from '../components/taskflow/newbu
 import { canAccessModule, viewToModule, can, canManageProject, canViewProject, canViewTask } from '../components/taskflow/auth/permissions';
 import { HardwareView } from '../components/taskflow/assets/HardwareView';
 import { LicensesView } from '../components/taskflow/assets/LicensesView';
-import type { HardwareAsset, SoftwareLicense } from '../components/taskflow/types';
+import type { HardwareAsset, OperationalAlert, SoftwareLicense, TaskComment } from '../components/taskflow/types';
+import { EcoNotice } from '../components/taskflow/EcoNotice';
+import type { TaskMove } from '../components/taskflow/CapacityView';
+import { reassign } from '../components/taskflow/schedule/moveTask';
+import { pendingHours } from '../components/taskflow/schedule/dayBlocks';
+import { commentRecipients, commentSnippet, newlyWritten, unreadThreads, type UnreadComment } from '../components/taskflow/tasks/taskComments';
+import { ASK_AFTER_SECONDS, canAskFocus, shouldConfirmTimer } from '../components/taskflow/time/focusPrompt';
 import { AccessDeniedCard } from '../components/taskflow/auth/AccessDeniedCard';
 import { DevQaRoleSimulator } from '../components/taskflow/auth/DevQaRoleSimulator';
-import { PhaseOverflowModal } from '../components/taskflow/projects/PhaseOverflowModal';
+import { TaskMoveModal } from '../components/taskflow/projects/TaskMoveModal';
 import { normalizeProjectType } from '../components/taskflow/types';
-import { detectPhaseOverflow, notBeforeFromDependencies, planTasksFromPhases, type PhaseOverflow } from '../components/taskflow/schedule/clientTimeline';
-import { buildExistingLoad, DEFAULT_DAILY_CAPACITY } from '../components/taskflow/schedule/scheduleEngine';
+import { applyShift, applyShiftToTasks, planTaskMove, type ScheduleShift } from '../components/taskflow/schedule/scheduleShift';
+import { businessDaysInRange, PLANNABLE_DAILY_HOURS } from '../components/taskflow/schedule/scheduleEngine';
 import { isEcoAppMode } from '../pwa/appMode';
 import {
   Sparkles,
@@ -107,9 +116,9 @@ import {
 import { isTaskFinished, predecessorsOf, tasksUnlockedBy } from '../components/taskflow/tasks/taskDependencies';
 import { taskDeleteBlock } from '../components/taskflow/deletePermissions';
 import { userRoleLabel } from '../components/taskflow/userRoleLabel';
-import { getTaskStatusLabel } from '../components/taskflow/tasks/taskEngine';
+import { getTaskStatusLabel, teamLoggedHours } from '../components/taskflow/tasks/taskEngine';
 import { isColombianHoliday } from '../components/taskflow/health/projectHealthEngine';
-import { formatMillions } from '../utils/formatters';
+import { callName, formatDayMonth, formatMillions, formatNearDate, formatWorkedTime } from '../utils/formatters';
 import { GuidedTour } from '../components/taskflow/onboarding/GuidedTour';
 import { WelcomeFlow } from '../components/taskflow/onboarding/WelcomeFlow';
 import { missingSteps, trainingCounts } from '../components/taskflow/onboarding/firstSteps';
@@ -160,6 +169,7 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
     serviceBase: 'Ecommerce / Shopify',
     budgetedHours: 100,
     soldHours: 100,
+    nonBillableRoleBudgets: [{ id: 'nb-batt', roleId: 'Directora Comercial', roleName: 'Directora Comercial', quotedHours: 6 }],
     isKickedOff: true,
     startDate: '2026-11-03',
     endDate: '2026-12-18',
@@ -326,6 +336,35 @@ const INITIAL_PROJECTS_LIST: ProjectSummaryItem[] = [
       { monthKey: '2026-10', monthLabel: 'Octubre 2026', quotedHours: 42, executedHours: 43.5, status: 'closed', tasksGenerated: true },
       { monthKey: '2026-11', monthLabel: 'Noviembre 2026', quotedHours: 42, executedHours: 28.5, status: 'active', tasksGenerated: true }
     ]
+  },
+  // Proyecto interno de ejemplo (28 Dic 2026, §45): donde Dirección y Administración crean lo suyo. No se cobra.
+  {
+    id: 'prj-uhu-1',
+    code: 'UHU-ADM-01',
+    name: 'Administración & Comités de Dirección',
+    clientId: 'cli-uhura-internal',
+    clientName: 'UHURA Group',
+    taxEntityId: null,
+    brand: 'UHURA Group',
+    leadName: 'Ana María Giraldo',
+    leadAvatarBg: 'bg-[#501f92]',
+    leadRole: 'CEO',
+    responsibleNames: ['Ana María Giraldo', 'Laura Viviana Salazar Perez'],
+    accountManagerName: 'Laura Viviana Salazar Perez',
+    projectType: 'fixed_project',
+    nonBillable: true,
+    serviceBase: 'Gestión interna',
+    budgetedHours: 0,
+    soldHours: 0,
+    isKickedOff: true,
+    startDate: '2026-01-04',
+    endDate: '2027-12-31',
+    status: 'Activo',
+    healthStatus: 'verde',
+    deliverables: [
+      { id: 'del-uhu-gestion', projectId: 'prj-uhu-1', name: 'Gestión administrativa', order: 1, status: 'in_progress', roleBudgets: [], totalQuotedHours: 0, progressPercentage: 0 },
+      { id: 'del-uhu-comites', projectId: 'prj-uhu-1', name: 'Comités de Dirección', order: 2, status: 'in_progress', roleBudgets: [], totalQuotedHours: 0, progressPercentage: 0 }
+    ]
   }
 ];
 
@@ -348,6 +387,7 @@ function saveTaskPatches(seed: TaskItem[], tasks: TaskItem[]) {
     const seedById = new Map(seed.map((t) => [t.id, JSON.stringify(pickPatch(t))]));
     const out: Record<string, unknown> = {};
     tasks.forEach((t) => {
+      if (t.adjustment) return; // el ajuste también cambia horas y entrega, que no se guardan: al recargar vuelve entero al ejemplo
       const cur = JSON.stringify(pickPatch(t));
       if (seedById.has(t.id) && seedById.get(t.id) !== cur) out[t.id] = pickPatch(t);
     });
@@ -412,7 +452,20 @@ export const TaskFlowPrototype: React.FC = () => {
 
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
-  const [newTaskPreselectedContext, setNewTaskPreselectedContext] = useState<{ projectName?: string; clientName?: string } | null>(null);
+  const [newTaskPreselectedContext, setNewTaskPreselectedContext] = useState<{ projectName?: string; clientName?: string; projectId?: string; quickStart?: { title: string } } | null>(null);
+  /** Aviso corto al crear una tarea: dónde quedó y, si es propia, «Iniciar» (§45). */
+  const [createdTaskNotice, setCreatedTaskNotice] = useState<TaskItem | null>(null);
+  /** Lo último que entregó, hasta que arranque otra tarea: Mi Día presenta la siguiente (§47.1). */
+  const [lastDelivered, setLastDelivered] = useState<{ taskId: string; userId?: string } | null>(null);
+  /** Lo mismo, para el aviso «Sigue» fuera de Mi Día: se quita al cerrarlo (§50.6). */
+  const [followUp, setFollowUp] = useState<{ taskId: string; userId?: string } | null>(null);
+  /** Comentarios sin leer, por persona (§47.2). */
+  const [unreadComments, setUnreadComments] = useState<UnreadComment[]>([]);
+  /** Tarea abierta por la que ECO pregunta «¿Estás trabajando en esta tarea?» (§47.3). */
+  const [focusAskTaskId, setFocusAskTaskId] = useState<string | null>(null);
+  const focusAsked = useRef<Set<string>>(new Set());
+  /** Segundos del cronómetro cuando confirmó por última vez que seguía ahí. */
+  const [timerConfirmed, setTimerConfirmed] = useState<{ startTime: number; seconds: number } | null>(null);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [newProjectPreselectedClientId, setNewProjectPreselectedClientId] = useState<string | null>(null);
   const [selectedProjectIdForView, setSelectedProjectIdForView] = useState<string | null>(null);
@@ -469,7 +522,13 @@ export const TaskFlowPrototype: React.FC = () => {
   const [newBusinessFocus, setNewBusinessFocus] = useState<{ id: string; tab: 'resumen' | 'scoping' | 'cotizacion'; nonce: number } | null>(null);
 
   // Global view selection with automatic reset to section root (allows optional targetId)
+  /** «Ver mi semana» desde Mi Día abre «Mi Capacidad», también a Dirección, que por defecto entra a Organización (§46). */
+  const [openMyWeek, setOpenMyWeek] = useState(false);
+  /** «Ver su semana» desde la atención de Mi Día abre «Organización» (§50.3). */
+  const [openTeam, setOpenTeam] = useState(false);
   const handleSelectView = (view: OrbitView, targetId?: string | null) => {
+    setOpenMyWeek(view === 'capacidad' && currentView === 'mi-dia' && targetId === 'mi-semana');
+    setOpenTeam(view === 'capacidad' && targetId === 'equipo');
     setCurrentView(view);
     // Reset specific sub-navigation states to return to the root screen unless a targetId is provided
     if (view === 'proyectos') {
@@ -538,6 +597,8 @@ export const TaskFlowPrototype: React.FC = () => {
     const nowIso = new Date().toISOString();
     const todayDateString = nowIso.split('T')[0];
     const isWeekend = isWeekendWorkDate(todayDateString);
+    setLastDelivered(null);
+    setFollowUp(null);
 
     setActiveTimer({
       taskId: task.id,
@@ -651,8 +712,8 @@ export const TaskFlowPrototype: React.FC = () => {
     const todayIsoDate = stoppedAtIso.split('T')[0];
     const isWeekend = isWeekendWorkDate(todayIsoDate);
 
-    // Identificar si es apoyo puntual (usuario que registra no estaba originalmente planificado en la tarea)
-    const isAssignee = targetTask.assigneeAllocations?.some((a) => a.userId === targetTask.assignee?.id) ?? true;
+    // Apoyo puntual: quien registra no está en la tarea (igual que en «Cargar horas», §43.2)
+    const isAssignee = !currentUser || isTaskOwner(targetTask, currentUser, makePersonMatcher(currentUser, users));
 
     const newLog: TimeLog = {
       id: `log-${Date.now()}`,
@@ -681,6 +742,7 @@ export const TaskFlowPrototype: React.FC = () => {
     };
 
     setTimeLogs((prev) => [newLog, ...prev]);
+    reopenDayIfToday(newLog);
     // El registro queda también en la tarea: así se ve quién ejecutó (puede no ser el asignado)
     setTasks((prev) => prev.map((t) => (t.id === newLog.taskId ? { ...t, timeLogs: [...(t.timeLogs || []), newLog] } : t)));
 
@@ -851,6 +913,12 @@ export const TaskFlowPrototype: React.FC = () => {
     }
   };
 
+  /** Si ya había cerrado el día y carga más tiempo de hoy, «Cerrar mi día» vuelve a estar disponible (§43.4). */
+  function reopenDayIfToday(log: TimeLog) {
+    const today = toIsoLocal(new Date());
+    if (logIsoDate(log) === today) reopenDay(currentUser?.id, today);
+  }
+
   // Save Manual Log Fallback
   const handleSaveManualLog = (data: Omit<TimeLog, 'id'>) => {
     setTasks((prev) =>
@@ -874,6 +942,7 @@ export const TaskFlowPrototype: React.FC = () => {
     };
 
     setTimeLogs((prev) => [newLog, ...prev]);
+    reopenDayIfToday(newLog);
     // El registro queda también en la tarea: así se ve quién ejecutó (puede no ser el asignado)
     setTasks((prev) => prev.map((t) => (t.id === newLog.taskId ? { ...t, timeLogs: [...(t.timeLogs || []), newLog] } : t)));
 
@@ -894,6 +963,14 @@ export const TaskFlowPrototype: React.FC = () => {
   // Update Task Status from Modal
   const handleUpdateTaskStatus = (taskId: string, newStatus: TaskStatus) => {
     const timestamp = new Date().toISOString();
+    // Al entregar, terminar o aprobar con el cronómetro corriendo, se guarda ese tiempo (§44.3): si no,
+    // seguiría contando sobre una tarea que ya salió de sus manos.
+    if ((newStatus === 'Review' || newStatus === 'Done') && activeTimer?.taskId === taskId) handleStopTimer();
+    const moved = tasks.find((t) => t.id === taskId);
+    if ((newStatus === 'Review' || newStatus === 'Done') && moved && moved.status !== newStatus && isMyTask(moved)) {
+      setLastDelivered({ taskId, userId: currentUser?.id });
+      setFollowUp({ taskId, userId: currentUser?.id });
+    }
     if (newStatus === 'Done') {
       const before = tasks.find((t) => t.id === taskId);
       if (before && !isTaskFinished(before)) {
@@ -919,6 +996,8 @@ export const TaskFlowPrototype: React.FC = () => {
             ...t,
             status: newStatus,
             completed: newStatus === 'Done',
+            // Al volver a entregar, el ajuste quedó hecho (§48.4)
+            adjustment: newStatus === 'Done' || newStatus === 'Review' ? undefined : t.adjustment,
             // Fecha de cierre real de la tarea
             completedAt: newStatus === 'Done' ? (t.status === 'Done' && t.completedAt ? t.completedAt : timestamp) : undefined,
             approvedBy: newStatus === 'Done' ? t.approvedBy : undefined,
@@ -1037,6 +1116,9 @@ export const TaskFlowPrototype: React.FC = () => {
 
   // Update All Comments for a Task (for edits, deletions, reactions)
   const handleUpdateTaskComments = (taskId: string, comments: any[]) => {
+    const target = tasks.find((t) => t.id === taskId);
+    const written = target && newlyWritten(target.messages, comments);
+    if (target && written) notifyComment(target, written);
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === taskId) {
@@ -1057,89 +1139,156 @@ export const TaskFlowPrototype: React.FC = () => {
   };
 
   // Update Task Dates (Inicio y Vencimiento)
-  // Tarea → cronograma: si una tarea sale de la producción de su fase, se pregunta antes de correr hitos
-  const [phaseOverflowPrompt, setPhaseOverflowPrompt] = useState<{ taskId: string; taskTitle: string; projectId: string; overflow: PhaseOverflow } | null>(null);
+  // ── Una tarea se movió para más tarde (§52.6) ──
+  /** Lo que arrastra esa tarea, para preguntarlo antes de mover nada más. */
+  const [taskMovePrompt, setTaskMovePrompt] = useState<{ task: TaskItem; due: string; project: ProjectSummaryItem; shift: ScheduleShift } | null>(null);
 
-  const handleUpdateTaskDates = (taskId: string, startDate: string, dueDate: string, dueText?: string) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              startDate,
-              scheduledDate: startDate || t.scheduledDate,
-              dueDate,
-              dueText: dueText || t.dueText
-            }
-          : t
-      )
-    );
-    // ¿La nueva fecha límite pasa el fin de la producción de su fase? (proyecto único ya iniciado)
-    const task = tasks.find((t) => t.id === taskId);
-    const project = task && projectsList.find((p) => p.id === task.projectId || p.name === task.projectName);
-    if (task && project && project.isKickedOff && project.startDate && project.phaseSteps?.length && normalizeProjectType(project.projectType) === 'fixed_project') {
-      const phaseId = project.phaseSteps.some((st) => st.id === task.deliverableId)
-        ? task.deliverableId!
-        : (project.deliverables || []).find((d) => d.name === task.frente)?.id;
-      const overflow = phaseId ? detectPhaseOverflow({
-        startDate: project.startDate,
-        steps: project.phaseSteps,
-        notBefore: notBeforeFromDependencies(project.dependencies),
-        phaseId,
-        newDueDate: (dueDate || '').slice(0, 10),
-        taskTitle: task.title
-      }) : null;
-      if (overflow) setPhaseOverflowPrompt({ taskId, taskTitle: task.title, projectId: project.id, overflow });
-    }
-    if (selectedTaskForDetail && selectedTaskForDetail.id === taskId) {
-      setSelectedTaskForDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              startDate,
-              dueDate,
-              dueText: dueText || prev.dueText
-            }
-          : null
-      );
-    }
+  /** Se llama con la tarea como estaba ANTES; su fecha nueva ya quedó guardada. */
+  const askWhatFollows = (before: TaskItem, startDate: string, dueDate: string) => {
+    const project = projectsList.find((p) => p.id === before.projectId || p.name === before.projectName);
+    if (!project) return;
+    const today = toIsoLocal(new Date());
+    const due = dueDate.slice(0, 10);
+    const shift = planTaskMove({ project, tasks: tasks.filter((t) => t.projectId === project.id || t.projectName === project.name), todayIso: today, taskId: before.id, scheduledDate: startDate, dueDate: due });
+    if (!shift) return;
+    if (canManageProject(currentUser, project)) { setTaskMovePrompt({ task: before, due, project, shift }); return; }
+    // Quien no edita el proyecto mueve lo suyo; lo que sigue lo decide quien lo lidera
+    const n = shift.tasks.length;
+    const effect = [n > 0 ? `${n === 1 ? 'otra tarea' : `otras ${n} tareas`}` : '', shift.deliveryTo > shift.deliveryFrom ? 'la entrega del proyecto' : ''].filter(Boolean).join(' y ');
+    const leads = project.responsibleNames?.length ? project.responsibleNames : [project.leadName];
+    leads.forEach((name) => name && notifyPlan(before, { name }, `«${before.title}» pasó para el ${formatDayMonth(due)}`, `${myFirstName} cambió la fecha. Revisa ${effect || 'los entregables'}: ya no ${n > 1 || (n > 0 && shift.deliveryTo > shift.deliveryFrom) ? 'alcanzan' : 'alcanza'} con las fechas de hoy.`));
   };
 
-  // Extender la fase: guarda los pasos, corre fases, presentaciones y entrega, y reprograma las tareas
-  // abiertas de las fases SIGUIENTES (las de la misma fase y la tarea movida no se tocan).
-  const handleExtendPhaseForTask = () => {
-    if (!phaseOverflowPrompt) return;
-    const { projectId, overflow, taskId } = phaseOverflowPrompt;
-    const project = projectsList.find((p) => p.id === projectId);
-    if (!project) { setPhaseOverflowPrompt(null); return; }
-    const after = overflow.after;
-    const laterPhaseIds = new Set(after.phases.slice(overflow.phaseIndex + 1).map((ph) => ph.id));
-    const projectTasks = tasks.filter((t) => t.projectId === project.id || t.projectName === project.name);
-    const toReplan = projectTasks.filter((t) => t.id !== taskId && !t.completed && t.status !== 'Done' && t.deliverableId && laterPhaseIds.has(t.deliverableId));
-    const replanIds = new Set(toReplan.map((t) => t.id));
-    const assignee = new Map(toReplan.map((t) => [t.id, t.assignee?.name && t.assignee.name !== '-' ? t.assignee.name : undefined]));
-    const planned = planTasksFromPhases(
-      after.phases.filter((ph) => laterPhaseIds.has(ph.id)),
-      toReplan.map((t) => ({ id: t.id, deliverableId: t.deliverableId, budgetedHours: t.budgetedHours, title: t.title })),
-      { assigneeOf: (id) => assignee.get(id), existingLoad: buildExistingLoad(tasks, replanIds), dailyCapacity: DEFAULT_DAILY_CAPACITY }
-    );
-    setTasks((prev) => prev.map((t) => {
-      const slot = replanIds.has(t.id) ? planned.tasks[t.id] : undefined;
-      return slot ? { ...t, date: slot.scheduledDate, startDate: slot.scheduledDate, scheduledDate: slot.scheduledDate, dueDate: slot.dueDate, dueText: `Deadline: ${slot.dueDate}` } : t;
-    }));
-    const byId = new Map(after.phases.map((ph) => [ph.id, ph]));
-    const updated: ProjectSummaryItem = {
-      ...project,
-      phaseSteps: overflow.nextSteps,
-      deliverables: (project.deliverables || []).map((d) => {
-        const ph = byId.get(d.id);
-        return ph ? ({ ...d, startDate: ph.start, dueDate: ph.end, endDate: ph.end } as typeof d) : d;
-      }),
-      endDate: after.endDate,
-      forecastEndDate: after.endDate
+  const handleUpdateTaskDates = (taskId: string, startDate: string, dueDate: string, dueText?: string) => {
+    const patch = (t: TaskItem): TaskItem => ({
+      ...t,
+      startDate,
+      scheduledDate: startDate || t.scheduledDate,
+      dueDate,
+      dueText: dueText || t.dueText,
+      plannedDay: undefined // con fechas nuevas, el día elegido en el calendario ya no aplica (§48)
+    });
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? patch(t) : t)));
+    setSelectedTaskForDetail((prev) => (prev && prev.id === taskId ? patch(prev) : prev));
+    const before = tasks.find((t) => t.id === taskId);
+    if (before) askWhatFollows(before, startDate, dueDate || '');
+  };
+
+  /** «Mover todo»: las que dependen, los entregables que siguen y la entrega. A cada persona le llega su aviso. */
+  const handleMoveWhatFollows = () => {
+    if (!taskMovePrompt) return;
+    const { task, project, shift } = taskMovePrompt;
+    const now = new Date();
+    if (lastMove.current?.task.id === task.id) lastMove.current = { ...lastMove.current, others: tasks.filter((t) => shift.taskDates[t.id]), project };
+    setTasks((prev) => {
+      const next = applyShiftToTasks(prev, shift);
+      return next.map((t, i) => (t === prev[i] ? t : {
+        ...t,
+        planChange: planChangeNow('moved'),
+        activityLog: [{
+          id: `act-${now.getTime()}-${i}`,
+          type: 'plan_day_change' as const,
+          actorName: currentUser?.name || 'ECO',
+          actorInitials: currentUser?.initials || 'EC',
+          actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
+          timestamp: now.toISOString(),
+          description: `La entrega pasó al ${formatDayMonth(shift.taskDates[t.id].dueDate)} porque se movió «${task.title}»`
+        }, ...(t.activityLog || [])]
+      }));
+    });
+    tasks.filter((t) => shift.taskDates[t.id]).forEach((t) => {
+      const to = shift.taskDates[t.id].dueDate;
+      notifyPlan(t, t.assignee, `«${t.title}» ahora se entrega el ${formatDayMonth(to)}`, `Se corrió porque «${task.title}» se movió.`);
+    });
+    if (Object.keys(shift.patch).length) {
+      setProjectsList((prev) => prev.map((p) => (p.id === project.id
+        ? applyShift(p, shift, { cause: 'internal_execution_delay', note: `Se movió la tarea «${task.title}»`, taskId: task.id, byId: currentUser?.id, byName: currentUser?.name, nowIso: now.toISOString() })
+        : p)));
+    }
+    setTaskMovePrompt(null);
+  };
+
+  // ── Mover en el calendario (§48) ──────────────────────────────────────────────────────────────────
+  const planChangeNow = (kind: NonNullable<TaskItem['planChange']>['kind']): TaskItem['planChange'] => ({ kind, byId: currentUser?.id, byName: currentUser?.name || 'ECO', at: new Date().toISOString() });
+  /** Aviso corto en la campana de una persona sobre una tarea suya. No se avisa a quien hace el cambio. */
+  const notifyPlan = (task: TaskItem, person: { id?: string; name?: string } | null | undefined, title: string, description: string) => {
+    const id = person?.id || users.find((u) => u.name.toLowerCase() === (person?.name || '').toLowerCase())?.id;
+    if (!id || id === currentUser?.id) return;
+    setActiveAlerts((prev) => [{
+      id: `alt-plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type: 'ASIGNACIÓN', title, client: task.clientName || 'ECO', description,
+      impactLevel: 'medio', severity: 'info', read: false, timeAgo: 'Ahora', date: 'Hoy', recipientUserIds: [id], taskId: task.id
+    }, ...prev]);
+  };
+  const myFirstName = currentUser ? callName(currentUser.name, users) : 'Alguien';
+  const notifyHandedOver = (task: TaskItem, from: string, to: string) =>
+    notifyPlan(task, { name: from }, `«${task.title}» pasó a ${callName(to, users)}`, `${myFirstName} la reasignó. Ya no está en tu agenda.`);
+
+  /** Pasar a otra persona o mover la entrega: quien edita el proyecto (§39.4) o es líder de quien la hace. */
+  const canReassignTask = (t: TaskItem) => {
+    if (canManageProject(currentUser, projectOfTask(t))) return true;
+    const who = users.find((u) => u.id === t.assignee?.id || u.name === t.assignee?.name);
+    return can(currentUser, 'edit', 'tareas') && Boolean(who && currentUser && (who.leaderId === currentUser.id || who.reportsTo === currentUser.id));
+  };
+  /** Cambiar de día: cada quien lo suyo, y quien puede reasignarla. */
+  const canPlanTask = (t: TaskItem) => isMyTask(t) || canReassignTask(t);
+
+  /** Lo que había antes del último movimiento, para «Deshacer». */
+  const lastMove = useRef<{ task: TaskItem; alertsBefore: Set<string>; others?: TaskItem[]; project?: ProjectSummaryItem } | null>(null);
+  const handlePlanMove = ({ taskId, day, fromId, toId, due }: TaskMove) => {
+    const task = tasks.find((t) => t.id === taskId);
+    const to = users.find((u) => u.id === toId);
+    if (!task || !to) return;
+    const from = users.find((u) => u.id === fromId) || null;
+    const handed = fromId !== toId;
+    lastMove.current = { task, alertsBefore: new Set(activeAlerts.map((a) => a.id)) };
+    const today = toIsoLocal(new Date());
+    const when = day === today ? 'hoy' : formatNearDate(day, today);
+    const next: TaskItem = {
+      ...task,
+      ...(handed ? reassign(task, from, to) : {}),
+      ...(due ? { dueDate: due, dueText: `Deadline: ${due}` } : {}),
+      plannedDay: day,
+      planChange: planChangeNow(handed ? 'assigned' : 'moved'),
+      activityLog: [
+        {
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          type: handed ? 'assignee_change' : 'plan_day_change',
+          actorName: currentUser?.name || 'ECO',
+          actorInitials: currentUser?.initials || 'EC',
+          actorAvatarBg: currentUser?.avatarBg?.startsWith('#') ? currentUser.avatarBg : '#501f92',
+          timestamp: new Date().toISOString(),
+          description: `${handed ? `Reasignada: ${from?.name || 'Sin asignar'} → ${to.name}, para ${when}` : `Movida para ${when}`}${due ? '. También la entrega' : ''}`
+        },
+        ...(task.activityLog || [])
+      ]
     };
-    setProjectsList((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
-    setPhaseOverflowPrompt(null);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? next : t)));
+    if (handed) {
+      notifyAssignment(next, [to], when);
+      if (from) notifyHandedOver(task, from.name, to.name);
+    } else {
+      notifyPlan(task, to, `${myFirstName} movió «${task.title}» para ${when}`, due ? 'La entrega también cambió a ese día.' : 'La entrega sigue igual.');
+    }
+    if (due) askWhatFollows(task, day, due);
+  };
+  const handleUndoMove = () => {
+    const last = lastMove.current;
+    if (!last) return;
+    lastMove.current = null;
+    // Solo lo que cambió al mover: si entre tanto registró tiempo o comentó, eso se queda
+    const { assignee, collaborators, assigneeIds, assigneeAllocations, plannedDay, planChange, dueDate, dueText, activityLog } = last.task;
+    setTasks((prev) => prev.map((t) => (t.id === last.task.id ? { ...t, assignee, collaborators, assigneeIds, assigneeAllocations, plannedDay, planChange, dueDate, dueText, activityLog } : t)));
+    // Si también se corrió lo que seguía, vuelve a como estaba
+    const others = new Map((last.others || []).map((t) => [t.id, t]));
+    if (others.size) setTasks((prev) => prev.map((t) => {
+      const was = others.get(t.id);
+      return was ? { ...t, date: was.date, startDate: was.startDate, scheduledDate: was.scheduledDate, dueDate: was.dueDate, dueText: was.dueText, plannedDay: was.plannedDay, planChange: was.planChange, activityLog: was.activityLog } : t;
+    }));
+    if (last.project) {
+      const was = last.project;
+      setProjectsList((prev) => prev.map((p) => (p.id === was.id ? { ...p, phaseSteps: was.phaseSteps, phaseNotBefore: was.phaseNotBefore, deliverables: was.deliverables, baselineEndDate: was.baselineEndDate, endDate: was.endDate, forecastEndDate: was.forecastEndDate, scheduleHistory: was.scheduleHistory } : p)));
+    }
+    setActiveAlerts((prev) => prev.filter((a) => (a.taskId !== last.task.id && !others.has(a.taskId || '')) || last.alertsBefore.has(a.id)));
   };
 
   // Update Task Team (Project Lead, Assignee, Collaborators, Followers, BudgetedRole, etc.)
@@ -1173,7 +1322,16 @@ export const TaskFlowPrototype: React.FC = () => {
         );
         notifyAssignment(existingTask, added);
       }
+      const before = existingTask.assignee?.name;
+      if (before && before !== '-' && assignee?.name && before.toLowerCase() !== assignee.name.toLowerCase()
+        && !nextNames.some((n) => n.toLowerCase() === before.toLowerCase())) notifyHandedOver(existingTask, before, assignee.name);
     }
+    const idOf = (p?: { id?: string; name?: string } | null) => p?.id || users.find((u) => u.name.toLowerCase() === (p?.name || '').toLowerCase())?.id;
+    /** Al cambiar de persona: sus ids, sin el día que había elegido la anterior y con quién se la pasó (§48.3). */
+    const teamPatch = (t: TaskItem): Partial<TaskItem> => ({
+      assigneeIds: t.assigneeIds?.length ? [assignee, ...(collaborators || [])].map(idOf).filter((id): id is string => Boolean(id)) : t.assigneeIds,
+      ...(assignee && assignee.name !== t.assignee?.name ? { plannedDay: undefined, planChange: planChangeNow('assigned') } : {})
+    });
 
     setTasks((prev) =>
       prev.map((t) => {
@@ -1216,6 +1374,7 @@ export const TaskFlowPrototype: React.FC = () => {
             projectLead: projectLead !== undefined ? projectLead : t.projectLead,
             followers: followers !== undefined ? followers : t.followers,
             assigneeAllocations: assigneeAllocations !== undefined ? assigneeAllocations : t.assigneeAllocations,
+            ...teamPatch(t),
             activityLog: newLogs
           };
         }
@@ -1250,6 +1409,7 @@ export const TaskFlowPrototype: React.FC = () => {
           projectLead: projectLead !== undefined ? projectLead : prev.projectLead,
           followers: followers !== undefined ? followers : prev.followers,
           assigneeAllocations: assigneeAllocations !== undefined ? assigneeAllocations : prev.assigneeAllocations,
+          ...teamPatch(prev),
           activityLog: newLogs
         };
       });
@@ -1381,6 +1541,25 @@ export const TaskFlowPrototype: React.FC = () => {
     }
   };
 
+  /**
+   * Un ajuste vuelve a la agenda de quien la hace, con sus propias horas (§48.4): se reabre si ya estaba entregada
+   * y, si la entrega ya pasó, toma la primera fecha en que caben esas horas (el ajuste no nace vencido).
+   */
+  const adjustmentPatch = (t: TaskItem, hours: number): Partial<TaskItem> => {
+    const today = toIsoLocal(new Date());
+    const closed = t.completed || t.status === 'Done' || t.status === 'Review';
+    const late = Boolean(closed && t.dueDate && t.dueDate.slice(0, 10) < today);
+    const window = businessDaysInRange(today, toIsoLocal(new Date(Date.now() + 90 * 86400000)));
+    const due = window[Math.min(window.length, Math.ceil(hours / PLANNABLE_DAILY_HOURS)) - 1] || today;
+    return {
+      adjustment: { hours, loggedBefore: teamLoggedHours(t) },
+      planChange: planChangeNow('adjusted'),
+      plannedDay: undefined,
+      ...(closed ? { status: 'In Progress' as TaskStatus, completed: false, completedAt: undefined, approvedBy: undefined, approvedAt: undefined } : {}),
+      ...(late ? { dueDate: due, dueText: `Deadline: ${due}` } : {})
+    };
+  };
+
   // Add Task Rework
   const handleAddRework = (
     taskId: string,
@@ -1392,11 +1571,12 @@ export const TaskFlowPrototype: React.FC = () => {
       ? projectsList.find((p) => p.name === targetTask.projectName || p.id === targetTask.board)
       : null;
 
+    const isRound = isClientRound(reworkData);
     let roundId = `rw-${Date.now()}`;
     if (parentProject) {
-      const existingRound = (parentProject.reworkRounds || []).find(
-        (r) => r.roundNumber === reworkData.roundNumber
-      );
+      const existingRound = isRound ? (parentProject.reworkRounds || []).find(
+        (r) => r.cause === 'client_adjustment' && r.roundNumber === reworkData.roundNumber
+      ) : undefined;
       if (existingRound) {
         roundId = existingRound.id;
       } else {
@@ -1404,14 +1584,14 @@ export const TaskFlowPrototype: React.FC = () => {
           id: roundId,
           projectId: parentProject.id,
           roundNumber: reworkData.roundNumber,
-          cause: reworkData.origin === 'client' ? 'client_adjustment' : 'internal_adjustment',
+          cause: isRound ? 'client_adjustment' : reworkData.origin === 'client' ? 'scope_redefinition' : 'internal_adjustment',
           requestedAt: new Date().toISOString(),
           estimatedHours: reworkData.estimatedHours || 2,
           actualHours: 0,
           note: reworkData.reason,
           createdByUserId: currentUser.id,
           createdByName: currentUser.name,
-          isAdditionalIteration: reworkData.roundNumber > (parentProject.scheduleConfig?.includedReworkRounds ?? 2)
+          isAdditionalIteration: isRound && reworkData.roundNumber > (parentProject.scheduleConfig?.includedReworkRounds ?? 2)
         };
         setProjectsList((prevProjects) =>
           prevProjects.map((p) =>
@@ -1426,9 +1606,11 @@ export const TaskFlowPrototype: React.FC = () => {
     // La ronda 3 del cliente (o cualquiera por encima de las incluidas) siempre se cotiza: aviso automático a
     // Comercial del proyecto (Dirección, 30 Nov 2026)
     // Se cuentan solo las rondas pedidas por el cliente en esta tarea (los retrabajos internos no suman)
-    const clientRound = (targetTask?.reworks || []).filter((r) => r.origin === 'client').length + 1;
+    const clientRound = nextClientRound(targetTask?.reworks);
+    // Un cambio de alcance se cotiza siempre, aunque no sea ronda (§55.2)
+    const outOfScope = reworkData.origin === 'client' && !isRound;
     const included = parentProject?.scheduleConfig?.includedReworkRounds ?? 2;
-    if (parentProject && reworkData.origin === 'client' && (clientRound >= 3 || clientRound > included)) {
+    if (parentProject && reworkData.origin === 'client' && (outOfScope || clientRound >= 3 || clientRound > included)) {
       const pr = parentProject as typeof parentProject & { commercialOwnerName?: string; accountManagerName?: string };
       const named = [pr.commercialOwnerName, pr.accountManagerName]
         .map((n) => users.find((u) => n && u.name.toLowerCase() === n.toLowerCase()))
@@ -1442,9 +1624,9 @@ export const TaskFlowPrototype: React.FC = () => {
           taskId,
           id: `alt-round-${Date.now()}`,
           type: 'COTIZAR',
-          title: `Ronda ${clientRound} de ajustes: se cotiza`,
+          title: outOfScope ? 'Cambio de alcance: se cotiza' : `Ronda ${clientRound} de ajustes: se cotiza`,
           client: parentProject.clientName || 'ECO',
-          description: `${parentProject.name}: el cliente pidió la ronda ${clientRound} («${reworkData.reason}»). ${clientRound >= 3 ? 'Las rondas desde la 3 siempre se cotizan' : `El contrato incluye ${included} ${included === 1 ? 'ronda' : 'rondas'}`}; prepara la cotización antes de ejecutarla.`,
+          description: outOfScope ? `${parentProject.name}, «${targetTask?.title}»: el cliente pidió algo que no estaba cotizado («${reworkData.reason}»). Prepara la cotización antes de ejecutarlo.` : `${parentProject.name}: el cliente pidió la ronda ${clientRound} («${reworkData.reason}»). ${clientRound >= 3 ? 'Las rondas desde la 3 siempre se cotizan' : `El contrato incluye ${included} ${included === 1 ? 'ronda' : 'rondas'}`}; prepara la cotización antes de ejecutarla.`,
           impactLevel: 'alto',
           severity: 'high',
           read: false,
@@ -1460,30 +1642,23 @@ export const TaskFlowPrototype: React.FC = () => {
       id: `rwk-${Date.now()}`,
       taskId,
       reworkRoundId: roundId,
-      date: 'Hoy, ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' hs'
+      date: toIsoLocal(new Date())
     };
 
-    const reworkAuditMessage = {
-      id: `msg-${Date.now()}`,
-      authorName: currentUser?.name || 'ECO',
-      authorInitials: currentUser?.initials || 'EC',
-      authorAvatarBg: 'bg-[#501f92]',
-      timestamp: 'Hoy, ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' hs',
-      content: `🔄 Retrabajo Registrado (${reworkData.origin === 'client' ? 'Cliente' : 'Interno'} - Ronda ${reworkData.roundNumber}): ${reworkData.reason} (Solicitado por: ${reworkData.requestedBy})`
-    };
-
+    const adjust = targetTask ? adjustmentPatch(targetTask, reworkData.estimatedHours || reworkData.hoursSpent || 1) : {};
+    if (targetTask) notifyPlan(targetTask, targetTask.assignee, `Ajuste en «${targetTask.title}»`, `${reworkData.reason}. Ya está en tu agenda.`);
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id === taskId) {
           const currentReworks = t.reworks || [];
           return {
             ...t,
+            ...adjust,
             isRework: true,
-            reworkRound: reworkData.roundNumber,
+            reworkRound: isRound ? reworkData.roundNumber : undefined,
             reworkRoundId: roundId,
             reworkReason: reworkData.reason,
-            reworks: [...currentReworks, newRework],
-            messages: [...(t.messages || []), reworkAuditMessage]
+            reworks: [...currentReworks, newRework]
           };
         }
         return t;
@@ -1496,15 +1671,21 @@ export const TaskFlowPrototype: React.FC = () => {
         const currentReworks = prev.reworks || [];
         return {
           ...prev,
+          ...adjust,
           isRework: true,
-          reworkRound: reworkData.roundNumber,
+          reworkRound: isRound ? reworkData.roundNumber : undefined,
           reworkRoundId: roundId,
           reworkReason: reworkData.reason,
-          reworks: [...currentReworks, newRework],
-          messages: [...(prev.messages || []), reworkAuditMessage]
+          reworks: [...currentReworks, newRework]
         };
       });
     }
+  };
+
+  /** Pasar la tarea a otro entregable o cambiar de qué depende, desde su detalle (§55.3). */
+  const handleUpdateTaskPlacement = (taskId: string, patch: TaskPlacementPatch) => {
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t)));
+    setSelectedTaskForDetail((prev) => (prev && prev.id === taskId ? { ...prev, ...patch } : prev));
   };
 
   // Delete Task
@@ -1669,7 +1850,13 @@ export const TaskFlowPrototype: React.FC = () => {
       if (lastOpen >= 0) dels[lastOpen] = { ...dels[lastOpen], status: decision === 'approved' ? 'approved' : 'changes_requested', changesNote: decision === 'changes' ? note : undefined };
       return decision === 'approved'
         ? { ...t, deliverables: dels, approvedBy: by, approvedAt: new Date().toISOString() }
-        : { ...t, deliverables: dels, approvedBy: undefined, approvedAt: undefined };
+        // Pedir ajustes: si ya no le quedaban horas, se reserva 1 h para que ocupe su lugar en la agenda (§48.4)
+        : {
+            ...t, deliverables: dels, approvedBy: undefined, approvedAt: undefined,
+            planChange: planChangeNow('adjusted'),
+            reworkReason: note || t.reworkReason,
+            ...(pendingHours(t) < 0.05 ? { adjustment: { hours: 1, loggedBefore: teamLoggedHours(t) } } : {})
+          };
     };
     setTasks((prev) => prev.map((t) => (t.id === taskId ? apply(t) : t)));
     setSelectedTaskForDetail((prev) => (prev && prev.id === taskId ? apply(prev) : prev));
@@ -2817,7 +3004,7 @@ export const TaskFlowPrototype: React.FC = () => {
    * producción: «{Quién} te asignó "{Tarea}" ({Cliente} · {Proyecto}). Prioridad {P}, entrega {fecha}.»
    * Al hacer clic abre la tarea. No avisa a quien se asigna a sí mismo.
    */
-  const notifyAssignment = (task: TaskItem, people: { id?: string; name?: string }[]) => {
+  const notifyAssignment = (task: TaskItem, people: { id?: string; name?: string }[], when?: string) => {
     const ids = Array.from(
       new Set(
         people
@@ -2841,7 +3028,7 @@ export const TaskFlowPrototype: React.FC = () => {
         type: 'ASIGNACIÓN',
         title: task.title,
         client: task.clientName || 'ECO',
-        description: `${currentUser?.name || 'Alguien'} te asignó "${task.title}"${where ? ` (${where})` : ''}. Prioridad ${prio}${due ? `, entrega ${due}` : ''}.`,
+        description: `${currentUser?.name || 'Alguien'} te asignó "${task.title}"${where ? ` (${where})` : ''}. Prioridad ${prio}${due ? `, entrega ${due}` : ''}.${when ? ` Está en tu agenda para ${when}.` : ''}`,
         impactLevel: prio === 'Alta' || prio === 'Urgente' ? 'alto' : 'medio',
         severity: prio === 'Alta' || prio === 'Urgente' ? 'high' : 'info',
         read: false,
@@ -3080,13 +3267,117 @@ export const TaskFlowPrototype: React.FC = () => {
     [tasks, currentUser, projectOfTask]
   );
 
+  /** Tareas donde la persona es colaboradora; revisar o seguir no cuenta. */
+  const isMyTask = useMemo(() => {
+    const matches = makePersonMatcher(currentUser, users);
+    return (t: TaskItem) => isTaskOwner(t, currentUser, matches);
+  }, [currentUser, users]);
+
+  /** Avisa un comentario nuevo: en Mi Día y en la campana de cada persona (§47.2). */
+  const notifyComment = (task: TaskItem, comment: TaskComment) => {
+    const to = commentRecipients(task, comment, users, currentUser?.id);
+    if (!to.length) return;
+    const author = currentUser?.name || comment.authorName;
+    const text = commentSnippet(comment.content);
+    setUnreadComments((prev) => [...prev, ...to.map((userId) => ({ id: comment.id, taskId: task.id, userId, author, text }))]);
+    setActiveAlerts((prev) => [
+      // Uno por persona: leerlo una no lo marca leído para las demás
+      ...to.map((userId): OperationalAlert => ({
+        id: `alt-com-${comment.id}-${userId}`,
+        type: 'COMENTARIO',
+        title: `${author.split(' ')[0]} comentó en «${task.title}»`,
+        client: task.clientName || 'ECO',
+        description: text,
+        impactLevel: 'medio',
+        severity: 'info',
+        read: false,
+        timeAgo: 'Ahora',
+        date: 'Hoy',
+        recipientUserIds: [userId],
+        taskId: task.id
+      })),
+      ...prev
+    ]);
+  };
+
+  // Al abrir la tarea en sus comentarios quedan leídos (no si entró directo a entregar)
+  const openDetailId = isTaskDetailModalOpen ? selectedTaskForDetail?.id : undefined;
+  useEffect(() => {
+    if (!openDetailId || taskDetailFocus === 'entregables') return;
+    const isRead = (c: UnreadComment) => c.taskId === openDetailId && c.userId === currentUser?.id;
+    if (!unreadComments.some(isRead)) return;
+    setUnreadComments((prev) => prev.filter((c) => !isRead(c)));
+    setActiveAlerts((prev) => prev.map((a) => (a.type === 'COMENTARIO' && a.taskId === openDetailId && a.recipientUserIds?.includes(currentUser?.id || '') ? { ...a, read: true } : a)));
+  }, [openDetailId, taskDetailFocus, currentUser?.id, unreadComments]);
+  const commentThreads = unreadThreads(unreadComments, currentUser?.id);
+
+  // «¿Estás trabajando en esta tarea?»: una vez al día por tarea, con la tarea abierta un rato (§47.3)
+  const openDetailTask = openDetailId ? tasks.find((t) => t.id === openDetailId) : undefined;
+  const mayAskFocus =
+    taskDetailFocus !== 'entregables' &&
+    canAskFocus(openDetailTask, { isMine: Boolean(openDetailTask && isMyTask(openDetailTask)), activeTaskId: activeTimer?.taskId });
+  useEffect(() => {
+    setFocusAskTaskId(null);
+    if (!mayAskFocus || !openDetailId) return;
+    const key = `${currentUser?.id}|${toIsoLocal(new Date())}|${openDetailId}`;
+    if (focusAsked.current.has(key)) return;
+    const t = setTimeout(() => { focusAsked.current.add(key); setFocusAskTaskId(openDetailId); }, ASK_AFTER_SECONDS * 1000);
+    return () => clearTimeout(t);
+  }, [mayAskFocus, openDetailId, currentUser?.id]);
+  const focusNotice = focusAskTaskId && openDetailTask?.id === focusAskTaskId && mayAskFocus ? (
+    <EcoNotice
+      testId="focus-ask"
+      inline
+      title={activeTimer ? '¿Cambiaste a esta tarea?' : '¿Estás trabajando en esta tarea?'}
+      detail={activeTimer ? `El cronómetro va en «${activeTimer.taskTitle}».` : 'Si dices que sí, empiezo a contar el tiempo.'}
+      secondary={{ label: 'Solo la miraba', onClick: () => setFocusAskTaskId(null) }}
+      primary={{
+        label: activeTimer ? 'Sí, cambiar' : 'Sí, iniciar',
+        onClick: () => {
+          setFocusAskTaskId(null);
+          // Con otra tarea en curso, primero revisa y guarda ese tiempo
+          if (activeTimer) { setQueuedTaskAfterStop(openDetailTask); handleStopTimer(); } else startTimerForTask(openDetailTask);
+        }
+      }}
+    />
+  ) : null;
+
+  // «¿Sigues en…?» cada 2 horas de cronómetro
+  const askStillOn = Boolean(
+    activeTimer && !isStopTimerModalOpen && !isAssistedRecoveryOpen &&
+    shouldConfirmTimer(activeTimer.elapsedSeconds, activeTimer.isPaused, timerConfirmed?.startTime === activeTimer.startTime ? timerConfirmed.seconds : 0)
+  );
+  // Fuera de Mi Día, un comentario nuevo se anuncia al llegar
+  // «Sigue…» después de entregar, en todas las pantallas (§50.6). En Mi Día lo dice la tarjeta, así que ahí no sale.
+  useEffect(() => { if (currentView === 'mi-dia') setFollowUp(null); }, [currentView, followUp]);
+  const modalOpen = isTaskDetailModalOpen || isStopTimerModalOpen || isAssistedRecoveryOpen || isConflictModalOpen || isManualLogModalOpen || isTimerSummaryOpen;
+  const followUpId = followUp?.userId === currentUser?.id && !modalOpen && currentView !== 'mi-dia' ? followUp?.taskId : undefined;
+  const nextUp = useMemo(() => {
+    const done = followUpId ? tasks.find((t) => t.id === followUpId) : undefined;
+    // Si la devolvieron a trabajo, ya no hay nada que contar
+    if (!done || (!done.completed && done.status !== 'Review')) return null;
+    const matches = makePersonMatcher(currentUser, users);
+    const relationOf = (t: TaskItem) => getTaskRelation(t, currentUser, matches);
+    const todayIso = toIsoLocal(new Date());
+    const activeTaskId = activeTimer?.taskId;
+    const agenda = buildLoadContext({ allTasks: tasks, users, absences: absenceEvents, timeLogs }).agendaOf(currentUser?.id || '');
+    const { today, upcoming } = myDayTasks(tasks, { relationOf, activeTaskId, todayIso });
+    return nextUpNotice(done, planDayBlocks(today, upcoming, { relationOf, activeTaskId, todayIso, hoursTodayOf: (t) => agenda.byTask.get(t.id)?.get(todayIso) || 0 }), activeTaskId);
+  }, [followUpId, tasks, users, currentUser, absenceEvents, timeLogs, activeTimer?.taskId]);
+
+  const [noticedComment, setNoticedComment] = useState<string | null>(null);
+  const newestThread = commentThreads[0];
+  const commentTask = newestThread && newestThread.last.id !== noticedComment && currentView !== 'mi-dia' && !isTaskDetailModalOpen
+    ? tasks.find((t) => t.id === newestThread.taskId) : undefined;
+
   // Varias tareas de una vez (§37.2): en un proyecto interno, una tarea por participante. El entregable nuevo
   // se crea una sola vez y todas quedan en el mismo entregable y el mismo mes.
   const handleAddTask = (input: TaskItem | TaskItem[]) => {
     const list = Array.isArray(input) ? input : [input];
-    if (list.length === 0) return;
+    if (list.length === 0) return undefined;
     const first = addOneTask(list[0]);
     list.slice(1).forEach((t) => addOneTask({ ...t, projectId: first.projectId, deliverableId: first.deliverableId, cycleKey: first.cycleKey }));
+    return list.length === 1 ? first : undefined;
   };
 
   const addOneTask = (newTask: TaskItem): TaskItem => {
@@ -3368,15 +3659,15 @@ export const TaskFlowPrototype: React.FC = () => {
     handleSelectView(key);
     window.setTimeout(() => setActiveGuide(key), 350);
   };
-  // «Tus primeros pasos» en Mi Día (§42.6): primero las guías y después los videos
+  // «Tus primeros pasos» en Mi Día (§42.6): solo con capacitación pendiente. Primero las guías y después los videos
   const myMissing = missingSteps(welcomeOpen, myInduction.complete, canAccessModule(currentUser, 'capacitacion') ? myTraining : undefined);
   const nextGuide = myMissing.includes('induction') ? myInduction.pending[0] : undefined;
   const nextTrainingVideo = myMissing.includes('training') ? myNextVideo : null;
-  const myFirstSteps = nextGuide || nextTrainingVideo ? {
+  const myFirstSteps = nextTrainingVideo ? {
     steps: (['welcome', 'induction', 'training'] as const)
       .filter((key) => key !== 'training' || trainingCounts(myTraining))
       .map((key) => ({ key, done: !myMissing.includes(key) })),
-    next: nextGuide ? `la guía de ${nextGuide.name}` : `el video «${nextTrainingVideo!.video.title}»`,
+    next: nextGuide ? `la guía de ${nextGuide.name}` : `el video «${nextTrainingVideo.video.title}»`,
     onlyNewVideos: myTraining.newVideos > 0 && myMissing.length === 1,
     onContinue: () => (nextGuide ? openPendingGuide(nextGuide.key) : handleSelectView('capacitacion'))
   } : null;
@@ -3463,6 +3754,7 @@ export const TaskFlowPrototype: React.FC = () => {
   const targetDayHoursValue = Number(((currentUser?.capacityHours || 40) / 5).toFixed(1));
   const todayIsoKey = toIsoLocal(new Date());
   const [isDayCloseOpen, setIsDayCloseOpen] = useState(false);
+  const [returnToDayClose, setReturnToDayClose] = useState(false);
   const [dayClosedTick, setDayClosedTick] = useState(0);
   useEffect(() => {
     const h = () => setDayClosedTick((n) => n + 1);
@@ -3731,6 +4023,16 @@ export const TaskFlowPrototype: React.FC = () => {
                 onStopTimer={handleStopTimer}
                 onOpenTaskDetail={handleOpenTaskDetail}
                 tasks={visibleTasks}
+                projects={visibleProjects}
+                isMyTask={isMyTask}
+                onSelectProject={(projectId) => {
+                  setSelectedProjectIdForView(projectId);
+                  setCurrentView('proyectos');
+                }}
+                onCreateTask={canCreateTasks ? ({ title, projectId }) => {
+                  setNewTaskPreselectedContext({ projectId, quickStart: { title } });
+                  setIsNewTaskModalOpen(true);
+                } : undefined}
                 loggedHoursToday={loggedHoursToday}
                 todayTimeLogs={todayTimeLogs}
                 onOpenManualLog={() => handleOpenManualLogWithTask()}
@@ -3773,6 +4075,8 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 0. MI DÍA & BUCKY EL CASTOR */}
                 {currentView === 'mi-dia' && (
                   <MiDiaView
+                    commentThreads={commentThreads}
+                    justDeliveredId={lastDelivered?.userId === currentUser?.id ? lastDelivered?.taskId : null}
                     tasks={tasks}
                     currentUser={currentUser}
                     users={users}
@@ -3899,6 +4203,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     productTemplates={productTemplates}
                     tasks={tasks}
                     onUpdateAllTasks={handleProjectTasksUpdate}
+                    onUpdateTaskDates={handleUpdateTaskDates}
                     clients={clients}
                     onUpdateClient={handleUpdateClient}
                     projectsList={projectsList}
@@ -3994,6 +4299,13 @@ export const TaskFlowPrototype: React.FC = () => {
                     onOpenManualLog={handleOpenManualLogWithTask}
                     onNavigateToTasks={() => handleSelectView('tareas')}
                     onNavigateToProjects={() => handleSelectView('proyectos')}
+                    openMyWeek={openMyWeek}
+                    openTeam={openTeam}
+                    onMoveTask={handlePlanMove}
+                    onUndoMove={handleUndoMove}
+                    canPlanTask={canPlanTask}
+                    canReassignTask={canReassignTask}
+                    onNavigateToMyDay={() => handleSelectView('mi-dia')}
                   />
                 )}
 
@@ -4313,6 +4625,55 @@ export const TaskFlowPrototype: React.FC = () => {
         />
       </main>
 
+      {/* En celular van arriba: abajo los taparían el cronómetro, el menú y la mascota */}
+      {(createdTaskNotice || askStillOn || commentTask || nextUp) && (
+        <div className="fixed z-40 top-20 lg:top-auto lg:bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[480px] space-y-2">
+          {askStillOn && activeTimer && (
+            <EcoNotice
+              testId="still-on"
+              title={`¿Sigues en «${activeTimer.taskTitle}»?`}
+              detail={`El cronómetro lleva ${formatWorkedTime(activeTimer.elapsedSeconds / 3600)}.`}
+              secondary={{ label: 'No, detener', onClick: handleStopTimer }}
+              primary={{ label: 'Sí, sigo', onClick: () => setTimerConfirmed({ startTime: activeTimer.startTime, seconds: activeTimer.elapsedSeconds }) }}
+            />
+          )}
+          {nextUp && (
+            <EcoNotice
+              testId="next-up"
+              title={nextUp.title}
+              detail={nextUp.detail}
+              onClose={() => setFollowUp(null)}
+              primary={nextUp.task && nextUp.action ? {
+                label: nextUp.action,
+                onClick: () => {
+                  const { task, action } = nextUp;
+                  setFollowUp(null);
+                  if (action === 'Revisar') handleOpenTaskDetail(task!.id); else handleStartTimer(task!);
+                }
+              } : undefined}
+            />
+          )}
+          {commentTask && (
+            <EcoNotice
+              testId="new-comment"
+              title={`${newestThread.last.author.split(' ')[0]} comentó en «${commentTask.title}»`}
+              detail={newestThread.last.text}
+              onClose={() => setNoticedComment(newestThread.last.id)}
+              primary={{ label: 'Responder', onClick: () => handleOpenTaskDetail(commentTask.id) }}
+            />
+          )}
+          {createdTaskNotice && (
+            <EcoNotice
+              title="Tarea creada"
+              onClose={() => setCreatedTaskNotice(null)}
+              detail={`${createdTaskNotice.title} · ${createdTaskNotice.projectName}`}
+              secondary={{ label: 'Ver', onClick: () => { handleOpenTaskDetail(createdTaskNotice.id); setCreatedTaskNotice(null); } }}
+              primary={isMyTask(createdTaskNotice) ? { label: 'Iniciar', onClick: () => { handleStartTimer(createdTaskNotice); setCreatedTaskNotice(null); } } : undefined}
+            />
+          )}
+        </div>
+      )}
+
       {/* Task Detail & Deliverables Modal (COR Visual Split View) */}
       {isTaskDetailModalOpen && selectedTaskForDetail && (
         <ErrorBoundary
@@ -4329,6 +4690,8 @@ export const TaskFlowPrototype: React.FC = () => {
             onReviewDecision={handleReviewDecision}
             absenceEvents={absenceEvents}
             focusSection={taskDetailFocus}
+            onDelivered={currentView === 'mi-dia' || isMyTask(selectedTaskForDetail) ? () => { setIsTaskDetailModalOpen(false); setTaskDetailFocus(null); } : undefined}
+            notice={focusNotice}
             currentUser={currentUser}
             tasksList={tasks}
             onSelectTask={(t) => setSelectedTaskForDetail(t)}
@@ -4350,6 +4713,8 @@ export const TaskFlowPrototype: React.FC = () => {
             onRecalibrateDates={handleRecalibrateTaskDates}
             onUpdateBlockerInfo={handleUpdateBlockerInfo}
             onUpdatePhase={handleUpdateTaskPhase}
+            deliverables={projectOfTask(selectedTaskForDetail)?.deliverables}
+            onUpdatePlacement={handleUpdateTaskPlacement}
             // Eliminar (26 Nov 2026): comité operativo siempre; quien la creó, mientras no tenga horas ni esté entregada.
             onDeleteTask={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs, canManageProject(currentUser, projectOfTask(selectedTaskForDetail))) !== undefined ? handleDeleteTask : undefined}
             deleteBlockedReason={taskDeleteBlock(selectedTaskForDetail, currentUser, timeLogs, canManageProject(currentUser, projectOfTask(selectedTaskForDetail))) || null}
@@ -4392,10 +4757,25 @@ export const TaskFlowPrototype: React.FC = () => {
       {isManualLogModalOpen && (
         <ManualTimeLogModal
           isOpen={isManualLogModalOpen}
-          onClose={() => setIsManualLogModalOpen(false)}
-          tasks={tasks}
+          onClose={() => {
+            setIsManualLogModalOpen(false);
+            // Si venía de «Cerrar mi día», vuelve al resumen, ya con lo que cargó (§43)
+            if (returnToDayClose) {
+              setReturnToDayClose(false);
+              setIsDayCloseOpen(true);
+            }
+          }}
+          tasks={visibleTasks}
           defaultTaskId={manualLogDefaultTaskId}
+          currentUser={currentUser}
+          users={users}
+          projects={visibleProjects}
+          canCreateTasks={canCreateTasks}
           onSaveManualLog={handleSaveManualLog}
+          onCreateTaskWithLog={(task, log) => {
+            const created = addOneTask(task);
+            handleSaveManualLog({ ...log, taskId: created.id });
+          }}
         />
       )}
 
@@ -4412,8 +4792,13 @@ export const TaskFlowPrototype: React.FC = () => {
           setIsNewTaskModalOpen(false);
           setNewTaskPreselectedContext(null);
         }}
-        onAddTask={handleAddTask}
+        onAddTask={(input) => {
+          const created = handleAddTask(input);
+          if (created) setCreatedTaskNotice(created);
+        }}
         existingTasks={tasks}
+        preselectedProjectId={newTaskPreselectedContext?.projectId}
+        quickStart={newTaskPreselectedContext?.quickStart}
         preselectedProjectName={newTaskPreselectedContext?.projectName}
         preselectedClientName={newTaskPreselectedContext?.clientName}
         projectsList={visibleProjects}
@@ -4491,6 +4876,7 @@ export const TaskFlowPrototype: React.FC = () => {
         alreadyClosed={dayClosedToday}
         onAddTime={(taskId) => {
           setIsDayCloseOpen(false);
+          setReturnToDayClose(true);
           handleOpenManualLogWithTask(taskId);
         }}
         onConfirm={handleConfirmDayClose}
@@ -4530,12 +4916,14 @@ export const TaskFlowPrototype: React.FC = () => {
       />
 
       {/* Herramienta de QA / Simulación de Roles & Permisos (RBAC Bloque 3) */}
-      {phaseOverflowPrompt && (
-        <PhaseOverflowModal
-          taskTitle={phaseOverflowPrompt.taskTitle}
-          overflow={phaseOverflowPrompt.overflow}
-          onExtend={handleExtendPhaseForTask}
-          onKeepTaskOnly={() => setPhaseOverflowPrompt(null)}
+      {taskMovePrompt && (
+        <TaskMoveModal
+          taskTitle={taskMovePrompt.task.title}
+          due={taskMovePrompt.due}
+          shift={taskMovePrompt.shift}
+          showDelivery={normalizeProjectType(taskMovePrompt.project.projectType) === 'fixed_project'}
+          onMoveAll={handleMoveWhatFollows}
+          onOnlyTask={() => setTaskMovePrompt(null)}
         />
       )}
 

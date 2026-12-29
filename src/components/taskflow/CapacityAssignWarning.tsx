@@ -9,7 +9,7 @@ const short = (iso: string) => { const d = new Date(`${iso}T12:00:00`); return `
 /**
  * Aviso al asignar o cambiar el colaborador de una tarea (regla 3 de `teamLoadAdvisor`, con la agenda
  * de `personalAgenda.ts`, 27 Nov 2026). La entrega es el límite: si la tarea le cabe a la persona en
- * algún día con espacio antes de la entrega, no hay aviso. Avisa si no le cabe, si está ausente o si,
+ * algún día con espacio antes de la entrega, no hay aviso. Avisa si no le cabe, si no está disponible o si,
  * por ser más prioritaria, deja a otra tarea suya sin alcanzar su entrega. Sugiere hasta 3 personas
  * del mismo rol (o afín) con espacio. No bloquea.
  */
@@ -41,12 +41,12 @@ export const CapacityAssignWarning: React.FC<{
   const first = personName!.replace(/\s*\(.*?\)/, '').split(' ')[0];
   const dueTxt = due ? short(due.slice(0, 10)) : 'la entrega';
   const headline = check.absent
-    ? `${first} está ausente esos días`
+    ? `${first} no está disponible esos días`
     : !check.fits
       ? `${first} no tiene espacio antes del ${dueTxt}`
       : `Cabe, pero se corre otra tarea de ${first}`;
   const detail = check.absent
-    ? `${first} tiene una ausencia en todos los días entre el inicio y la entrega.`
+    ? `${first} no está disponible ningún día entre el inicio y la entrega.`
     : !check.fits
       ? `Le faltan ${check.missingHours} h para terminarla antes del ${dueTxt}, contando todo lo que ya tiene en todos sus proyectos (cada día se planea hasta el ${Math.round(BUSY_DAY_RATIO * 100)} % de su jornada).`
       : `Esta tarea va primero (por su prioridad o porque se entrega antes) y ${check.displaced.slice(0, 2).map((d) => `«${d.title}» ya no alcanza antes del ${short(d.due)}`).join(' y ')}.`;

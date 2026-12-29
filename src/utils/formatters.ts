@@ -94,6 +94,27 @@ export function formatDate(value?: string | null, empty = 'Sin fecha'): string {
   return `${m[1]}-${month}-${m[3]}`;
 }
 
+/** «18 Dic»: para listas cortas donde el año ya se lee arriba (ventana de fechas del proyecto, §52). */
+export const formatDayMonth = (iso: string): string => `${Number(iso.slice(8, 10))} ${MONTHS_ES[Number(iso.slice(5, 7)) - 1] || ''}`;
+
+/**
+ * Fecha cercana, como se dice hablando (§46): dentro de los próximos 7 días, «el jueves 31»; si no, la fecha de siempre.
+ * Es para Mi Día y Mi semana. Las tablas y los reportes siguen con `formatDate`.
+ */
+export function formatNearDate(iso: string, todayIso: string): string {
+  const days = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${todayIso}T00:00:00Z`)) / 86400000);
+  if (!(days >= 0 && days <= 7)) return formatDate(iso);
+  const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  return `el ${names[new Date(`${iso}T12:00:00`).getDay()]} ${Number(iso.slice(8, 10))}`;
+}
+
+/** Cómo llamar a alguien en un aviso: su primer nombre, o los dos primeros si hay otra persona que se llama igual. */
+export function callName(name: string, everyone: { name: string }[]): string {
+  const [first, second] = name.trim().split(/\s+/);
+  const repeated = everyone.some((u) => u.name !== name && u.name.trim().split(/\s+/)[0] === first);
+  return repeated && second ? `${first} ${second}` : first;
+}
+
 /** Rango «2026-Ago-15 → 2026-Dic-31»; si falta un extremo, «Sin fecha» en ese lado. */
 export function formatDateRange(from?: string | null, to?: string | null, empty = 'Sin fecha'): string {
   return `${formatDate(from, empty)} → ${formatDate(to, empty)}`;

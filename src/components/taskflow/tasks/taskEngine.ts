@@ -92,6 +92,26 @@ export function getTaskConsumedHours(task: TaskItem): number {
   return Math.round(((task.consumedSeconds || 0) / 3600) * 100) / 100;
 }
 
+/**
+ * Horas ya trabajadas por el equipo de la tarea, sin el tiempo de apoyo de otras personas (§43.2). La agenda y
+ * Capacidad descuentan solo estas: si alguien revisa o ayuda una hora, al responsable no le queda menos trabajo.
+ */
+export function teamLoggedHours(task: Pick<TaskItem, 'consumedSeconds' | 'timeLogs'>): number {
+  const support = (task.timeLogs || []).reduce((s, l) => s + (l.isAdHocSupport && !l.isDeleted ? l.durationSeconds || 0 : 0), 0);
+  return Math.max(0, (task.consumedSeconds || 0) - support) / 3600;
+}
+
+/**
+ * Lo que la agenda debe ubicar (§48.4): las horas de la tarea y las ya trabajadas. Con un ajuste en curso son las
+ * del ajuste: la tarea ya se había entregado, así que ni lo que sobró ni lo que se gastó antes cuenta.
+ */
+export function agendaWork(task: Pick<TaskItem, 'budgetedHours' | 'consumedSeconds' | 'timeLogs' | 'adjustment'>): { hours: number; logged: number } {
+  const logged = teamLoggedHours(task);
+  return task.adjustment
+    ? { hours: task.adjustment.hours, logged: Math.max(0, logged - task.adjustment.loggedBefore) }
+    : { hours: task.budgetedHours || 0, logged };
+}
+
 export interface RoleBudgetWarningResult {
   hasWarning: boolean;
   roleName: string;

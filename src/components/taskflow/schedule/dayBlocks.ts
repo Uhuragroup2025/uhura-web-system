@@ -1,0 +1,123 @@
+/**
+ * Mi Día por bloques (§44): una tarea «Ahora», las demás en orden en «Después», lo que ya va justo de tiempo en
+ * «Empieza pronto» (§50.3) y lo que se puede adelantar en «Si terminas antes». Sin hora exacta: solo orden y duración.
+ *
+ * El orden no se decide aquí: llega ya ordenado con la regla de la agenda (vencidas, prioridad, entrega).
+ */
+import type { TaskItem } from '../types';
+import type { TaskRelation } from '../auth/taskVisibility';
+import { makeTaskComparator, taskScheduleDate } from '../auth/taskVisibility';
+import { priorityRank } from './personalAgenda';
+import { agendaWork } from '../tasks/taskEngine';
+
+export interface DayBlock {
+  task: TaskItem;
+  /** «revisar»: la hizo otra persona y está esperando mi revisión. */
+  kind: 'hacer' | 'revisar';
+  /** Horas que la agenda pone hoy (0 si no tiene). */
+  hours: number;
+}
+
+export interface DayBlocks {
+  now: DayBlock | null;
+  next: DayBlock[];
+  /** Empieza pronto (§50.3): no es de hoy, pero ya no le alcanza el tiempo antes de su entrega. */
+  soon: DayBlock[];
+  /** Caben después de lo de hoy: en ventana pero sin espacio hoy, o de los próximos días. */
+  ahead: DayBlock[];
+  /** Ya entregadas o terminadas hoy: no piden nada más. */
+  delivered: TaskItem[];
+  /** Horas de «Ahora» y «Después». */
+  totalHours: number;
+}
+
+/** El orden del día, uno solo para Mi Día y para la semana: vencidas, prioridad (Urgente → Baja) y entrega. */
+export function compareForDay(todayIso: string) {
+  const byDate = makeTaskComparator(todayIso);
+  const overdue = (t: TaskItem) => { const d = taskScheduleDate(t); return d && d < todayIso && !t.completed ? 0 : 1; };
+  return (a: TaskItem, b: TaskItem) =>
+    Number(Boolean(a.completed)) - Number(Boolean(b.completed)) ||
+    overdue(a) - overdue(b) ||
+    priorityRank(String(a.priority || '')) - priorityRank(String(b.priority || '')) ||
+    byDate(a, b);
+}
+
+/** Entregada: ya salió de sus manos. Las horas que no usó quedan libres en su agenda (§47.4). */
+export const inReview = (t: Pick<TaskItem, 'status'>) => t.status === 'Review' || (t.status as string) === 'in_review';
+
+export const isBlockedTask = (t: TaskItem) => Boolean(t.isBlocked || t.blockedReason);
+
+/** Lo que le falta a la tarea: horas de la tarea menos las ya cargadas. */
+export const pendingHours = (t: TaskItem) => { const w = agendaWork(t); return Math.max(0, w.hours - w.logged); };
+
+export function planDayBlocks(
+  /** Tareas de hoy, ya ordenadas. */
+  today: TaskItem[],
+  /** Próximas tareas propias, ya ordenadas. */
+  upcoming: TaskItem[],
+  opts: {
+    relationOf: (t: TaskItem) => TaskRelation;
+    hoursTodayOf: (t: TaskItem) => number;
+    activeTaskId?: string | null;
+    todayIso: string;
+    maxAhead?: number;
+    /** ¿No le alcanza el tiempo antes de su entrega? */
+    tightOf?: (t: TaskItem) => boolean;
+  }
+): DayBlocks {
+  const toBlock = (task: TaskItem): DayBlock => {
+    const kind = opts.relationOf(task) === 'reviewer' ? 'revisar' : 'hacer';
+    return { task, kind, hours: kind === 'hacer' ? opts.hoursTodayOf(task) : 0 };
+  };
+
+  const delivered: TaskItem[] = [];
+  const must: DayBlock[] = [];
+  const spare: DayBlock[] = [];
+
+  today.forEach((t) => {
+    const isActive = opts.activeTaskId === t.id;
+    const b = toBlock(t);
+    // Entregada o terminada: ya salió de sus manos y la siguiente sube, aunque falte guardar el tiempo (§47.1)
+    if (t.completed || (b.kind === 'hacer' && inReview(t))) { delivered.push(t); return; }
+    // El cronómetro manda: lo que está corriendo siempre es «Ahora»
+    if (isActive) { must.push(b); return; }
+    // Bloqueada: no se puede ejecutar; va en «Requiere tu atención»
+    if (b.kind === 'hacer' && isBlockedTask(t)) return;
+    const due = taskScheduleDate(t);
+    const dueLater = Boolean(due && due > opts.todayIso);
+    // La agenda no le dio espacio hoy y su entrega es después: no es obligación de hoy
+    if (b.kind === 'hacer' && dueLater && b.hours <= 0 && pendingHours(t) > 0) { spare.push(b); return; }
+    must.push(b);
+  });
+
+  const activeIndex = must.findIndex((b) => b.task.id === opts.activeTaskId);
+  if (activeIndex > 0) must.unshift(...must.splice(activeIndex, 1));
+
+  const seen = new Set(today.map((t) => t.id));
+  const later = [...spare, ...upcoming.filter((t) => !seen.has(t.id) && !isBlockedTask(t)).map(toBlock)];
+  const tight = (b: DayBlock) => Boolean(opts.tightOf?.(b.task));
+  const soon = later.filter(tight);
+  const ahead = later.filter((b) => !tight(b)).slice(0, opts.maxAhead ?? 3);
+
+  return {
+    now: must[0] || null,
+    next: must.slice(1),
+    soon,
+    ahead,
+    delivered,
+    totalHours: Number(must.reduce((s, b) => s + b.hours, 0).toFixed(1))
+  };
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+
+/** «Vencida hace 3 días», «Entrega hoy», «Entrega mañana» o la fecha. */
+export function dueLabel(t: TaskItem, todayIso: string, format: (iso: string) => string): { text: string; tone: 'late' | 'today' | 'later' } | null {
+  const due = taskScheduleDate(t);
+  if (!due) return null;
+  const d = daysBetween(todayIso, due);
+  if (d < 0) return { text: `Vencida hace ${-d} día${d === -1 ? '' : 's'}`, tone: 'late' };
+  if (d === 0) return { text: 'Entrega hoy', tone: 'today' };
+  if (d === 1) return { text: 'Entrega mañana', tone: 'later' };
+  return { text: `Entrega ${format(due)}`, tone: 'later' };
+}

@@ -38,7 +38,7 @@ function findTarget(step: TourStep): HTMLElement | null {
 /**
  * Guía de bienvenida sobre la pantalla real (§36). Oscurece todo menos la parte que explica
  * y la mascota ECO la cuenta en una burbuja, que nunca tapa la parte resaltada. Los pasos cuyo elemento no está en pantalla
- * (por ejemplo, Dirección no tiene «¿Cómo voy?») se saltan solos.
+ * (por ejemplo, Dirección no tiene «Tus horas») se saltan solos.
  */
 export const GuidedTour: React.FC<GuidedTourProps> = ({ steps, label = 'Guía de ECO', onFinish, onSkip }) => {
   const [index, setIndex] = useState(0);

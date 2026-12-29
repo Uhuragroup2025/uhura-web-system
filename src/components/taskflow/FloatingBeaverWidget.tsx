@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Heart,
   Coffee,
-  CheckCircle2,
   ArrowRight,
   X,
   Award,
@@ -23,8 +22,6 @@ import {
   Compass,
   Move,
   Footprints,
-  Play,
-  Pause,
   Smile,
   AlertTriangle,
   Home,
@@ -409,33 +406,6 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   const effectiveUsers = users && users.length > 0 ? users : initialUsers;
   const effectiveAbsences = absenceEvents && absenceEvents.length > 0 ? absenceEvents : initialAbsenceEvents;
   const teamLifeResult = processTeamLifeEvents(effectiveUsers, new Date(), effectiveAbsences);
-
-  // Live timer seconds tracking
-  const [liveTimerSeconds, setLiveTimerSeconds] = useState(activeTimer?.elapsedSeconds || 0);
-
-  useEffect(() => {
-    if (!activeTimer) {
-      setLiveTimerSeconds(0);
-      return;
-    }
-    setLiveTimerSeconds(activeTimer.elapsedSeconds || 0);
-    if (activeTimer.isPaused) return;
-
-    const interval = setInterval(() => {
-      setLiveTimerSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [activeTimer?.taskId, activeTimer?.isPaused, activeTimer?.elapsedSeconds]);
-
-  const formatTimerClock = (totalSec: number) => {
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0) {
-      return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-    }
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
 
   // Consume Core risk events
   const coreRiskTask = tasks.find(
@@ -1417,50 +1387,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
           {/* MODE 1: ACTIVE TIMER WITH LOOSE BUCKY */}
           {activeTimer ? (
             <div className="flex items-end gap-3 animate-in fade-in slide-in-from-bottom-2 duration-150">
-              {/* Detached floating timer pill */}
-              <div className="flex items-center gap-2.5 bg-[#0d0718]/95 border border-[#8a4dff]/60 shadow-2xl rounded-2xl p-2 px-3 backdrop-blur-md mb-2">
-                <span className="w-2 h-2 rounded-full bg-[#10b981] animate-ping shrink-0" />
-                <div className="min-w-0 max-w-[140px] sm:max-w-[180px]">
-                  <span className="text-[9px] uppercase font-bold text-[#d4ff4a] tracking-wider block truncate">
-                    {activeTimer.projectName || 'En Curso'}
-                  </span>
-                  <p className="text-xs font-bold text-white truncate" title={activeTimer.taskTitle}>
-                    {activeTimer.taskTitle}
-                  </p>
-                  <p className="text-[11px] font-mono font-black text-[#c9b7ff]">
-                    {formatTimerClock(liveTimerSeconds)}
-                  </p>
-                </div>
-
-                {/* Timer Controls */}
-                <div className="flex items-center gap-1 pl-2 border-l border-[#261845]">
-                  {onPauseResumeTimer && (
-                    <button
-                      type="button"
-                      onClick={onPauseResumeTimer}
-                      className="p-1.5 rounded-lg bg-[#261845] hover:bg-[#362160] text-[#c9b7ff] hover:text-white transition-colors cursor-pointer"
-                      title={!activeTimer.isPaused ? 'Pausar cronómetro' : 'Reanudar cronómetro'}
-                    >
-                      {!activeTimer.isPaused ? (
-                        <Pause className="w-3 h-3" />
-                      ) : (
-                        <Play className="w-3 h-3 text-[#d4ff4a]" />
-                      )}
-                    </button>
-                  )}
-                  {onStopTimer && (
-                    <button
-                      type="button"
-                      onClick={onStopTimer}
-                      className="p-1.5 rounded-lg bg-[#ef4444]/20 hover:bg-[#ef4444]/30 text-[#fca5a5] hover:text-white transition-colors cursor-pointer"
-                      title="Detener cronómetro y registrar horas"
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
+              {/* Sin cronómetro aquí: ya está arriba en computador y abajo en celular (§50.5) */}
               {/* ECO Himself: Loose Character in Focus Mode (Draggable) */}
               <button
                 type="button"

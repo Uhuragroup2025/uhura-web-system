@@ -29,7 +29,10 @@ import {
   isInternalProject
 } from '../types';
 import { UserAvatar } from '../UserAvatar';
-import { evaluateProjectHealth, calculateBusinessDays, addBusinessDays } from '../health/projectHealthEngine';
+import { addBusinessDays, evaluateProjectHealth } from '../health/projectHealthEngine';
+import { toBusinessDay, todayLocalIso, type CapacityContext } from '../schedule/scheduleEngine';
+import { businessDaysAfter, endsOf, lateInputs, minShift, planDaysShift, planLateInputs, type ChosenEnds, type ScheduleShift } from '../schedule/scheduleShift';
+import { ScheduleShiftModal } from './ScheduleShiftModal';
 import { ProjectTeamTab } from './ProjectTeamTab';
 import { FeeContractSection } from './FeeContractSection';
 import { can } from '../auth/permissions';
@@ -52,6 +55,10 @@ interface ProjectOverviewTabProps {
   onNavigateToTeam: () => void;
   onSelectClient?: (clientName: string) => void;
   onUpdateProject?: (updatedProject: ProjectSummaryItem) => void;
+  /** Carga del equipo sin las tareas que se van a mover, para acomodarlas donde caben. */
+  capacityOf?: (moving: TaskItem[]) => CapacityContext;
+  /** Aplica el nuevo cronograma al proyecto y a sus tareas (§52). */
+  onApplyShift?: (shift: ScheduleShift, meta: { cause: ScheduleChangeCause; note?: string; dependencyId?: string }) => void;
 }
 
 export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
@@ -67,7 +74,9 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
   onNavigateToTasks,
   onNavigateToTeam,
   onSelectClient,
-  onUpdateProject
+  onUpdateProject,
+  capacityOf,
+  onApplyShift
 }) => {
   const normalizedType = normalizeProjectType(project.projectType);
   const isFixed = normalizedType === 'fixed_project';
@@ -76,11 +85,11 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
   const isInternal = isInternalProject(project);
 
   // Modal states
-  const [isReforecastModalOpen, setIsReforecastModalOpen] = useState(false);
+  const [reforecastMode, setReforecastMode] = useState<'late' | 'manual' | null>(null);
 
   // Reforecast form state
-  const [reforecastDeltaDays, setReforecastDeltaDays] = useState<number>(3);
-  const [reforecastCause, setReforecastCause] = useState<ScheduleChangeCause>('client_approval_delay');
+  const [chosenEnds, setChosenEnds] = useState<ChosenEnds>({});
+  const [reforecastCause, setReforecastCause] = useState<ScheduleChangeCause>('scope_change');
   const [reforecastNote, setReforecastNote] = useState<string>('');
 
   // RBAC Permission Check
@@ -107,67 +116,42 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
   const dependencies = project.dependencies || [];
   const scheduleHistory: ProjectScheduleChange[] = project.scheduleHistory || [];
 
-  // Suggestion of delay
-  const pendingBlockingOverdueDeps = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    return dependencies.filter(
-      (d) => d.blocking && d.status === 'pending' && d.expectedDate && todayStr > d.expectedDate
-    );
-  }, [dependencies]);
-
-  const suggestedShiftDays = useMemo(() => {
-    if (pendingBlockingOverdueDeps.length === 0) return 0;
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const maxDelay = pendingBlockingOverdueDeps.reduce((max, d) => {
-      const delay = calculateBusinessDays(d.expectedDate, todayStr);
-      return Math.max(max, delay);
-    }, 0);
-    return Math.max(1, maxDelay);
-  }, [pendingBlockingOverdueDeps]);
+  // Recalcular el cronograma (§52): la misma regla para el insumo que falta y el cambio a mano
+  const todayIso = todayLocalIso();
+  const planInput = { project, tasks: project.tasks, todayIso, capacityOf };
+  const missingInputs = useMemo(() => (isFixed ? lateInputs(project, todayIso) : []), [isFixed, project, todayIso]);
+  const lateShift = useMemo(
+    () => (missingInputs.length > 0 ? planLateInputs(planInput) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [missingInputs, project, allTasks, todayIso]
+  );
+  // Con las fechas que se hayan cambiado a mano en la ventana
+  const chosenShift = useMemo(
+    () => (reforecastMode === 'late' ? planLateInputs({ ...planInput, ends: chosenEnds }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reforecastMode, chosenEnds, project, allTasks, todayIso]
+  );
+  const deliveryNow = (project.forecastEndDate || project.endDate || '').slice(0, 10);
+  const minDelivery = deliveryNow ? addBusinessDays(deliveryNow, minShift(project, project.tasks, todayIso).days) : '';
+  const manualDelivery = chosenEnds.delivery || minDelivery;
+  const manualShift = useMemo(
+    () => (reforecastMode === 'manual' && deliveryNow ? planDaysShift(planInput, businessDaysAfter(deliveryNow, toBusinessDay(manualDelivery))) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reforecastMode, manualDelivery, project, allTasks, todayIso]
+  );
+  const openReforecast = (mode: 'late' | 'manual') => { setChosenEnds({}); setReforecastMode(mode); };
+  const missingNames = missingInputs.length === 1
+    ? missingInputs[0].title
+    : `${missingInputs.slice(0, -1).map((d) => d.title).join(', ')} y ${missingInputs[missingInputs.length - 1]?.title}`;
+  const oneMissing = missingInputs.length === 1;
 
   const handleConfirmReforecast = () => {
-    if (!onUpdateProject || !canConfirmReforecast) return;
-
-    const currentForecast = project.forecastEndDate || project.baselineEndDate || project.endDate || new Date().toISOString().slice(0, 10);
-    const newForecastEndDate = addBusinessDays(currentForecast, reforecastDeltaDays);
-
-    const newChangeRecord: ProjectScheduleChange = {
-      id: `sch-${Date.now()}`,
-      projectId: project.id,
-      previousForecastEndDate: currentForecast,
-      newForecastEndDate,
-      deltaBusinessDays: reforecastDeltaDays,
-      cause: reforecastCause,
-      confirmedByUserId: currentUser?.id || 'u-2',
-      confirmedByName: currentUser?.name || 'Líder Operativo',
-      note: reforecastNote.trim() || 'Reforecast aprobado por líder de proyecto',
-      createdAt: new Date().toISOString()
-    };
-
-    const updatedTasks = project.tasks.map((task) => {
-      if (task.completed || task.status === 'Done' || task.status === 'completed') {
-        return task;
-      }
-      const newDueDate = task.dueDate ? addBusinessDays(task.dueDate, reforecastDeltaDays) : task.dueDate;
-      const newScheduledDate = task.scheduledDate ? addBusinessDays(task.scheduledDate, reforecastDeltaDays) : task.scheduledDate;
-      return {
-        ...task,
-        dueDate: newDueDate,
-        scheduledDate: newScheduledDate,
-        isRecalibrated: true,
-        recalibrationDays: (task.recalibrationDays || 0) + reforecastDeltaDays,
-        recalibrationReason: reforecastNote || 'Desplazamiento por reforecast confirmado de proyecto'
-      };
-    });
-
-    onUpdateProject({
-      ...project,
-      forecastEndDate: newForecastEndDate,
-      scheduleHistory: [newChangeRecord, ...scheduleHistory],
-      tasks: updatedTasks
-    });
-
-    setIsReforecastModalOpen(false);
+    const shift = reforecastMode === 'late' ? chosenShift : manualShift;
+    if (!shift || !onApplyShift || !canConfirmReforecast) return;
+    onApplyShift(shift, reforecastMode === 'late'
+      ? { cause: 'client_input_delay', dependencyId: missingInputs[0]?.id, note: `Sin recibir del cliente: ${missingNames}${Object.keys(chosenEnds).length ? ' · fechas ajustadas a mano' : ''}` }
+      : { cause: reforecastCause, note: reforecastNote.trim() || undefined });
+    setReforecastMode(null);
     setReforecastNote('');
   };
 
@@ -184,6 +168,9 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
           contractEndDate={project.contractEndDate}
           billingCurrency={project.billingCurrency}
           quoteExchangeRate={project.quoteExchangeRate}
+          soldValueCOP={project.soldValueCOP}
+          contractMonths={project.contractMonths}
+          contractStartDate={project.contractStartDate}
         />
       )}
       {/* FEE MENSUAL: contrato, ciclos y renovación */}
@@ -239,59 +226,39 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
         </div>
       )}
 
-      {/* BANNER DE SUGERENCIA DE REFORECAST (SI HAY ATRASO CRÍTICO DE CLIENTE) */}
-      {isFixed && pendingBlockingOverdueDeps.length > 0 && (
-        <div className="bg-[#fffbeb] border border-[#fde68a] rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 animate-in fade-in duration-200">
+      {/* El cliente no ha entregado algo que frena el proyecto (§52) */}
+      {missingInputs.length > 0 && (
+        <section data-testid="late-input" className="bg-[#fffbeb] border border-[#fde68a] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#f59e0b]/20 text-[#b45309] flex items-center justify-center shrink-0 mt-0.5">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
+            <AlertTriangle className="w-5 h-5 text-[#b45309] shrink-0 mt-0.5" aria-hidden="true" />
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm text-[#92400e]">
-                  Atraso Detectado en Insumo Crítico del Cliente
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fef3c7] text-[#b45309] border border-[#fde68a]">
-                  +{suggestedShiftDays} días hábiles
-                </span>
-              </div>
-              <p className="text-xs text-[#78350f] mt-1 leading-relaxed">
-                El insumo <strong className="text-[#92400e] font-bold">"{pendingBlockingOverdueDeps[0].title}"</strong> presenta{' '}
-                {suggestedShiftDays} días de demora. El cronograma original proyectaba entrega el{' '}
-                <strong className="underline decoration-[#d97706]">
-                  {formatDate(project.baselineEndDate || project.endDate)}
-                </strong>
-                . El forecast calculado sugiere actualizar al{' '}
-                <strong className="underline decoration-[#d97706]">
-                  {project.forecastEndDate || project.baselineEndDate ? formatDate(addBusinessDays((project.forecastEndDate || project.baselineEndDate)!, suggestedShiftDays)) : 'Sin fecha base'}
-                </strong>.
+              <h2 className="text-base font-semibold text-[#0f172a]">
+                {oneMissing ? 'Falta del cliente' : 'Faltan del cliente'}: {missingNames}
+              </h2>
+              <p className="text-sm text-[#475569] mt-1">
+                {oneMissing ? 'Lleva' : 'El más atrasado lleva'} {missingInputs[0].daysLate} {missingInputs[0].daysLate === 1 ? 'día hábil' : 'días hábiles'} de atraso.{' '}
+                {!lateShift?.changes
+                  ? lateShift && lateShift.deliveryTo > (project.baselineEndDate || lateShift.deliveryTo)
+                    ? <>El cronograma ya lo cuenta: la entrega es el {formatDate(lateShift.deliveryTo)}.</>
+                    : 'Por ahora no cambia la entrega.'
+                  : lateShift.deliveryFrom === lateShift.deliveryTo
+                    ? 'La entrega no cambia, pero hay tareas por mover.'
+                    : <>Si {oneMissing ? 'llega' : 'llegan'} hoy, la entrega pasa del {formatDate(lateShift.deliveryFrom)} al <strong className="font-semibold text-[#0f172a]">{formatDate(lateShift.deliveryTo)}</strong>.</>}
               </p>
             </div>
           </div>
-
-          <div className="flex items-center gap-2.5 shrink-0 self-end md:self-center">
-            {canConfirmReforecast ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setReforecastDeltaDays(suggestedShiftDays);
-                  setReforecastCause('client_approval_delay');
-                  setReforecastNote(`Atraso por espera en insumo de cliente: ${pendingBlockingOverdueDeps[0].title}`);
-                  setIsReforecastModalOpen(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Recalcular cronograma</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f1f5f9] text-[#64748b] text-xs font-medium border border-[#cbd5e1]">
-                <Lock className="w-3.5 h-3.5 text-[#94a3b8]" />
-                <span>Aprobación de líder requerida</span>
-              </div>
-            )}
-          </div>
-        </div>
+          {lateShift?.changes && (canConfirmReforecast ? (
+            <button
+              type="button"
+              onClick={() => openReforecast('late')}
+              className="h-11 px-5 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-sm font-medium shrink-0 self-start md:self-center cursor-pointer"
+            >
+              Recalcular cronograma
+            </button>
+          ) : (
+            <span className="text-sm text-[#475569] shrink-0">Lo recalcula quien lidera el proyecto</span>
+          ))}
+        </section>
       )}
 
       {/* 1. ESTRUCTURA OPERATIVA Y ENTREGABLES HEREDADOS (SOLUCIÓN DIRECTA A "NO VI TAREAS") */}
@@ -409,11 +376,11 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
             {canConfirmReforecast && (
               <button
                 type="button"
-                onClick={() => setIsReforecastModalOpen(true)}
+                onClick={() => openReforecast('manual')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#faf5ff] hover:bg-[#ede9fe] text-[#501f92] border border-[#ddd6fe] text-xs font-bold transition-all cursor-pointer shadow-2xs self-start sm:self-auto"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                <span>Reforecast controlado</span>
+                <span>Cambiar fechas</span>
               </button>
             )}
           </div>
@@ -439,7 +406,7 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
             <div className="p-3.5 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0]">
               <span className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider block">Cambios de cronograma</span>
               <p className="text-sm font-extrabold text-[#0f172a] mt-1">
-                {scheduleHistory.length} reforecast{scheduleHistory.length !== 1 ? 's' : ''}
+                {scheduleHistory.length === 0 ? 'Ninguno' : scheduleHistory.length === 1 ? '1 cambio' : `${scheduleHistory.length} cambios`}
               </p>
               <span className="text-[11px] text-[#64748b] mt-0.5 block">
                 {project.baselineEndDate ? `Línea base: ${formatDate(project.baselineEndDate)}` : 'Línea base al iniciar el proyecto'}
@@ -486,135 +453,58 @@ export const ProjectOverviewTab: React.FC<ProjectOverviewTabProps> = ({
         />
       </div>
 
-      {/* MODAL: RECALCULAR CRONOGRAMA (REFORECAST CONFIRMADO POR LÍDER) */}
-      {isReforecastModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white text-[#0f172a] rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-[#e2e8f0] space-y-5 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#501f92]/10 text-[#501f92] flex items-center justify-center">
-                  <RotateCw className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-[#0f172a]">Recalcular Cronograma Oficial</h3>
-                  <p className="text-xs text-[#64748b]">Aprobación exclusiva de Líder o Dirección Ejecutiva</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsReforecastModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-[#f1f5f9] text-[#94a3b8] hover:text-[#0f172a] cursor-pointer"
+      {/* Recalcular: el mismo resumen de qué se mueve, venga del insumo que falta o de un cambio a mano (§52) */}
+      {reforecastMode === 'late' && lateShift && chosenShift && (
+        <ScheduleShiftModal
+          title="Recalcular cronograma"
+          description={<>El cliente debía entregar «{missingNames}» el <span className="whitespace-nowrap">{formatDate(missingInputs[0].expectedDate)}</span>. Si lo entrega hoy, el equipo sigue mañana y cada entregable conserva su duración.</>}
+          shift={chosenShift}
+          ends={chosenEnds}
+          onChangeEnds={setChosenEnds}
+          minEnds={endsOf(lateShift)}
+          editPhases={Boolean(project.phaseSteps?.length)}
+          hint="Si cambias una fecha, lo que sigue se corre con ella. Avísale al cliente la nueva entrega."
+          onConfirm={handleConfirmReforecast}
+          onCancel={() => setReforecastMode(null)}
+        />
+      )}
+      {reforecastMode === 'manual' && (
+        <ScheduleShiftModal
+          title="Cambiar fechas"
+          description="Elige la nueva entrega. Lo pendiente se corre los mismos días y lo terminado no cambia."
+          shift={manualShift}
+          ends={chosenEnds}
+          onChangeEnds={setChosenEnds}
+          minEnds={{ delivery: minDelivery }}
+          confirmLabel="Cambiar fechas"
+          onConfirm={handleConfirmReforecast}
+          onCancel={() => setReforecastMode(null)}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <label className="block text-[#475569]">
+              Motivo
+              <select
+                value={reforecastCause}
+                onChange={(e) => setReforecastCause(e.target.value as ScheduleChangeCause)}
+                className="mt-1 w-full h-11 px-3 rounded-xl border border-[#cbd5e1] bg-white text-[#0f172a] focus:outline-none focus:border-[#501f92]"
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div className="p-3 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-[#64748b]">Baseline inmutable:</span>
-                  <span className="font-bold text-[#0f172a]">{formatDate(project.baselineEndDate || project.endDate, 'No fijada')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#64748b]">Forecast vigente:</span>
-                  <span className="font-bold text-[#0f172a]">{formatDate(project.forecastEndDate || project.baselineEndDate, 'No fijada')}</span>
-                </div>
-                <div className="flex justify-between border-t border-[#e2e8f0] pt-1 mt-1 text-[#501f92]">
-                  <span className="font-bold">Nuevo forecast proyectado:</span>
-                  <span className="font-extrabold">
-                    {project.forecastEndDate || project.baselineEndDate ? formatDate(addBusinessDays((project.forecastEndDate || project.baselineEndDate)!, reforecastDeltaDays)) : 'Sin fecha base'}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Desplazamiento en Días Hábiles:
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setReforecastDeltaDays((prev) => Math.max(1, prev - 1))}
-                    className="w-10 h-10 rounded-xl bg-[#f1f5f9] hover:bg-[#e2e8f0] active:scale-95 text-[#0f172a] font-black text-lg flex items-center justify-center border border-[#cbd5e1] cursor-pointer transition-all select-none shadow-2xs"
-                  >
-                    -
-                  </button>
-                  <div className="relative flex-1">
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={reforecastDeltaDays}
-                      onChange={(e) => {
-                        const parsed = parseInt(e.target.value, 10);
-                        setReforecastDeltaDays(isNaN(parsed) ? 1 : Math.max(1, Math.min(60, parsed)));
-                      }}
-                      style={{ color: '#0f172a', backgroundColor: '#ffffff', WebkitTextFillColor: '#0f172a' }}
-                      className="w-full px-3 py-2.5 rounded-xl border-2 border-[#cbd5e1] bg-white text-[#0f172a] text-center text-sm font-extrabold focus:outline-none focus:border-[#501f92]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setReforecastDeltaDays((prev) => Math.min(60, prev + 1))}
-                    className="w-10 h-10 rounded-xl bg-[#501f92] hover:bg-[#381566] active:scale-95 text-white font-black text-lg flex items-center justify-center transition-all cursor-pointer select-none shadow-2xs"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Causa Raíz Principal del Desvío:
-                </label>
-                <select
-                  value={reforecastCause}
-                  onChange={(e) => setReforecastCause(e.target.value as ScheduleChangeCause)}
-                  style={{ color: '#0f172a', backgroundColor: '#ffffff', WebkitTextFillColor: '#0f172a' }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#cbd5e1] bg-white text-[#0f172a] text-xs font-bold focus:outline-none focus:border-[#501f92]"
-                >
-                  <option value="client_approval_delay">Aprobación / Feedback tardío de cliente (Gate)</option>
-                  <option value="client_input_delay">Insumo o accesos pendientes del cliente</option>
-                  <option value="internal_rework">Retrabajo interno / QA de Uhura</option>
-                  <option value="internal_execution_delay">Desvío operativo interno por complejidad</option>
-                  <option value="scope_change">Cambio de alcance acordado</option>
-                  <option value="other">Otro motivo</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1.5">
-                  Justificación / Nota de Auditoría:
-                </label>
-                <textarea
-                  rows={3}
-                  value={reforecastNote}
-                  onChange={(e) => setReforecastNote(e.target.value)}
-                  placeholder="Detalla la razón del recálculo para constancia en el cierre del proyecto..."
-                  style={{ color: '#0f172a', backgroundColor: '#ffffff', WebkitTextFillColor: '#0f172a' }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#cbd5e1] bg-white text-[#0f172a] placeholder:text-[#7C8AA0] text-xs font-medium focus:outline-none focus:border-[#501f92]"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#f1f5f9]">
-              <button
-                type="button"
-                onClick={() => setIsReforecastModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#475569] text-xs font-bold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReforecast}
-                className="px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold cursor-pointer shadow-xs"
-              >
-                Confirmar y Desplazar Tareas
-              </button>
-            </div>
+                <option value="scope_change">Cambió el alcance</option>
+                <option value="client_approval_delay">El cliente tardó en aprobar</option>
+                <option value="client_input_delay">Faltan insumos del cliente</option>
+                <option value="internal_rework">Ajustes internos</option>
+                <option value="internal_execution_delay">Tomó más tiempo del previsto</option>
+                <option value="other">Otro motivo</option>
+              </select>
+            </label>
+            <label className="block text-[#475569]">
+              Nota (opcional)
+              <input
+                type="text" value={reforecastNote} onChange={(e) => setReforecastNote(e.target.value)}
+                className="mt-1 w-full h-11 px-3 rounded-xl border border-[#cbd5e1] bg-white text-[#0f172a] focus:outline-none focus:border-[#501f92]"
+              />
+            </label>
           </div>
-        </div>
+        </ScheduleShiftModal>
       )}
     </div>
   );
