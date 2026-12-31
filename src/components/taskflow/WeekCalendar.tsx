@@ -5,7 +5,8 @@ import type { WeekItem } from './schedule/weekPlan';
 import { dueLabel } from './schedule/dayBlocks';
 import { formatWorkedTime } from '../../utils/formatters';
 import type { Tone } from './TaskLook';
-import { DropDay, TaskBlock, type MoveApi } from './MoveTask';
+import { DropDay, TaskBlock, type DayRow, type MoveApi } from './MoveTask';
+import { layoutDay, type DayEntry, type DayOrder } from './schedule/dayOrder';
 import { timeLabel } from './meetings/teamMeetings';
 
 /** Una reunión del calendario en su día (§63.3). No se mueve en ECO: se cambia en Google Calendar. */
@@ -29,6 +30,8 @@ export const MeetingBlock: React.FC<{ meeting: DayMeeting; small?: boolean; styl
 };
 
 export interface WeekDay {
+  /** Orden elegido a mano (§48.9). */
+  order?: DayOrder;
   /** Del calendario conectado, por hora. */
   meetings?: DayMeeting[];
   iso: string;
@@ -54,6 +57,14 @@ export interface WeekDay {
 /** 1 hora = 34 px en computador. En celular los días van uno debajo del otro y el alto es el del texto. */
 const PX_PER_HOUR = 34;
 const height = (hours: number) => ({ '--h': `${Math.round(hours * PX_PER_HOUR)}px` }) as React.CSSProperties;
+
+/** Las reuniones a su hora y las tareas en su orden, cada una con su bloque. Vale para «Mi semana» y la del equipo. */
+export const dayRows = (d: WeekDay, meeting: (m: DayMeeting) => React.ReactNode, task: (x: WeekItem) => React.ReactNode): DayRow[] =>
+  layoutDay(
+    (d.meetings || []).map((m): DayEntry => ({ id: m.id, kind: 'meeting', title: m.title, hours: m.hours, time: m.time })),
+    d.items.map((x): DayEntry => ({ id: x.id, kind: 'task', title: x.title, hours: x.hours, done: x.done })),
+    d.order
+  ).map((e) => ({ ...e, node: e.kind === 'meeting' ? meeting(d.meetings!.find((m) => m.id === e.id)!) : task(d.items.find((x) => x.id === e.id)!) }));
 
 /** Cómo va el día, en palabras: el mismo texto en «Mi semana» y en la del equipo. */
 export const dayStatus = (d: WeekDay, todayIso: string) =>
@@ -86,8 +97,30 @@ export const WeekCalendar: React.FC<{
     {days.map((d) => {
       const isToday = d.iso === todayIso;
       const isPast = d.iso < todayIso;
+      const rows = dayRows(d, (m) => <MeetingBlock meeting={m} style={height(m.hours)} className="lg:min-h-[var(--h)]" />, (x) => {
+        const lateNote = x.done ? null : lateNoteOf(x.id, d.iso);
+        const due = isToday && x.task && !x.done ? dueLabel(x.task, todayIso, String) : null;
+        return (
+          <TaskBlock
+            item={x}
+            tone={toneOf(x.task || {})}
+            iso={d.iso}
+            personId={personId}
+            move={move}
+            onOpen={onOpenTask}
+            notes={[...(due?.tone === 'late' ? [{ text: due.text, late: true }] : []), ...(lateNote ? [{ text: lateNote }] : [])]}
+            style={height(x.hours)}
+            className="lg:min-h-[var(--h)]"
+          />
+        );
+      });
+      const free = !isPast && !d.absent && d.free > 0.05 && (
+              <div style={height(d.free)} className="lg:min-h-[var(--h)] min-h-10 rounded-xl border border-dashed border-[#cbd5e1] text-xs font-medium text-[#475569] flex items-center justify-center p-2 text-center">
+                  {formatWorkedTime(d.free)} libres
+                </div>
+              );
       return (
-        <DropDay key={d.iso} move={move} personId={personId} iso={d.iso} label={`${d.name} ${d.num}`} className={`rounded-2xl p-2 flex flex-col gap-2 ${isToday ? 'bg-[#f5f3ff]' : 'bg-[#f8fafc]'}`}>
+        <DropDay key={d.iso} move={move} personId={personId} iso={d.iso} label={`${d.name} ${d.num}`} className={`rounded-2xl p-2 flex flex-col gap-2 ${isToday ? 'bg-[#f5f3ff]' : 'bg-[#f8fafc]'}`} rows={rows} after={free}>
           <button
             type="button"
             onClick={() => onSelectDay(d.iso)}
@@ -106,33 +139,6 @@ export const WeekCalendar: React.FC<{
             <div className="flex-1 min-h-16 rounded-xl bg-[#e2e8f0]/60 text-[#475569] text-sm font-semibold flex flex-col items-center justify-center gap-1.5 p-3">
               {d.holiday ? <PartyPopper className="w-5 h-5" aria-hidden="true" /> : <Plane className="w-5 h-5" aria-hidden="true" />}
               {d.holiday ? 'Festivo' : 'No disponible'}
-            </div>
-          )}
-
-          {d.meetings?.map((m) => <MeetingBlock key={m.id} meeting={m} style={height(m.hours)} className="lg:min-h-[var(--h)]" />)}
-
-          {d.items.map((x) => {
-            const lateNote = x.done ? null : lateNoteOf(x.id, d.iso);
-            const due = isToday && x.task && !x.done ? dueLabel(x.task, todayIso, String) : null;
-            return (
-              <TaskBlock
-                key={x.id}
-                item={x}
-                tone={toneOf(x.task || {})}
-                iso={d.iso}
-                personId={personId}
-                move={move}
-                onOpen={onOpenTask}
-                notes={[...(due?.tone === 'late' ? [{ text: due.text, late: true }] : []), ...(lateNote ? [{ text: lateNote }] : [])]}
-                style={height(x.hours)}
-                className="lg:min-h-[var(--h)]"
-              />
-            );
-          })}
-
-          {!isPast && !d.absent && d.free > 0.05 && (
-            <div style={height(d.free)} className="lg:min-h-[var(--h)] min-h-10 rounded-xl border border-dashed border-[#cbd5e1] text-xs font-medium text-[#475569] flex items-center justify-center p-2 text-center">
-              {formatWorkedTime(d.free)} libres
             </div>
           )}
         </DropDay>

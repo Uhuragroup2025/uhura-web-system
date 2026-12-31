@@ -14,7 +14,7 @@
 > **COMPONENTES EXCLUSIVOS DEL PROTOTIPO (NO VAN A PRODUCCIÓN):**
 > **Principio de reconciliación con producción:** lo que ya funciona en la plataforma de producción de Indunova se conserva tal cual. Esta documentación solo pide cambios donde lo dice de forma explícita («mejora», «nuevo», «reemplaza»). Si un comportamiento descrito aquí ya existe en producción con otra regla, prevalece producción y se avisa a Uhura para decidir.
 > **Datos del prototipo:** los clientes, proyectos (Tienda Online BattSaver, Fee de Yamaha y demás), tareas, timers, registros de horas, facturas y cifras del prototipo son **solo un ejercicio** para mostrar las reglas. **Nada de eso se lleva a producción** ni se usa como seed: en producción los proyectos existen cuando se crean allá (§19.1).
-> **Antes de implementar, leer `ORBIT_PRODUCT_STATUS.md` §8.0:** lista ticket por ticket (#132–#147) qué ya está en producción y no se rehace, y qué es nuevo en esta entrega.
+> **Antes de implementar, leer `ORBIT_PRODUCT_STATUS.md` §8.0:** lista ticket por ticket (#132–#147) qué ya está en producción y no se rehace, y qué es nuevo en esta entrega. El punto 3g resume lo que Indunova respondió en los tickets de diciembre de 2026.
 >
 > El **«Simulador QA»** (selector flotante para cambiar de usuario y probar visibilidad por `accessLevel`) es una herramienta de desarrollo del prototipo. **No debe implementarse en producción**: allí la identidad y el `accessLevel` se obtienen únicamente de la sesión autenticada del usuario.
 
@@ -744,14 +744,25 @@ Especificación funcional en `ORBIT_PRODUCT_STATUS.md` §11.5 y §11.5.1.
 
 ---
 
-## 21. Mascota ECO: apariencia de temporada (07 Nov 2026)
+## 21. Mascota ECO: apariencia (07 Nov 2026, revisada el 30 Dic 2026)
+
+> **Decisión de Pao (30 Dic 2026): se retira la apariencia de Navidad.** ECO usa siempre el buzo morado, en todas partes. Salen el árbol junto al logo, la nieve y el selector «Apariencia de ECO para todo el equipo». No vuelve sola en noviembre. Lo que sigue tachado ya no aplica.
+
 Especificación funcional en `ORBIT_PRODUCT_STATUS.md` (Módulo 18, reglas de la mascota).
-* **Valor por defecto según la fecha:** noviembre y diciembre = `christmas`; enero a octubre = `standard`. No hace falta que nadie lo active.
-* Configuración de organización `mascot_skin` (`christmas` | `standard`) como **cambio manual para la temporada en curso**, editable **solo por `system_admin`**; lectura para todos los usuarios autenticados. Se guarda junto con la temporada (`navidad-2026` / `regular-2027`) y deja de aplicar al empezar la siguiente (1 de noviembre o 1 de enero). En el prototipo vive en el navegador (`eco_mascot_skin`); en producción debe persistirse en backend y quedar en bitácora (quién y cuándo la cambió).
-* Imágenes: las 13 de `src/assets/images/eco/` (8 estándar + 5 navideñas `eco-christmas` y `eco-xmas-*`) van en el build; no se cargan desde backend.
-* Preferencias personales (no requieren backend o pueden ir en el perfil): mascota apagada, sonido y nieve.
+* ~~Noviembre y diciembre = `christmas`; enero a octubre = `standard`; `system_admin` podía cambiarla (`mascot_skin`).~~
+* Imágenes: las 8 estándar de `src/assets/images/eco/` van en el build. Las navideñas (`eco-christmas` y `eco-xmas-*`) ya no se usan.
+* **Al entrar, ECO sale con su cara normal** (pulgar arriba) y con el cronómetro, trabajando. El recordatorio de horas tampoco usa la triste. Todas las expresiones tienen el mismo tamaño y los pies en el mismo lugar.
+* Preferencias personales (no requieren backend o pueden ir en el perfil): mascota apagada y sonido.
 * Las emociones de la mascota se calculan en el frontend con las tareas propias del usuario (§15.1); no requieren endpoints nuevos.
-* **Moods de ambiente (cafecito, hola, crack, agua) y la duración de las emociones:** son solo frontend (imágenes y frases en `mascot/ecoMascot.ts`, rotación aleatoria por persona en el navegador). **No requieren backend ni endpoints.** Producción solo debe incluir las imágenes `eco-xmas-*.webp` en el build. Si a futuro Uhura quiere editar las frases sin desplegar, se haría como configuración de organización (igual que `mascot_skin`); hoy no es necesario.
+* **Moods de ambiente (cafecito y crack) y la duración de las emociones:** son solo frontend (imágenes y frases en `mascot/ecoMascot.ts`, rotación aleatoria por persona en el navegador). **No requieren backend ni endpoints.** Si a futuro Uhura quiere editar las frases sin desplegar, se haría como configuración de organización; hoy no es necesario.
+
+### 21.1 Saludo de Año Nuevo en Mi Día (30 Dic 2026)
+Pedido por Pao. Solo frontend: no necesita backend.
+* **Qué se ve:** una tarjeta arriba en Mi Día con ECO celebrando, «¡Feliz 2027!» y «Otro año para seguir superando retos, juntos.».
+* **Cuándo:** del 30 de diciembre al 8 de enero, para todo el equipo. El año sale de la fecha: cada fin de año vuelve sola.
+* **Confeti:** cae una vez, la primera vez que la persona la ve. Si está abierta la guía o la bienvenida, espera a que se cierre. Al tocar a ECO, cae otra vez. Con «reducir movimiento» no hay confeti.
+* **Se cierra con la X** y no vuelve a salir ese año a esa persona.
+* **Apariencia:** ECO con el buzo morado.
 
 ---
 
@@ -1940,8 +1951,8 @@ Jornada, planeación al 80 % y costo por hora (176 h ÷ 150 h) **confirmados con
 * La calculadora de costos usa **176 h al mes** de referencia (Administración: la ley da 42 h semanales ≈ 182 h al mes, o 169 h sin festivos; 176 h queda en el punto medio y se mantiene).
 * **Costo por hora = costo mensual de la persona ÷ 150 h productivas** (85 % de 176, redondeado). Ese 85 % se usa **solo para costos**, para comparar lo cotizado con lo que costó ejecutar y medir el margen con el mismo criterio. Si Dirección cambia la base, se ajusta un solo valor.
 * La depreciación por hora de equipos usa la misma base (150 h al mes).
-* **Factor prestacional:** uno por tipo (Administración, 1 Dic 2026): **nómina Colombia 47 %**; **equipo que atiende México 57 %** (47 % + recargo por trabajar festivos de Colombia); **prestación de servicios: por confirmar**. Costo mensual = salario × (1 + factor). Los valores se editan en Administración. El historial de compensación guarda el tipo (`contractType`) junto con el factor.
-* **Salario en la ficha de la persona:** se guarda en la ficha, con historial de vigencias. Lo ven **solo Dirección y Administración, con un permiso aparte** (no por ser administrador del sistema). En el prototipo: tarjeta «Compensación» en el perfil (salario, tipo de contrato y factor, costo empresa al mes y costo hora ÷ 150 h, con historial de vigencias); campo `users.can_view_compensation`. Con prestación de servicios no deja registrar hasta tener el factor.
+* **Factor prestacional:** uno por tipo (Administración, 1 Dic 2026): **nómina Colombia 47 %**; **equipo que atiende México 57 %** (47 % + recargo por trabajar festivos de Colombia); **prestación de servicios 0 %** (confirmado en diciembre de 2026, #203). Costo mensual = salario × (1 + factor). Los valores se editan en Administración. El historial de compensación guarda el tipo (`contractType`) junto con el factor.
+* **Salario en la ficha de la persona:** se guarda en la ficha, con historial de vigencias. Lo ven **solo Dirección y Administración, con un permiso aparte** (no por ser administrador del sistema). En el prototipo: tarjeta «Compensación» en el perfil (salario, tipo de contrato y factor, costo empresa al mes y costo hora ÷ 150 h, con historial de vigencias); campo `users.can_view_compensation`.
 * Licencias y recurso externo en prestación de servicios: se registran con sus horas y su costo por hora. *Por confirmar con Administración si se les suma un porcentaje o si se deja a la calculadora actual.*
 
 **3. Comercial y finanzas**
@@ -2414,7 +2425,7 @@ Pedido de Uhura: que el lanzamiento del 18 Dic se sienta como un momento del equ
   * Estrellas encendidas de ~85 px con el nombre debajo, unidas por una línea punteada lima bien visible.
   * **Quien acaba de llegar sale en grande**: foto, «#N en llegar», nombre, cargo, gustos y propósito. Las dos llegadas anteriores van más pequeñas, con su número.
   * **Antes de la primera llegada**, en el centro: «Abran ECO y lleguen a la Colonia ✦» y la dirección app.uhuragroup.com.
-  * **Final:** ECO celebrando (con la apariencia vigente: en diciembre, la de Navidad), el mensaje y el confeti, sobre un recuadro casi transparente.
+  * **Final:** ECO celebrando (con el buzo morado), el mensaje y el confeti, sobre un recuadro casi transparente.
   * El propósito va en texto normal entre «…», sin cursiva (regla de marca: Montserrat nunca en cursiva). Lo mismo en el carnet.
   * Los botones del pie se esconden solos si nadie mueve el mouse en 3 s, y el cursor también.
 * **Quién cuenta (12 Dic 2026):** el contador es «N de M», donde M = las personas que se esperan ese día:
@@ -3755,6 +3766,30 @@ Al soltar una tarea en alguien de otro rol, ECO **pregunta antes; no bloquea**:
 **Aceptación:** al tocar el 30 de Oscar en «Mes», se abre esa semana con Oscar de primero. Una tarea de 5 h de «Todo el mes» en 5 días pone 1 h por día y no levanta alerta por un día lleno. Al pasar «Textos» a Oscar, ECO propone a Esmeralda; si se deja, la ficha dice Oscar como colaborador y Content Creator como rol.
 
 Prototipo: `TeamMonthGrid.tsx`, `TeamWeekBoard.tsx`, `CapacityView.tsx` y `schedule/moveTask.ts` (`roleMismatch`; prueba en `moveTask.test.ts`).
+
+### 48.9 Mover una tarea dentro del mismo día (30 Dic 2026)
+
+Pedido por Pao al probar: el jueves tenía una reunión a las 12:00 p. m. y no podía poner una tarea antes.
+
+* En «Mi semana» y en la semana del equipo, una tarea se arrastra **antes o después de una reunión o de otra tarea** del mismo día. Una línea morada muestra dónde queda. En celular: «Mover» y luego «Mover aquí» en cada lugar posible.
+* **Solo cambia el orden:** ni las horas, ni la entrega, ni el día. Se planea por duración, sin hora exacta. Las reuniones no se mueven: van a su hora.
+* Si se pasa a otro día y cabe ahí, queda en el lugar donde se soltó.
+
+| Dónde la suelta | Qué pasa |
+|---|---|
+| Antes de una reunión con al menos 15 minutos libres | Queda ahí. Si no cabe completa, ECO avisa que sigue después de la reunión |
+| Antes de una reunión de las 8:00 a. m. | No se puede: «El día empieza a las 8:00 a. m.» |
+| Entre dos reuniones seguidas | No se puede: «No hay espacio» |
+| Hoy, antes de una reunión que ya empezó | No se puede: «Ya empezó» |
+
+* **Mi Día sigue el mismo orden:** la primera pasa a «Ahora», aunque otra esté vencida o sea más urgente, porque la persona lo eligió. Si va antes de una reunión que no ha empezado, lo dice: «Antes de la reunión de las 12:00 p. m.». Si hay un cronómetro andando, esa tarea sigue siendo «Ahora».
+* Una tarea que llega después de ordenar toma su puesto de siempre (vencidas, prioridad y entrega). Si nadie ordena el día, no cambia nada: primero las reuniones y después las tareas.
+* El aviso trae «Deshacer» y «Ok». Lo puede hacer quien puede mover la tarea de día (§48.2). No envía notificación.
+* Backend: el orden es **de cada persona y de cada día** (`userId`, fecha, tareas en orden y, si va antes de una reunión, la hora de esa reunión). Si la reunión cambia de hora o se cancela, la tarea conserva su lugar.
+
+**Aceptación:** con una reunión a las 12:00 p. m. y una tarea de 2 h después, se arrastra la tarea arriba y queda antes. Ese día, Mi Día la muestra de primera con «Antes de la reunión de las 12:00 p. m.».
+
+Prototipo: `schedule/dayOrder.ts` (reglas y su prueba), `MoveTask.tsx`, `WeekCalendar.tsx`, `TeamWeekBoard.tsx`, `CapacityView.tsx` y `DayBlocksCard.tsx`.
 
 ## 49. Revisión de Mi Día y Capacidad: las mismas horas en todas partes (29 Dic 2026)
 

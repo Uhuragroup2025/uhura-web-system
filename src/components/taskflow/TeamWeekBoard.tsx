@@ -10,7 +10,7 @@ import { CalendarDays, LifeBuoy, UserPlus, UserX, X, type LucideIcon } from 'luc
 import type { TaskItem } from './types';
 import { UserAvatar } from './UserAvatar';
 import { DropDay, MovingBar, TaskBlock, type MoveApi, type TaskNote } from './MoveTask';
-import { MeetingBlock, dayStatus, type WeekDay } from './WeekCalendar';
+import { MeetingBlock, dayRows, dayStatus, type WeekDay } from './WeekCalendar';
 import { TeamMonthGrid } from './TeamMonthGrid';
 import { groupByNeed, namedTasks, teamPhrase } from './schedule/teamNeeds';
 import type { Tone } from './TaskLook';
@@ -111,17 +111,15 @@ export const TeamWeekBoard: React.FC<{
               const isToday = d.iso === todayIso;
               const over = d.over > 0 && d.iso >= todayIso;
               return (
-                <DropDay key={d.iso} move={move} personId={p.id} iso={d.iso} label={`${p.name}, ${d.name} ${d.num}`} className={`rounded-xl p-1.5 min-w-0 ${!oneDay && !d.items.length && !d.meetings?.length && !tapping ? 'max-lg:hidden' : ''} ${oneDay ? 'grid content-start sm:grid-cols-2 xl:grid-cols-3 gap-1.5' : 'flex flex-col gap-1.5'} ${isToday ? 'bg-[#f5f3ff]' : 'bg-[#f8fafc]'}`}>
+                <DropDay key={d.iso} move={move} personId={p.id} iso={d.iso} label={`${p.name}, ${d.name} ${d.num}`} className={`rounded-xl p-1.5 min-w-0 ${!oneDay && !d.items.length && !d.meetings?.length && !tapping ? 'max-lg:hidden' : ''} ${oneDay ? 'grid content-start sm:grid-cols-2 xl:grid-cols-3 gap-1.5' : 'flex flex-col gap-1.5'} ${isToday ? 'bg-[#f5f3ff]' : 'bg-[#f8fafc]'}`} rows={dayRows(d, (m) => <MeetingBlock small meeting={m} />, (x) => (
+                  <TaskBlock small item={x} tone={toneOf(x.task || {})} iso={d.iso} personId={p.id} move={move} onOpen={onOpenTask} notes={x.task && !x.done ? notesOf(x.task, d.iso, p.id) : []} />
+                ))}>
                   <span className="col-span-full px-1 py-0.5 text-xs text-[#475569]">
                     <span className={`font-bold ${isToday ? 'text-[#501f92]' : 'text-[#0f172a]'}`}>{isToday ? 'Hoy' : `${d.name} ${d.num}`}</span>
                     <span className={`block ${over ? 'font-semibold text-[#b91c1c]' : ''}`}>
                       {d.absent ? (d.holiday ? 'Festivo' : 'No disponible') : d.iso >= todayIso && !over && !d.full && d.free > 0.05 ? `${formatWorkedTime(d.free)} libres` : dayStatus(d, todayIso)}
                     </span>
                   </span>
-                  {d.meetings?.map((m) => <MeetingBlock key={m.id} small meeting={m} />)}
-                  {d.items.map((x) => (
-                    <TaskBlock key={x.id} small item={x} tone={toneOf(x.task || {})} iso={d.iso} personId={p.id} move={move} onOpen={onOpenTask} notes={x.task && !x.done ? notesOf(x.task, d.iso, p.id) : []} />
-                  ))}
                 </DropDay>
               );
             })}

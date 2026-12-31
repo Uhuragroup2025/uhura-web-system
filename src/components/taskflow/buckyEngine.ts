@@ -343,19 +343,19 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
     const logged = ctx.loggedHoursWeek ?? 0;
     const pct = Math.round((logged / target) * 100);
     const lines = [
-      `Se cierra la semana y le faltan horas por cargar 🥺 Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h. ¿Lo cargamos en un minuto?`,
-      `Psst… a tu semana le faltan horas 🥺 Vas en ${pct} % de la referencia. Cárgalas ahora y me devuelves la sonrisa.`,
-      `Mi cola no se mueve hasta que la semana quede registrada 🦫💜 Llevas ${logged.toFixed(1)} h. ¿Me ayudas?`
+      `Se cierra la semana y le faltan horas por cargar. Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h. ¿Lo cargamos en un minuto?`,
+      `Psst… a tu semana le faltan horas. Vas en ${pct} % de la referencia. ¿Las cargamos ahora? 💜`,
+      `Dejemos la semana registrada 🦫 Llevas ${logged.toFixed(1)} h. ¿Me ayudas?`
     ];
     return {
       internalKey: 'LOW_TIME_LOGGED',
-      pose: 'sad',
-      image: ECO_EMOTION_IMAGES.sad,
-      emotion: 'sad',
+      pose: 'happy',
+      image: ECO_EMOTION_IMAGES.ok, // nunca triste por las horas (30 Dic 2026)
+      emotion: 'ok',
       humanBadge: 'Faltan horas por cargar',
       badgeText: 'Faltan horas',
       badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
-      headline: 'Tu semana está a medio cargar 🥺',
+      headline: 'Tu semana está a medio cargar',
       speech: lines[new Date().getDate() % lines.length],
       description: `Horas de la semana: ${logged.toFixed(1)} h de ${target.toFixed(1)} h (80 % de tu capacidad neta).`,
       isAlert: true,

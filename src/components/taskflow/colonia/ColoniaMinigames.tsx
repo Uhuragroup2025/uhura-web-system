@@ -13,7 +13,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ColonyGameId, ColonyChallenge, WeeklyLeaderboardEntry, TeammateOption } from './types';
 import { UserItem } from '../types';
-import { useMascotImage } from '../mascot/ecoMascot';
+import { mascotImage } from '../mascot/ecoMascot';
 import {
   loadWeeklyLeaderboards,
   recordWeeklyScore,
@@ -250,7 +250,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
   onChallengeCreated,
   onClaimAndClose
 }) => {
-  const buckyCelebratingImg = useMascotImage('celebrating');
+  const buckyCelebratingImg = mascotImage('celebrating');
   const [isChallenging, setIsChallenging] = useState(false);
   const [selectedTeammate, setSelectedTeammate] = useState<TeammateOption | null>(null);
   const [challengeSentSuccess, setChallengeSentSuccess] = useState<string | null>(null);

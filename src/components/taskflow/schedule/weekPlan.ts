@@ -5,6 +5,7 @@
  */
 import type { TaskItem } from '../types';
 import { compareForDay, inReview } from './dayBlocks';
+import { applyDayOrder, type DayOrder } from './dayOrder';
 
 export interface WeekItem {
   id: string;
@@ -33,11 +34,12 @@ export function workedOn(iso: string, logs: WorkLog[], allTasks: TaskItem[]): We
 
 export function planDay(
   iso: string,
-  opts: { todayIso: string; myTasks: TaskItem[]; allTasks: TaskItem[]; hoursOf: (taskId: string, iso: string) => number; logs: WorkLog[] }
+  opts: { todayIso: string; myTasks: TaskItem[]; allTasks: TaskItem[]; hoursOf: (taskId: string, iso: string) => number; logs: WorkLog[]; /** Orden elegido a mano (§48.9). */ order?: DayOrder }
 ): WeekItem[] {
   if (iso < opts.todayIso) return workedOn(iso, opts.logs, opts.allTasks);
-  return opts.myTasks
+  const day = opts.myTasks
     .map((task) => ({ id: task.id, title: task.title, hours: round(opts.hoursOf(task.id, iso)), done: Boolean(task.completed) || task.status === 'Done' || inReview(task), task }))
     .filter((x) => x.hours > 0)
     .sort((a, b) => Number(a.done) - Number(b.done) || compareForDay(opts.todayIso)(a.task, b.task));
+  return [...applyDayOrder(day.filter((x) => !x.done), (x) => x.id, opts.order), ...day.filter((x) => x.done)];
 }
