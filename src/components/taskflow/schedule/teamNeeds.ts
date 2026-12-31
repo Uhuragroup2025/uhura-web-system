@@ -33,6 +33,10 @@ export function groupByNeed<T extends Rankable>(people: T[]): { help: T[]; worki
   };
 }
 
-/** Una sola idea arriba (§50.8): el detalle ya está en cada persona, justo debajo. */
+/** Arriba (§50.8): cuántas personas necesitan ayuda. Quiénes son y por qué va en las tarjetas de debajo. */
 export const teamPhrase = (needHelp: number): string =>
-  needHelp === 0 ? 'El equipo va bien.' : needHelp === 1 ? '1 persona necesita ayuda.' : `${needHelp} personas necesitan ayuda.`;
+  needHelp === 0 ? 'El equipo va bien' : needHelp === 1 ? '1 persona necesita ayuda' : `${needHelp} personas necesitan ayuda`;
+
+/** Las tareas que tienen a esa persona en apuros, sin abrir nada: «Setup de Shopify» y 2 más. */
+export const namedTasks = (titles: string[]): string =>
+  !titles.length ? '' : `«${titles[0]}»${titles.length > 1 ? ` y ${titles.length - 1} más` : ''}`;

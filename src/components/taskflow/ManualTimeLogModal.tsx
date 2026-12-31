@@ -17,7 +17,8 @@ import {
 import { userRoleLabel } from './userRoleLabel';
 import { useDiscardGuard } from './ui/useDiscardGuard';
 import { useSubmitOnce } from './ui/useSubmitOnce';
-import { X, Clock, Calendar, Search, ChevronRight, Info, Plus } from 'lucide-react';
+import { X, Clock, Calendar, CalendarClock, Search, ChevronRight, Info, Plus } from 'lucide-react';
+import { buildMeetingLog, durationLabel, longDay, type TeamMeeting } from './meetings/teamMeetings';
 
 interface ManualTimeLogModalProps {
   isOpen: boolean;
@@ -31,6 +32,10 @@ interface ManualTimeLogModalProps {
   projects?: ProjectSummaryItem[];
   canCreateTasks?: boolean;
   onSaveManualLog: (log: Omit<TimeLog, 'id'>) => void;
+  /** Reuniones de la persona ese día, sin tiempo registrado (§56.7). */
+  meetingsOn?: (iso: string) => TeamMeeting[];
+  /** Se abre con esta reunión ya elegida. */
+  defaultMeetingId?: string;
   /** Crea la tarea a nombre de quien carga y le suma este tiempo (§43). */
   onCreateTaskWithLog?: (task: TaskItem, log: Omit<TimeLog, 'id'>) => void;
 }
@@ -72,14 +77,16 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   projects = [],
   canCreateTasks = false,
   onSaveManualLog,
-  onCreateTaskWithLog
+  onCreateTaskWithLog,
+  meetingsOn,
+  defaultMeetingId
 }) => {
   // Selected task state
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
     defaultTaskId || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [isTaskSelectorOpen, setIsTaskSelectorOpen] = useState(!defaultTaskId);
+  const [isTaskSelectorOpen, setIsTaskSelectorOpen] = useState(!defaultTaskId && !defaultMeetingId);
 
   // Form Fields (Duration only: Hours & Minutes; Date; Description)
   // Fecha local (no UTC: de noche en Colombia el ISO ya marca el día siguiente)
@@ -89,6 +96,35 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   const [hours, setHours] = useState('0');
   const [minutes, setMinutes] = useState('0');
   const [note, setNote] = useState('');
+
+  // Reunión elegida en vez de una tarea (§56.7): trae puesta su duración
+  const [meeting, setMeeting] = useState<TeamMeeting | null>(null);
+  const dayMeetings = useMemo(() => (meetingsOn && logDate ? meetingsOn(logDate) : []), [meetingsOn, logDate]);
+  const chooseMeeting = (m: TeamMeeting) => {
+    setDroppedMeeting('');
+    setMeeting(m);
+    setSelectedTaskId('');
+    setIsTaskSelectorOpen(false);
+    setIsCreating(false);
+    setHours(String(Math.floor(m.durationMinutes / 60)));
+    setMinutes(String(m.durationMinutes % 60));
+  };
+  useEffect(() => {
+    const m = defaultMeetingId ? dayMeetings.find((x) => x.id === defaultMeetingId) : undefined;
+    if (m) chooseMeeting(m);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultMeetingId]);
+  // Al cambiar la fecha, la reunión elegida se suelta si ese día no toca o ya tiene su tiempo
+  const [droppedMeeting, setDroppedMeeting] = useState('');
+  useEffect(() => {
+    if (!meeting || dayMeetings.some((m) => m.id === meeting.id)) return;
+    setDroppedMeeting(meeting.title);
+    setMeeting(null);
+    setIsTaskSelectorOpen(true);
+    setHours('0');
+    setMinutes('0');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logDate]);
 
   // Find currently selected task object
   const selectedTask = useMemo(() => {
@@ -138,7 +174,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   const newTaskReady = Boolean(newTitle.trim() && newProject && (newDeliverables.length === 0 || newDeliverableId));
 
   /** Con el buscador abierto («Cambiar») no se guarda en la tarea anterior: primero hay que elegir. */
-  const targetReady = isCreating ? newTaskReady : Boolean(selectedTask) && !isTaskSelectorOpen;
+  const targetReady = isCreating ? newTaskReady : Boolean(selectedTask || meeting) && !isTaskSelectorOpen;
 
   const chooseNewProject = (id: string) => {
     setNewProjectId(id);
@@ -178,6 +214,8 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
   if (!isOpen) return null;
 
   const handleSelectTask = (task: TaskItem) => {
+    setDroppedMeeting('');
+    setMeeting(null);
     setSelectedTaskId(task.id);
     setIsTaskSelectorOpen(false);
     setIsCreating(false);
@@ -192,20 +230,6 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
     const totalSeconds = (parseInt(hours || '0', 10) * 3600) + (parseInt(minutes || '0', 10) * 60);
     if (totalSeconds <= 0) return;
     if (!claim()) return;
-
-    // Format date string for human display (e.g. "29 Ago 2026")
-    let formattedDate = 'Hoy';
-    if (logDate) {
-      const parts = logDate.split('-');
-      if (parts.length === 3) {
-        const year = parts[0];
-        const monthNum = parseInt(parts[1], 10);
-        const day = parseInt(parts[2], 10);
-        const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-        const monthStr = months[monthNum - 1] || 'Mes';
-        formattedDate = `${day} ${monthStr} ${year}`;
-      }
-    }
 
     // Queda a nombre de quien carga, no de quien tiene la tarea (§43)
     const makeLog = (task: TaskItem): Omit<TimeLog, 'id'> => ({
@@ -227,12 +251,14 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
       startTime: '',
       endTime: '',
       isLiveTimer: false,
-      date: formattedDate,
+      date: logDate,
       deliverableUrl: '',
       createdAt: new Date().toISOString()
     });
 
-    if (isCreating && newProject && currentUser) {
+    if (meeting && !isCreating && currentUser) {
+      onSaveManualLog(buildMeetingLog(meeting, currentUser, totalSeconds, logDate, note.trim()));
+    } else if (isCreating && newProject && currentUser) {
       const created = buildTaskFromLog({
         title: newTitle,
         project: newProject,
@@ -320,11 +346,32 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
           {!isDirectTaskMode && (
             <div>
               <label className="block font-bold text-xs text-[#0f172a] mb-1.5">
-                ¿En qué tarea trabajaste? *
+                {dayMeetings.length > 0 || meeting ? '¿En qué trabajaste? *' : '¿En qué tarea trabajaste? *'}
               </label>
 
+              {droppedMeeting && isTaskSelectorOpen && !isCreating && (
+                <p role="status" className="mb-2 text-xs text-[#92400e]">«{droppedMeeting}» no fue ese día, o ya cargaste ese tiempo. Elige en qué trabajaste.</p>
+              )}
+
               {/* Display Chosen Task or Selection Button */}
-              {selectedTask && !isTaskSelectorOpen ? (
+              {meeting && !isTaskSelectorOpen && !isCreating ? (
+                <div className="p-3 bg-[#f8fafc] border border-[#cbd5e1] rounded-2xl flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                    <CalendarClock className="w-4 h-4 text-[#501f92] shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-bold text-[#0f172a] truncate">{meeting.title}</h4>
+                      <span className="text-[11px] text-[#64748b]">Reunión · {meeting.projectName}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsTaskSelectorOpen(true)}
+                    className="px-3 py-1.5 text-xs font-bold text-[#501f92] hover:bg-[#f5f3ff] rounded-xl border border-[#e9d5ff] shrink-0 cursor-pointer transition-colors"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              ) : selectedTask && !isTaskSelectorOpen ? (
                 <>
                 <div className="p-3 bg-[#f8fafc] border border-[#cbd5e1] rounded-2xl flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -422,6 +469,23 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
 
                   {/* Sin buscar: solo las propias. Al buscar: las propias primero y después las de otras personas. */}
                   <div className="max-h-64 overflow-y-auto space-y-3 pr-1">
+                    {!isSearching && dayMeetings.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h4 className="text-[11px] font-bold text-[#475569]">{logDate === logWindow.max ? 'Tus reuniones de hoy' : `Tus reuniones del ${longDay(logDate)}`}</h4>
+                        {dayMeetings.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => chooseMeeting(m)}
+                            className="w-full text-left p-2.5 rounded-xl border bg-white border-[#e2e8f0] hover:border-[#c4b5fd] transition-all cursor-pointer flex items-center gap-2.5"
+                          >
+                            <CalendarClock className="w-4 h-4 text-[#501f92] shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 font-bold text-xs text-[#0f172a] truncate">{m.title}</span>
+                            <span className="text-[11px] text-[#64748b] shrink-0">{durationLabel(m.durationMinutes)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {(isSearching ? results.mine : ownTasks).length > 0 && (
                       <div className="space-y-1.5">
                         <h4 className="text-[11px] font-bold text-[#475569]">Tus tareas</h4>
@@ -582,7 +646,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                       <div className="mt-2 p-2.5 rounded-xl bg-[#fffbeb] border border-[#fde68a] text-[11px] text-[#92400e] flex items-center gap-2">
                         <span className="font-bold text-[#b45309]">⚠️ Advertencia:</span>
                         <span>
-                          Con este registro acumularás <strong>{formatWorkedTime(newTotalHours)}</strong>, superando el estimado de <strong>{formatWorkedTime(budgeted)}</strong> en la tarea.
+                          Con estas horas acumularás <strong>{formatWorkedTime(newTotalHours)}</strong>, superando el estimado de <strong>{formatWorkedTime(budgeted)}</strong> en la tarea.
                         </span>
                       </div>
                     );
@@ -590,7 +654,7 @@ export const ManualTimeLogModal: React.FC<ManualTimeLogModalProps> = ({
                   return (
                     <p className="text-[10px] text-[#64748b] mt-1">
                       {totalMinutes > 0
-                        ? 'Registra el tiempo exacto trabajado en esta sesión.'
+                        ? 'Carga el tiempo exacto que trabajaste.'
                         : 'Escribe cuánto trabajaste para poder guardar.'}
                     </p>
                   );

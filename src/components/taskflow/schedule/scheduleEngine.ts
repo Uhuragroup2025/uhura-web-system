@@ -16,7 +16,7 @@
  *  - Los proyectos Fee mensual no tienen rondas (operación recurrente).
  */
 import type { ProjectDeliverable, ProjectScheduleConfig, TaskItem } from '../types';
-import { addBusinessDays, isBusinessDay } from '../health/projectHealthEngine';
+import { addBusinessDays, isBusinessDay, type HolidayCountry } from '../health/projectHealthEngine';
 
 /** Valores sugeridos: solo precargan los campos, siempre visibles y editables. */
 export const DEFAULT_SCHEDULE_CONFIG = {
@@ -44,10 +44,10 @@ export interface ScheduleBreakdown {
 }
 
 /** Normaliza una fecha al primer día hábil igual o posterior. */
-export function toBusinessDay(dateStr: string): string {
+export function toBusinessDay(dateStr: string, country: HolidayCountry = 'CO'): string {
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return dateStr;
-  while (!isBusinessDay(d)) d.setUTCDate(d.getUTCDate() + 1);
+  while (!isBusinessDay(d, country)) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
@@ -175,16 +175,16 @@ export interface CapacityConflict {
 }
 
 /** Días hábiles desde `from` hasta `to` (inclusive). */
-export function businessDaysInRange(from: string, to: string): string[] {
+export function businessDaysInRange(from: string, to: string, country: HolidayCountry = 'CO'): string[] {
   const out: string[] = [];
-  let cur = toBusinessDay(from);
+  let cur = toBusinessDay(from, country);
   let guard = 0;
   while (cur <= to && guard < 400) {
     out.push(cur);
-    cur = addBusinessDays(cur, 1);
+    cur = addBusinessDays(cur, 1, country);
     guard++;
   }
-  return out.length > 0 ? out : [toBusinessDay(from)];
+  return out.length > 0 ? out : [toBusinessDay(from, country)];
 }
 
 /**

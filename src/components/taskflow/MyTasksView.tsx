@@ -1,4 +1,6 @@
+import { todayLocalIso } from './schedule/scheduleEngine';
 import React, { useState, useMemo } from 'react';
+import { isClientOnTime, isWithClient, shownStatus } from './tasks/clientWait';
 import { formatDate, formatDateRange } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
 import { TaskItem, ActiveTimerState, TaskStatus, TaskPriority, UserItem, ProjectSummaryItem } from './types';
@@ -7,34 +9,20 @@ import { makePersonMatcher, getTaskRelation, isProjectResponsible, makeTaskProje
 import { UserAvatar } from './UserAvatar';
 import {
   Button,
-  Badge,
   TaskStatusBadge,
-  Input,
   Tooltip
 } from '../ui';
 import {
-  Circle,
-  CheckCircle2,
   Clock,
-  Search,
-  Filter,
   Calendar,
   Plus,
   Play,
   Pause,
   Square,
-  Link2,
-  ChevronRight,
-  ShieldAlert,
-  Building2,
   AlertTriangle,
-  Users,
-  User,
   Check,
-  ArrowUpDown,
   ArrowUp,
-  ArrowDown,
-  Bell
+  ArrowDown
 } from 'lucide-react';
 
 interface MyTasksViewProps {
@@ -54,6 +42,11 @@ interface MyTasksViewProps {
   onUpdateTaskBudgetHours?: (taskId: string, newHours: number) => void;
   onUpdateTaskStatus?: (taskId: string, newStatus: TaskStatus) => void;
 }
+
+/** Primero lo que hay por hacer; «Todas», de último (Pao, 30 Dic 2026, §60.2). */
+type StatusTab = 'active' | 'review' | 'completed' | 'all';
+const TABS: [StatusTab, string][] = [['active', 'Activas'], ['review', 'En revisión'], ['completed', 'Completadas'], ['all', 'Todas']];
+const control = 'h-10 rounded-xl border border-[#e2e8f0] bg-white text-sm text-[#0f172a] focus:outline-none focus:border-[#501f92]';
 
 export const MyTasksView: React.FC<MyTasksViewProps> = ({
   tasks,
@@ -94,10 +87,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
     const p = projectOfTask(t);
     return Boolean(p && myProjectIds.has(p.id));
   };
-  const [filterTab, setFilterTab] = useState<'all' | 'active' | 'review' | 'completed'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'client' | 'internal'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedClient, setSelectedClient] = useState<string>('all');
+  const [filterTab, setFilterTab] = useState<StatusTab>('active');
   const [selectedProject, setSelectedProject] = useState<string>('all');
   const [selectedAssignee, setSelectedAssignee] = useState<string>('all');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
@@ -105,31 +95,27 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
   // Extract unique project and team lists
   const availableProjects = Array.from(
     new Set(tasks.map((t) => t.projectName || t.board).filter(Boolean))
-  );
+  ).sort((a, b) => a.localeCompare(b, 'es'));
   const availableAssignees = Array.from(
     new Set(tasks.filter((t) => canSeeTeam && inTeamScope(t)).map((t) => t.assignee?.name).filter(Boolean))
   );
 
-  const filteredTasks = useMemo(() => {
-    const list = tasks.filter((t) => {
+  /** ¿La tarea va en ese estado? La que otra persona te entregó para revisar cuenta como activa: te toca a ti. */
+  const inTab = (t: TaskItem, tab: StatusTab) => {
+    const done = t.completed || t.status === 'Done';
+    if (tab === 'completed') return done;
+    // Las terminadas hace más de 7 días solo salen en «Completadas»
+    const doneAt = done ? new Date(t.completedAt || t.dueDate || t.date || '').getTime() : NaN;
+    if (!isNaN(doneAt) && Date.now() - doneAt > 7 * 86400000) return false;
+    if (tab === 'all') return true;
+    if (tab === 'review') return !done && t.status === 'Review';
+    return !done && (t.status !== 'Review' || (viewMode === 'my' && getTaskRelation(t, identity, matchesMe) === 'reviewer' && !isClientOnTime(t, todayLocalIso())));
+  };
+
+  const matchingTasks = useMemo(() => {
+    return tasks.filter((t) => {
       // Hide archived tasks
       if (t.isArchived) return false;
-
-      const isCompleted = t.completed || t.status === 'Done';
-
-      // Auto-hide rule: If completed and older than 7 days, hide from general/active list (viewable in 'completed' filter)
-      if (isCompleted && filterTab !== 'completed') {
-        const referenceDateStr = t.completedAt || t.dueDate || t.date;
-        if (referenceDateStr) {
-          const parsed = new Date(referenceDateStr).getTime();
-          if (!isNaN(parsed)) {
-            const daysDiff = (Date.now() - parsed) / (1000 * 60 * 60 * 24);
-            if (daysDiff > 7) {
-              return false; // Auto-archived from regular view after 7 days
-            }
-          }
-        }
-      }
 
       // Mis tareas (responsable o revisor) / Siguiendo (seguidor) / Equipo (proyectos a cargo)
       const relation = getTaskRelation(t, identity, matchesMe);
@@ -142,79 +128,53 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
         if (selectedAssignee !== 'all' && t.assignee?.name !== selectedAssignee) return false;
       }
 
-      // Status Tab filter
-      if (filterTab === 'active' && isCompleted) return false;
-      if (filterTab === 'review' && t.status !== 'Review') return false;
-      if (filterTab === 'completed' && !isCompleted) return false;
-
-      // Category Filter (Client vs Internal)
-      if (categoryFilter === 'client' && t.categoryType === 'internal') return false;
-      if (categoryFilter === 'internal' && t.categoryType !== 'internal') return false;
-
-      // Client filter
-      if (selectedClient !== 'all' && t.clientName !== selectedClient) return false;
-
       // Project filter
       if (selectedProject !== 'all' && t.projectName !== selectedProject && t.board !== selectedProject) return false;
 
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          t.title.toLowerCase().includes(q) ||
-          (t.clientName && t.clientName.toLowerCase().includes(q)) ||
-          (t.projectName && t.projectName.toLowerCase().includes(q)) ||
-          t.board.toLowerCase().includes(q) ||
-          (viewMode === 'team' && t.assignee.name.toLowerCase().includes(q))
-        );
-      }
-
       return true;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, viewMode, selectedProject, selectedAssignee, identity, matchesMe, myProjectIds, canSeeTeam]);
 
+  const tabCounts = Object.fromEntries(TABS.map(([key]) => [key, matchingTasks.filter((t) => inTab(t, key)).length])) as Record<StatusTab, number>;
+
+  const filteredTasks = useMemo(() => {
+    const list = matchingTasks.filter((t) => inTab(t, filterTab));
     // Orden por defecto: vencidas → urgentes con fecha hoy/mañana → fecha más cercana → prioridad.
     // La urgencia viene marcada en la tarea; ECO no la infiere.
     const byDate = makeTaskComparator();
     return sortDirection === 'asc' ? list.sort(byDate) : list.sort((a, b) => (Boolean(a.completed) !== Boolean(b.completed) ? (a.completed ? 1 : -1) : -byDate(a, b)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, viewMode, filterTab, categoryFilter, selectedClient, selectedProject, selectedAssignee, searchQuery, sortDirection, identity, matchesMe, myProjectIds, canSeeTeam]);
+  }, [matchingTasks, filterTab, sortDirection]);
 
   // Mensaje vacío según el contexto, con la acción que tiene sentido
-  const hasActiveFilters = filterTab !== 'all' || categoryFilter !== 'all' || selectedClient !== 'all' || selectedProject !== 'all' || selectedAssignee !== 'all' || searchQuery.trim() !== '';
+  const hasActiveFilters = selectedProject !== 'all' || selectedAssignee !== 'all';
   const clearFilters = () => {
-    setFilterTab('all');
-    setCategoryFilter('all');
-    setSelectedClient('all');
     setSelectedProject('all');
     setSelectedAssignee('all');
-    setSearchQuery('');
   };
+  const emptyTitle = hasActiveFilters
+    ? 'Ninguna tarea coincide con los filtros'
+    : filterTab === 'review'
+    ? 'No hay tareas en revisión'
+    : filterTab === 'completed'
+    ? 'Todavía no hay tareas completadas'
+    : viewMode === 'following'
+    ? 'No sigues ninguna tarea por hacer'
+    : viewMode === 'team'
+    ? 'Tu equipo no tiene tareas por hacer'
+    : 'No tienes tareas por hacer';
   const renderEmpty = () => (
     <div className="space-y-2 text-center">
-      <p className="text-sm font-semibold text-[#0f172a]">
-        {hasActiveFilters
-          ? 'Ninguna tarea coincide con los filtros'
-          : viewMode === 'following'
-          ? 'No estás siguiendo tareas'
-          : viewMode === 'team'
-          ? 'Tu equipo no tiene tareas abiertas'
-          : 'No tienes tareas asignadas'}
-      </p>
-      <p className="text-xs text-[#64748b]">
-        {hasActiveFilters
-          ? 'Prueba quitando algún filtro.'
-          : viewMode === 'following'
-          ? 'Cuando te agreguen como seguidor de una tarea, aparecerá aquí.'
-          : 'Cuando te asignen una tarea o crees una, aparecerá aquí ordenada por fecha.'}
-      </p>
-      {hasActiveFilters ? (
-        <button type="button" onClick={clearFilters} className="mt-1 px-3.5 py-1.5 rounded-xl border border-[#e2e8f0] text-xs font-bold text-[#0f172a] hover:bg-[#f8fafc] cursor-pointer">
-          Quitar filtros
+      <p className="text-sm font-semibold text-[#0f172a]">{emptyTitle}</p>
+      {hasActiveFilters && filterTab !== 'all' && tabCounts.all > 0 ? (
+        <button type="button" onClick={() => setFilterTab('all')} className="min-h-10 px-3 rounded-xl text-sm font-semibold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">
+          Ver {tabCounts.all === 1 ? 'la que hay' : `las ${tabCounts.all} que hay`} en «Todas»
         </button>
-      ) : viewMode === 'my' && onOpenNewTaskModal ? (
-        <button type="button" onClick={onOpenNewTaskModal} className="mt-1 px-3.5 py-1.5 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold cursor-pointer">
-          Nueva tarea
-        </button>
+      ) : hasActiveFilters ? (
+        <button type="button" onClick={clearFilters} className="min-h-10 px-3 rounded-xl text-sm font-semibold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">Quitar filtros</button>
+      ) : filterTab === 'active' && viewMode === 'my' ? (
+        <p className="text-sm text-[#475569]">Cuando te asignen una, aparecerá aquí ordenada por fecha.</p>
       ) : null}
     </div>
   );
@@ -251,151 +211,57 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      <PageHeader title="Tareas" description="Tus tareas por fecha y prioridad, las que sigues y, si lideras, las de tu equipo." />
-      {/* Barra de Control Unificada: Modo, Acciones y Filtros en una sola tarjeta cohesiva */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-[#e2e8f0] shadow-xs space-y-3">
-        {/* Fila 1: Selector de Modo (Mis Tareas vs Equipo) + Botón Nueva Tarea */}
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#f1f5f9]">
-          <div data-tour="tareas-modo" className="flex items-center bg-[#f1f5f9] p-1 rounded-xl text-xs font-bold shrink-0">
+      <PageHeader
+        title="Tareas"
+        description={viewMode === 'my' ? 'Lo que tienes por hacer, en orden de fecha.' : viewMode === 'following' ? 'Las que sigues para estar al tanto.' : isGlobalViewer ? 'Las de todo el equipo.' : 'Las de los proyectos que lideras.'}
+        actions={onOpenNewTaskModal && (
+          <button data-tour="tareas-nueva" type="button" onClick={onOpenNewTaskModal} className="inline-flex items-center gap-2 min-h-10 px-4 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-sm font-semibold cursor-pointer whitespace-nowrap">
+            <Plus className="w-4 h-4" aria-hidden="true" /> Nueva tarea
+          </button>
+        )}
+      />
+
+      {/* Dos niveles que se distinguen (§60.2): de quién son las tareas, y debajo, en una sola línea, cuáles */}
+      <div className="space-y-4">
+        <div data-tour="tareas-modo" role="group" aria-label="De quién son" className="flex gap-6 border-b border-[#e2e8f0]">
+          {([['my', 'Mis tareas'], ['following', 'Siguiendo'], ...(canSeeTeam ? [['team', 'Equipo']] : [])] as ['my' | 'following' | 'team', string][]).map(([key, text]) => (
             <button
-              onClick={() => setViewMode('my')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'my'
-                  ? 'bg-white text-[#0f172a] shadow-xs'
-                  : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
+              key={key}
+              type="button"
+              aria-pressed={viewMode === key}
+              onClick={() => { setViewMode(key); setSelectedAssignee('all'); }}
+              className={`-mb-px min-h-11 border-b-2 text-sm cursor-pointer whitespace-nowrap ${viewMode === key ? 'border-[#501f92] text-[#0f172a] font-semibold' : 'border-transparent text-[#475569] hover:text-[#0f172a]'}`}
             >
-              <User className="w-3.5 h-3.5 shrink-0" />
-              <span>Mis tareas</span>
+              {text}
             </button>
-            <button
-              onClick={() => setViewMode('following')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'following'
-                  ? 'bg-white text-[#0f172a] shadow-xs'
-                  : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              <Bell className="w-3.5 h-3.5 shrink-0" />
-              <span>Siguiendo</span>
-            </button>
-            {canSeeTeam && (
-            <button
-                onClick={() => setViewMode('team')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                  viewMode === 'team'
-                    ? 'bg-white text-[#0f172a] shadow-xs'
-                    : 'text-[#64748b] hover:text-[#0f172a]'
-                }`}
+          ))}
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div data-tour="tareas-estados" role="group" aria-label="Estado" className="flex p-1 rounded-xl bg-[#f1f5f9] max-w-full overflow-x-auto self-start">
+            {TABS.map(([key, text]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filterTab === key}
+                onClick={() => setFilterTab(key)}
+                className={`min-h-9 px-2.5 sm:px-3 rounded-lg text-sm cursor-pointer whitespace-nowrap ${filterTab === key ? 'bg-white text-[#501f92] font-semibold shadow-2xs' : 'text-[#475569] hover:text-[#0f172a]'}`}
               >
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span>Equipo</span>
+                {text}{(key === 'active' || key === 'review') && tabCounts[key] > 0 && <span className="ml-1.5 font-normal">{tabCounts[key]}</span>}
               </button>
-            )}
+            ))}
           </div>
 
-          {onOpenNewTaskModal && (
-            <button
-              data-tour="tareas-nueva"
-              onClick={onOpenNewTaskModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold shadow-2xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span>Nueva tarea</span>
-            </button>
-          )}
-        </div>
-
-        {/* Fila 2: Búsqueda Ancho Completo */}
-        <div data-tour="tareas-buscar" className="relative w-full">
-          <Search className="w-4 h-4 text-[#94a3b8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder={
-              viewMode !== 'team'
-                ? 'Buscar en mis tareas, cliente o proyecto...'
-                : 'Buscar por tarea, cliente, proyecto o responsable...'
-            }
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#f8fafc] border border-[#e2e8f0] pl-10 pr-4 py-2 rounded-xl text-xs text-[#0f172a] placeholder:text-[#7C8AA0] focus:outline-none focus:border-[#501f92] focus:bg-white transition-all"
-          />
-        </div>
-
-        {/* Fila 3: Tabs de Estado + Selectores de Proyecto y Asignado */}
-        <div data-tour="tareas-estados" className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-          {/* Status Tabs */}
-          <div className="flex items-center bg-[#f1f5f9] p-1 rounded-xl shrink-0 overflow-x-auto max-w-full">
-            <button
-              onClick={() => setFilterTab('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                filterTab === 'all' ? 'bg-white text-[#0f172a] shadow-xs' : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              Todas
-            </button>
-            <button
-              onClick={() => setFilterTab('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                filterTab === 'active' ? 'bg-white text-[#0f172a] shadow-xs' : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              Activas
-            </button>
-            <button
-              onClick={() => setFilterTab('review')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                filterTab === 'review' ? 'bg-white text-[#501f92] shadow-xs' : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              En revisión
-            </button>
-            <button
-              onClick={() => setFilterTab('completed')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                filterTab === 'completed' ? 'bg-white text-[#0f172a] shadow-xs' : 'text-[#64748b] hover:text-[#0f172a]'
-              }`}
-            >
-              Completadas
-            </button>
-          </div>
-
-          {/* Right Selectors: Project Filter & Assignee */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Project Selector */}
-            <div className="relative flex items-center min-w-0">
-              <Filter className="w-3.5 h-3.5 text-[#501f92] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none shrink-0" />
-              <select
-                value={selectedProject}
-                onChange={(e) => setSelectedProject(e.target.value)}
-                className="bg-[#f8fafc] hover:bg-[#f1f5f9] border border-[#e2e8f0] pl-8.5 pr-8 py-1.5 rounded-xl text-xs font-semibold text-[#0f172a] focus:outline-none focus:border-[#501f92] cursor-pointer max-w-[200px] sm:max-w-xs transition-colors"
-              >
-                <option value="all">Todos los proyectos</option>
-                {availableProjects.map((proj) => (
-                  <option key={proj} value={proj}>
-                    {proj}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Assignee Selector in Team Mode */}
+          <div data-tour="tareas-filtros" className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+            <select aria-label="Proyecto" value={selectedProject} onChange={(e) => setSelectedProject(e.target.value)} className={`${control} px-3 flex-1 sm:flex-none min-w-0 sm:max-w-48 cursor-pointer`}>
+              <option value="all">Todos los proyectos</option>
+              {availableProjects.map((proj) => <option key={proj} value={proj}>{proj}</option>)}
+            </select>
             {viewMode === 'team' && (
-              <div className="relative flex items-center min-w-0">
-                <User className="w-3.5 h-3.5 text-[#501f92] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none shrink-0" />
-                <select
-                  value={selectedAssignee}
-                  onChange={(e) => setSelectedAssignee(e.target.value)}
-                  className="bg-[#f8fafc] hover:bg-[#f1f5f9] border border-[#e2e8f0] pl-8.5 pr-8 py-1.5 rounded-xl text-xs font-semibold text-[#0f172a] focus:outline-none focus:border-[#501f92] cursor-pointer max-w-[170px] sm:max-w-xs transition-colors"
-                >
-                  <option value="all">Todo el equipo</option>
-                  {availableAssignees.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <select aria-label="Persona" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)} className={`${control} px-3 flex-1 sm:flex-none min-w-0 sm:max-w-44 cursor-pointer`}>
+                <option value="all">Todo el equipo</option>
+                {availableAssignees.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
             )}
           </div>
         </div>
@@ -414,6 +280,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
 
             const isOverdue =
               !task.completed &&
+              !isWithClient(task) &&
               task.dueDate &&
               new Date(task.dueDate).getTime() < new Date().setHours(0, 0, 0, 0);
 
@@ -519,7 +386,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
                 <div className="pt-2 mt-2 border-t border-[#f1f5f9] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <TaskStatusBadge
-                      status={task.status}
+                      status={shownStatus(task)}
                       completed={task.completed}
                       size="xs"
                     />
@@ -569,8 +436,8 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
                         <button
                           type="button"
                           onClick={onStopTimer}
-                          title="Detener y registrar"
-                          aria-label="Detener y registrar"
+                          title="Detener y cargar horas"
+                          aria-label="Detener y cargar horas"
                           className="p-1.5 rounded-lg bg-[#dc2626] hover:bg-[#b91c1c] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer"
                         >
                           <Square className="w-3 h-3 fill-current" />
@@ -759,8 +626,8 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
                             <button
                               type="button"
                               onClick={onStopTimer}
-                              title="Detener y registrar"
-                              aria-label="Detener y registrar"
+                              title="Detener y cargar horas"
+                              aria-label="Detener y cargar horas"
                               className="p-1 h-6 w-6 rounded-lg bg-[#dc2626] hover:bg-[#b91c1c] text-white flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Square className="w-2.5 h-2.5 fill-current" />
@@ -804,7 +671,7 @@ export const MyTasksView: React.FC<MyTasksViewProps> = ({
                       {/* 7. ESTADO */}
                       <td className="py-2.5 px-4 text-right pr-5">
                         <TaskStatusBadge
-                          status={task.status}
+                          status={shownStatus(task)}
                           completed={task.completed}
                           size="xs"
                         />

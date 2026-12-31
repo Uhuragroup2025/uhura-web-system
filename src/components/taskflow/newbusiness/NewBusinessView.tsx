@@ -1,4 +1,5 @@
 import { scopeTimeLeft, SCOPE_TONE_CLASS, useScopeClock } from './scopeDeadline';
+import { clientAskedChanges, statusFromStages } from './hubspotStatus';
 import { ScopeDeadlineChip } from './ScopeDeadlineChip';
 import { useMascotImage } from '../mascot/ecoMascot';
 import { formatDate } from '../../../utils/formatters';
@@ -415,7 +416,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const canEditOpp = canEditOppBase && (!currentUser || isSysAdmin || canEditOpportunityScoping(currentUser, activeOpp));
   /** Cotización, «Marcar como ganada» y conversión: Comercial (o el responsable comercial del negocio). */
   // Cotizan: Comercial, el responsable comercial del negocio, Dirección (executive) y el administrador del sistema (4 Dic 2026)
-  const canQuote = !currentUser || isSysAdmin || currentUser.accessLevel === 'executive' || canEditOpportunityFinancials(currentUser) || currentUser.name === activeOpp?.commercialOwner;
+  // Pueden ser varios responsables comerciales, separados por coma: vale ser cualquiera de ellos
+  const isCommercialOwner = Boolean(currentUser && (activeOpp?.commercialOwner || '').split(',').some((n) => n.trim() === currentUser.name || n.trim() === currentUser.id));
+  const canQuote = !currentUser || isSysAdmin || currentUser.accessLevel === 'executive' || canEditOpportunityFinancials(currentUser) || isCommercialOwner;
   /** Aprobar un margen por debajo del 25 %: Dirección. */
   const canApproveMargin = !currentUser || currentUser.accessLevel === 'executive' || isSysAdmin;
 
@@ -542,6 +545,19 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       });
     }
   }, [activeQuote?.id, currentScopeServices, canQuote]);
+
+  // La etapa cambió en HubSpot con el negocio abierto: solo se actualiza la etapa, no lo que se esté escribiendo
+  const savedStages = (activeQuote?.commercialStructure || []).map((s) => `${s.serviceId}:${s.hubspotDealStage || ''}`).join('|');
+  useEffect(() => {
+    const saved = activeQuote?.commercialStructure || [];
+    setCommercialStructureDraft((prev) => prev.map((s) => {
+      const now = saved.find((x) => x.serviceId === s.serviceId);
+      return now?.hubspotDealStage && now.hubspotDealStage !== s.hubspotDealStage && s.hubspotSyncStatus !== 'syncing'
+        ? { ...s, hubspotDealId: now.hubspotDealId, hubspotDealStage: now.hubspotDealStage, approved: now.approved }
+        : s;
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedStages]);
 
   // Sync brief draft when opportunity changes
   useEffect(() => {
@@ -924,9 +940,10 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     return (
       currentUser.accessLevel === 'commercial' ||
       currentUser.accessLevel === 'system_admin' ||
-      currentUser.name === activeOpp?.commercialOwner
+      currentUser.accessLevel === 'executive' || // Dirección también cambia la etapa (§37.7)
+      isCommercialOwner
     );
-  }, [currentUser, activeOpp?.commercialOwner, qaOverrideCommercialPermissions]);
+  }, [currentUser, isCommercialOwner, qaOverrideCommercialPermissions]);
 
   // Scoping task and preventa hours calculation
   const scopingTask = tasks.find(
@@ -1046,11 +1063,10 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   const canRequestScopeChange = useMemo(() => {
     if (qaOverrideCommercialPermissions !== null) return qaOverrideCommercialPermissions;
     if (!currentUser) return true;
-    const ownerMatch = activeOpp?.commercialOwner && (currentUser.id === activeOpp.commercialOwner || currentUser.name === activeOpp.commercialOwner);
     const team = (activeOpp && commercialTeamUi[activeOpp.id]) || [];
-    return Boolean(ownerMatch) || team.includes(currentUser.id) ||
+    return isCommercialOwner || team.includes(currentUser.id) ||
       ['commercial', 'client_relationship', 'executive', 'system_admin'].includes(currentUser.accessLevel || '');
-  }, [currentUser, activeOpp, commercialTeamUi, qaOverrideCommercialPermissions]);
+  }, [currentUser, activeOpp, isCommercialOwner, commercialTeamUi, qaOverrideCommercialPermissions]);
 
   const handleCreatedOpportunity = (newOpp: NewBusinessOpportunity, commercialUserIds: string[] = []) => {
     setCommercialTeamUi((previous) => ({ ...previous, [newOpp.id]: commercialUserIds }));
@@ -1098,7 +1114,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     const count = payload.projects?.length || 1;
     setBannerNotification({
       // Mensaje corto (19 Nov 2026): los nombres completos ya se ven en Proyectos
-      message: `🎉 ${count === 1 ? 'Proyecto creado' : `${count} proyectos creados`}. Siguiente paso: «Iniciar proyecto».`,
+      message: `🎉 ${count === 1 ? 'Proyecto creado' : `${count} proyectos creados`}. Siguiente paso: ábrelo y define cuándo empieza.`,
       showProjectLink: true
     });
     setTimeout(() => {
@@ -1144,10 +1160,12 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     // Con los negocios en HubSpot, el negocio pasa a «Cotizado» (§35). ECO no copia las etapas de HubSpot:
     // cada servicio muestra la suya. Ganado/perdido siguen llegando por servicio desde HubSpot.
     const canBeQuoted = ['discovery', 'quoting', 'internal_review'].includes(activeOpp.status);
+    const nextStatus = canBeQuoted ? statusFromStages('quoted', updatedServices.map((s) => s.hubspotDealStage)) : activeOpp.status;
     onUpdateOpportunity({
       ...withOperationalQuote(activeOpp, updatedQuote),
       hubspotOrphanDeal: linkedOrphan,
-      status: canBeQuoted ? 'quoted' : activeOpp.status,
+      // Si el negocio ya existía en HubSpot con la propuesta enviada, queda «Propuesta enviada» (§68)
+      status: nextStatus,
       updatedAt: new Date().toISOString()
     });
     onSetQuoteSaved(activeQuote.id, sig);
@@ -1160,7 +1178,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       createdCount > 0 ? `Se ${createdCount === 1 ? 'creó 1 negocio' : `crearon ${createdCount} negocios`} en HubSpot (1 por servicio)` : '',
       reusedCount > 0 ? `${reusedCount === 1 ? 'se usó el negocio que ya existía' : `se usaron ${reusedCount} negocios que ya existían`}, ahora con el valor de la cotización` : ''
     ].filter(Boolean).join(' y ');
-    setConversionSuccessMessage(`✅ ${parts.charAt(0).toUpperCase()}${parts.slice(1)}. El negocio queda «Cotizado».`, {
+    setConversionSuccessMessage(`✅ ${parts.charAt(0).toUpperCase()}${parts.slice(1)}. El negocio queda «${canBeQuoted && nextStatus === 'proposal_sent' ? 'Propuesta enviada' : 'Cotizado'}».`, {
       timeoutMs: 6000
     });
   };
@@ -1245,6 +1263,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       (s) => s.hubspotDealStage === 'Cierre ganado' || s.hubspotDealStage === 'Información enviada para facturación'
     );
     const allLost = updatedServices.length > 0 && updatedServices.every((s) => s.hubspotDealStage === 'Cierre perdido');
+    // La etapa de HubSpot manda, también hacia atrás, mientras no sea proyecto (§35.13 y §68)
+    const nextStatus = statusFromStages(activeOpp.status, updatedServices.map((s) => s.hubspotDealStage), {
+      converted: Boolean(activeOpp.convertedProjectId),
+      changed: newAuditEntries.length > 0
+    });
 
     const updatedQuote: QuoteProposal = {
       ...activeQuote,
@@ -1279,16 +1302,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
         setWonCelebrationOpp(updatedOpp);
         playWonFanfare();
       }
-    } else if (allLost) {
+    } else if (allLost && !activeOpp.convertedProjectId) {
       updatedOpp = {
         ...updatedOpp,
         status: 'lost',
         lossReason: loss?.reason || 'Cierre perdido en HubSpot para todos los servicios',
         ...(loss?.notes ? { lossNotes: loss.notes } : {})
       };
-    } else if ((activeOpp.status === 'won' || activeOpp.status === 'lost') && !activeOpp.convertedProjectId) {
-      // Lo devolvieron a otra etapa en HubSpot: ECO lo refleja mientras no se haya convertido en proyecto (§35.13)
-      updatedOpp = { ...updatedOpp, status: 'quoted' };
+    } else {
+      updatedOpp = { ...updatedOpp, status: nextStatus };
     }
 
     onUpdateOpportunity(updatedOpp);
@@ -1314,6 +1336,15 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
   };
 
   // Cambiar etapa comercial directamente desde ECO (Sincronización bidireccional ECO -> HubSpot)
+  // Lo último de la lista de servicios, para cuando HubSpot responde unos segundos después
+  const structureDraftRef = useRef(commercialStructureDraft);
+  structureDraftRef.current = commercialStructureDraft;
+  const activeQuoteIdRef = useRef(activeQuote?.id);
+  activeQuoteIdRef.current = activeQuote?.id;
+  const simulateSyncErrorRef = useRef(simulateSyncError);
+  simulateSyncErrorRef.current = simulateSyncError;
+  /** La etapa que no alcanzó a guardarse, para «Reintentar». */
+  const failedStageRef = useRef<Record<string, HubSpotDealStage>>({});
   const handleUpdateStageFromOrbit = (serviceId: string, newStage: HubSpotDealStage) => {
     if (!hasCommercialPermissions || !activeOpp || !activeQuote) return;
     const targetService = commercialStructureDraft.find((s) => s.serviceId === serviceId);
@@ -1330,8 +1361,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     // 2. Espera de confirmación simulada de HubSpot (850ms)
     setTimeout(() => {
       // Si la simulación QA tiene activo el error de red:
-      if (simulateSyncError) {
-        setCommercialStructureDraft((prev) =>
+      // ¿Sigue abierto el mismo negocio? Si no, se guarda sobre sus propios servicios y no se toca la pantalla
+      const sameQuote = activeQuoteIdRef.current === activeQuote.id;
+      if (simulateSyncErrorRef.current) {
+        failedStageRef.current[serviceId] = newStage;
+        if (sameQuote) setCommercialStructureDraft((prev) =>
           prev.map((s) => s.serviceId === serviceId ? {
             ...s,
             hubspotSyncStatus: 'error',
@@ -1370,26 +1404,33 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       const nowIso = new Date().toISOString();
       const isApproved = newStage === 'Cierre ganado' || newStage === 'Información enviada para facturación';
 
-      let updatedList: ServiceCommercialItem[] = [];
-      setCommercialStructureDraft((prev) => {
-        updatedList = prev.map((s) => s.serviceId === serviceId ? {
-          ...s,
-          hubspotDealStage: newStage,
-          hubspotLastSyncedAt: nowIso,
-          hubspotSyncStatus: 'synced',
-          approved: isApproved
-        } : s);
-        return updatedList;
-      });
+      const updatedList: ServiceCommercialItem[] = (sameQuote ? structureDraftRef.current : commercialStructureDraft).map((s) => s.serviceId === serviceId ? {
+        ...s,
+        hubspotDealStage: newStage,
+        hubspotLastSyncedAt: nowIso,
+        hubspotSyncStatus: 'synced',
+        approved: isApproved
+      } : s);
+      delete failedStageRef.current[serviceId];
+      if (sameQuote) setCommercialStructureDraft(updatedList);
 
       // Guardar en la cotización activa
       const sig = commercialStructureSignature(updatedList, quoteSheetUrlDraft);
       const updatedQuote: QuoteProposal = {
         ...activeQuote,
-        commercialStructure: updatedList,
+        // «Sincronizado» es solo un aviso de unos segundos: guardado, dejaba al servicio sin desplegable al volver a abrir
+        commercialStructure: updatedList.map((s) => ({ ...s, hubspotSyncStatus: 'idle' as const })),
         updatedAt: nowIso
       };
-      handleUpdateQuote(updatedQuote);
+      // El estado sale de las etapas (§68): «Propuesta enviada» deja de estar en Mi Día
+      const nextStatus = statusFromStages(activeOpp.status, updatedList.map((s) => s.hubspotDealStage), { converted: Boolean(activeOpp.convertedProjectId), changed: true });
+      onUpdateOpportunity({
+        ...withOperationalQuote(activeOpp, updatedQuote),
+        status: nextStatus,
+        ...(nextStatus === 'won' ? { hubspotDealStage: 'closedwon' } : {}),
+        ...(nextStatus === 'lost' && activeOpp.status !== 'lost' ? { lossReason: 'Cierre perdido en HubSpot para todos los servicios' } : {}),
+        updatedAt: nowIso
+      });
       onSetQuoteSaved(activeQuote.id, sig);
 
       // Trazabilidad (Regla 8):
@@ -1417,18 +1458,9 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
       };
       setSyncAuditTrail((prev) => [auditEntry, ...prev]);
 
-      // Si el servicio pasó a Cierre ganado o Información enviada para facturación, actualizar estado del negocio a 'won'.
+      // Si pasó a Cierre ganado o Información enviada para facturación, se celebra.
       // Solo la primera vez: si ya estaba ganado (p. ej. con «Marcar como ganada»), no se celebra ni se avisa otra vez (§37.3).
-      if (isApproved && activeOpp.status !== 'won') {
-        const updatedOpp: NewBusinessOpportunity = {
-          ...activeOpp,
-          status: 'won',
-          hubspotDealStage: 'closedwon',
-          updatedAt: nowIso
-        };
-        onUpdateOpportunity(updatedOpp);
-        playWonFanfare();
-      }
+      if (isApproved && activeOpp.status !== 'won') playWonFanfare();
 
       // Revertir badge 'synced' a 'idle' tras 3s
       setTimeout(() => {
@@ -1533,14 +1565,14 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
               value={item.hubspotDealStage || 'Elaboración de propuesta y cotización'}
               onChange={(e) => handleStageChange(item.serviceId, e.target.value as HubSpotDealStage)}
               aria-label={`Etapa en HubSpot de ${item.serviceName}`}
-              className={`max-w-full truncate text-[10.5px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer focus:ring-1 focus:ring-[#ea580c] ${
+              className={`w-72 max-w-full truncate text-xs font-semibold px-3 py-2 rounded-xl border transition-all cursor-pointer focus:ring-1 focus:ring-[#501f92] ${
                 item.hubspotDealStage === 'Cierre ganado'
                   ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
                   : item.hubspotDealStage === 'Información enviada para facturación'
                   ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
                   : item.hubspotDealStage === 'Cierre perdido'
                   ? 'bg-[#fff1f2] text-[#be123c] border-[#fecdd3]'
-                  : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                  : 'bg-white text-[#0f172a] border-[#cbd5e1]'
               }`}
               title="Cambiar etapa en ECO y sincronizar con HubSpot"
             >
@@ -1575,7 +1607,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
     setSimulateSyncError(false);
     const targetService = commercialStructureDraft.find((s) => s.serviceId === serviceId);
     if (!targetService) return;
-    const stage = targetService.hubspotDealStage || 'Elaboración de propuesta y cotización';
+    const stage = failedStageRef.current[serviceId] || targetService.hubspotDealStage || 'Elaboración de propuesta y cotización';
     handleUpdateStageFromOrbit(serviceId, stage);
   };
 
@@ -1967,8 +1999,16 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                         label: 'Cotizado',
                         bg: 'bg-[#0ea5e9]/10 text-[#0369a1] border-[#0ea5e9]/20'
                       };
-                      nextAction = 'Enviar la propuesta y avanzar la etapa en HubSpot';
-                    } else if (opp.status === 'proposal_sent' || opp.status === 'negotiation') {
+                      nextAction = clientAskedChanges((mainQuote?.commercialStructure || []).map((s) => s.hubspotDealStage))
+                        ? 'Ajustar la propuesta y volver a enviarla'
+                        : 'Enviar la propuesta y avanzar la etapa en HubSpot';
+                    } else if (opp.status === 'proposal_sent') {
+                      statusBadge = {
+                        label: 'Propuesta enviada',
+                        bg: 'bg-[#8b5cf6]/10 text-[#6d28d9] border-[#8b5cf6]/20'
+                      };
+                      nextAction = 'Esperando respuesta del cliente';
+                    } else if (opp.status === 'negotiation') {
                       statusBadge = {
                         label: 'En negociación',
                         bg: 'bg-[#8b5cf6]/10 text-[#6d28d9] border-[#8b5cf6]/20'
@@ -2315,7 +2355,11 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   return missing > 0 ? ` · falta${missing === 1 ? '' : 'n'} ${missing} negocio${missing === 1 ? '' : 's'}` : ' · negocios en HubSpot';
                 })()}
               </span>
-            ) : activeOpp.status === 'proposal_sent' || activeOpp.status === 'negotiation' ? (
+            ) : activeOpp.status === 'proposal_sent' ? (
+              <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#8b5cf6]/15 text-[#6d28d9] border border-[#8b5cf6]/25">
+                Propuesta enviada
+              </span>
+            ) : activeOpp.status === 'negotiation' ? (
               <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-[#8b5cf6]/15 text-[#6d28d9] border border-[#8b5cf6]/25">
                 En Negociación
               </span>
@@ -2940,7 +2984,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       <span className="font-mono font-bold text-[#501f92]">{preventaHoursLogged.toFixed(1)} h</span>
                     </div>
                     {preventaByPerson.length === 0 ? (
-                      <p className="text-[10.5px] text-[#94a3b8]">Aún no hay tiempo registrado en esta propuesta.</p>
+                      <p className="text-[10.5px] text-[#94a3b8]">Aún no hay horas cargadas en esta propuesta.</p>
                     ) : (
                       <ul className="space-y-1">
                         {preventaByPerson.map((p) => (
@@ -3042,7 +3086,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     Colaboradores sugeridos por rol y menor carga registrada; editables antes de guardar. Cambiar la persona actualiza el rol cotizado.
                   </div>
                 </div>
-                <span className="rounded-full bg-[#f5f3ff] px-2 py-1 text-[11px] font-semibold text-[#501f92]">{isScopeMarkedReady ? (activeOpp.status === 'quoted' ? 'Cotizado' : 'Listo para cotizar') : 'En elaboración'}</span>
+                <span className="rounded-full bg-[#f5f3ff] px-2 py-1 text-[11px] font-semibold text-[#501f92]">{isScopeMarkedReady ? (['quoted', 'proposal_sent'].includes(activeOpp.status) ? 'Cotizado' : 'Listo para cotizar') : 'En elaboración'}</span>
               </div>
               <div className="flex items-center gap-2">
                 {isScopeReadOnly && !isScopeMarkedReady && (
@@ -3074,7 +3118,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                   }
                 >
                   <CheckCircle2 className={`w-3.5 h-3.5 ${isScopeMarkedReady ? 'text-[#d4ff4a]' : scopeCanBeMarkedReady ? 'text-white' : 'text-[#501f92]'}`} />
-                  <span>{isScopeMarkedReady ? (activeOpp.status === 'quoted' ? 'Cotizado' : 'Listo para cotizar') : 'Marcar alcance listo'}</span>
+                  <span>{isScopeMarkedReady ? (['quoted', 'proposal_sent'].includes(activeOpp.status) ? 'Cotizado' : 'Listo para cotizar') : 'Marcar alcance listo'}</span>
                 </button>}
                 {isScopeMarkedReady && activeOpp?.status !== 'won' && canEditOpp && canRequestScopeChange && (
                   <button
@@ -3290,7 +3334,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                       title="Abrir la empresa en HubSpot"
                       className="inline-flex items-center gap-0.5 hover:text-[#c2410c] hover:underline"
                     >
-                      <span>{hsCompany?.name || activeOpp.hubspotCompanyId}</span>
+                      <span>{hsCompany?.name || activeOpp.prospectAccountName || activeOpp.hubspotCompanyId}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   ) : <strong className="text-[#c2410c]">Sin vincular</strong>}
@@ -3443,7 +3487,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                 // El desplegable de cada servicio queda para etapas intermedias (propuesta enviada, negociación…).
                 step = canQuote ? {
                   n: 3, tone: 'wait', title: '¿El cliente respondió?',
-                  hint: 'Márcalo aquí. Para otras etapas, usa el desplegable de cada servicio.',
+                  hint: 'Si solo ganaron algunos servicios, usa «Ganado» y desmarca los demás.',
                   action: { label: 'Ganado 🏆', win: true, onClick: () => {
                     setSelectedWonServiceIds(commercialStructureDraft.filter((sv) => sv.hubspotDealStage !== 'Cierre perdido').map((sv) => sv.serviceId));
                     setUnselectedAction('lost');
@@ -3600,7 +3644,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                     </span>
                   </h4>
                   {!(isEditingQuoteFields || !isQuoteDiligenciada) && (
-                    <p className="text-xs text-[#64748b]">Valor y etapa de cada servicio. La etapa se cambia aquí.</p>
+                    <p className="text-xs text-[#64748b]">{hubspotConnected ? 'Valor y etapa de cada servicio. La etapa se cambia aquí.' : 'Valor de cada servicio.'}</p>
                   )}
                 </div>
               </div>
@@ -3667,35 +3711,17 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                   {isFixed ? 'Proyecto único' : 'Fee mensual'}
                                 </span>
                               )}
-                              {renderStageControl(item, true)}
-                              {hubspotConnected && item.hubspotDealId && (
-                                <a
-                                  href={hubspotDealRecordUrl(item.hubspotDealId)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`Abrir el negocio ${item.hubspotDealId} en HubSpot`}
-                                  aria-label={`Abrir en HubSpot el negocio de ${item.serviceName}`}
-                                  className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] hover:underline"
-                                >
-                                  <span>Ver en HubSpot</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
+                              {/* Como en producción: el valor junto al nombre y la etapa a la derecha */}
+                              {isFixed && (
+                                <span className={`text-sm font-bold whitespace-nowrap ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#0f172a]'}`}>
+                                  {formatCurrency(item.totalValue || 0, quoteCurrencyDraft)}
+                                </span>
                               )}
                             </div>
                           </div>
 
                           <div className="flex items-start @2xl:items-center gap-x-5 gap-y-2 flex-wrap">
-                            {isFixed ? (
-                              <div className="text-left @2xl:text-right">
-                                <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Valor del servicio</span>
-                                <span className={`text-sm font-black whitespace-nowrap ${isClosedLost ? 'line-through text-[#94a3b8]' : 'text-[#0f172a]'}`}>
-                                  {formatCurrency(item.totalValue || 0, quoteCurrencyDraft)}
-                                </span>
-                                {isClosedLost && (
-                                  <span className="text-[10px] text-[#dc2626] font-semibold block">Excluido del total</span>
-                                )}
-                              </div>
-                            ) : (
+                            {!isFixed && (
                               <div className="flex items-start gap-x-4 gap-y-2 flex-wrap text-left @2xl:text-right">
                                 <div>
                                   <span className="text-[10px] uppercase font-bold text-[#94a3b8] block">Valor mensual</span>
@@ -3727,6 +3753,24 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
                                   {item.billingCurrency} {(item.billingValue || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 })}{isFixed ? '' : ' / mes'}
                                 </span>
                                 <span className="text-[10px] text-[#64748b] block">Tasa {(item.quoteExchangeRate || 0).toLocaleString('es-CO')} COP</span>
+                              </div>
+                            )}
+                            {hubspotConnected && (
+                              <div className="flex flex-col items-start @2xl:items-end gap-1 min-w-0 max-w-full">
+                                {renderStageControl(item, true)}
+                                {item.hubspotDealId && (
+                                  <a
+                                    href={hubspotDealRecordUrl(item.hubspotDealId)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Abrir el negocio ${item.hubspotDealId} en HubSpot`}
+                                    aria-label={`Abrir en HubSpot el negocio de ${item.serviceName}`}
+                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] hover:underline"
+                                  >
+                                    <span>Ver en HubSpot</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
                               </div>
                             )}
                           </div>

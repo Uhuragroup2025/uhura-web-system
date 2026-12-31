@@ -23,11 +23,12 @@ import { BookOpen } from 'lucide-react';
 import type { DeliverableRoleBudget, ProductBacklogTemplate, ProjectDeliverable, ProjectSummaryItem, QuoteProposal, TaskItem, UserItem } from '../types';
 import { suggestActivityOwners } from '../newbusiness/teamCandidates';
 import { businessDaysInRange, todayLocalIso, toBusinessDay } from '../schedule/scheduleEngine';
+import { addMonthsToKey, monthStartDate, taskCycleKey } from '../schedule/feeCycles';
 
-const monthWindow = (cycleKey: string) => {
-  const [y, m] = cycleKey.split('-').map(Number);
-  const first = `${cycleKey}-01`;
-  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+const monthWindow = (cycleKey: string, contractStart?: string | null) => {
+  // El mes del contrato: si empezó un día 4, va del 4 al 3
+  const first = monthStartDate(cycleKey, contractStart);
+  const last = new Date(Date.parse(`${monthStartDate(addMonthsToKey(cycleKey, 1), contractStart)}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
   const days = businessDaysInRange(first, last);
   return { start: days[0] || first, end: days[days.length - 1] || last };
 };
@@ -45,9 +46,10 @@ export function scopeFromTemplate(params: {
   const stamp = Date.now();
   const today = todayLocalIso();
   const isFee = project.projectType === 'fee_monthly';
+  const monthKey = cycleKey || taskCycleKey({ scheduledDate: today }, project.contractStartDate);
   const window = (() => {
     if (!project.isKickedOff) return null;
-    if (isFee) return monthWindow(cycleKey || today.slice(0, 7));
+    if (isFee) return monthWindow(monthKey, project.contractStartDate);
     const start = toBusinessDay(project.startDate && project.startDate > today ? project.startDate : today);
     const end = project.endDate && project.endDate >= start ? project.endDate : start;
     return { start, end };
@@ -124,12 +126,13 @@ export function scopeFromTemplate(params: {
         targetDate: window?.end,
         dueStatus: 'normal',
         dueText: window ? `Deadline: ${window.end}` : 'Se programa al iniciar el proyecto',
-        cycleKey: isFee && window ? (cycleKey || today.slice(0, 7)) : undefined,
+        cycleKey: isFee && window ? monthKey : undefined,
         budgetedHours: Number(item.estimatedHours) || 0,
         consumedSeconds: 0,
         completed: false,
         budgetedRole: item.roleName,
         budgetedRoleId: item.roleId,
+        repeatsMonthly: (isFee && Boolean(window)) || undefined, // Es del alcance: se ofrece marcada al preparar el mes (§56.6)
         spreadEvenly: isFee || undefined, // Fee: «Todo el mes» (§37.13)
         requiresReview: true,
         projectLead: lead,

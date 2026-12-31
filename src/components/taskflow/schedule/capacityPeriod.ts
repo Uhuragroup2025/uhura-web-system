@@ -40,6 +40,10 @@ export function weekOffsetOfMonth(todayIso: string, monthOffset: number): number
   return Math.max(0, Math.round((noon(first).getTime() - mondayOf(noon(todayIso)).getTime()) / (7 * 86400000)));
 }
 
+/** La semana de un día: 0 = esta, 1 = la próxima. */
+export const weekOffsetOfDay = (todayIso: string, iso: string): number =>
+  Math.max(0, Math.round((mondayOf(noon(iso)).getTime() - mondayOf(noon(todayIso)).getTime()) / (7 * 86400000)));
+
 /** Título del periodo, sus fechas, y cómo empieza la frase: «Esta semana tienes…», «En enero tienes…». */
 export function periodName(view: CapacityView, offset: number, days: string[], todayIso: string): { title: string; dates: string; when: string } {
   const [first, last] = [days[0] || todayIso, days[days.length - 1] || todayIso];

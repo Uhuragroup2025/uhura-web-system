@@ -233,7 +233,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
         case 'tareas':
           return 'ver, editar · tareas asignadas';
         case 'horas':
-          return 'ver, registrar · horas propias';
+          return 'ver, cargar · horas propias';
         case 'capacidad':
           return 'ver · disponibilidad personal';
         case 'clientes':
@@ -251,7 +251,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
         case 'tareas':
           return 'ver · tareas asignadas';
         case 'horas':
-          return 'ver, registrar · horas propias';
+          return 'ver, cargar · horas propias';
         case 'capacidad':
           return 'ver · disponibilidad global';
         case 'clientes':

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { groupByNeed, personNeeds, teamPhrase } from './teamNeeds';
+import { groupByNeed, namedTasks, personNeeds, teamPhrase } from './teamNeeds';
 import { periodPhrase } from './periodPhrase';
 
 const late = (id: string, due: string, missingHours: number, overdue = false) => ({ id, due, missingHours, overdue });
@@ -18,17 +18,20 @@ assert.deepEqual(g.help.map((x) => x.name), ['Gabo', 'Dani']);
 assert.deepEqual(g.working.map((x) => x.name), ['Eva', 'Caro']);
 assert.deepEqual(g.idle.map((x) => x.name), ['Fer', 'Ana', 'Beto']);
 
-assert.equal(teamPhrase(0), 'El equipo va bien.');
-assert.equal(teamPhrase(1), '1 persona necesita ayuda.');
-assert.equal(teamPhrase(3), '3 personas necesitan ayuda.');
+assert.equal(teamPhrase(0), 'El equipo va bien');
+assert.equal(teamPhrase(1), '1 persona necesita ayuda');
+assert.equal(teamPhrase(3), '3 personas necesitan ayuda');
+assert.equal(namedTasks([]), '');
+assert.equal(namedTasks(['A']), '«A»');
+assert.equal(namedTasks(['A', 'B', 'C']), '«A» y 2 más');
 
 const n = { logged: 2, pending: 10, free: 9.2, over: 0 };
-assert.equal(periodPhrase('Esta semana', n), 'Esta semana tienes 12 h: 2 h registradas y 10 h por hacer. Te quedan 9 h 12 min libres.');
+assert.equal(periodPhrase('Esta semana', n), 'Esta semana tienes 12 h: 2 h cargadas y 10 h por hacer. Te quedan 9 h 12 min libres.');
 assert.equal(periodPhrase('Esta semana', { ...n, logged: 0 }, 'other'), 'Esta semana tiene 10 h por hacer. Le quedan 9 h 12 min libres.');
 assert.equal(periodPhrase('Esta semana', { ...n, logged: 0, pending: 0 }), 'Esta semana no tienes tareas. Te quedan 9 h 12 min libres.');
-assert.equal(periodPhrase('Esta semana', { ...n, pending: 0, free: 0 }), 'Esta semana llevas 2 h registradas y nada por hacer. Ya no te cabe más.');
-assert.equal(periodPhrase('Esta semana', { ...n, free: 0, over: 3 }), 'Esta semana tienes 12 h: 2 h registradas y 10 h por hacer. Son 3 h más que tu jornada: habla con tu líder para mover o repartir.');
-assert.equal(periodPhrase('Este mes', { ...n, pending: 0, free: 0, closed: true }), 'Este mes llevas 2 h registradas y nada por hacer.');
+assert.equal(periodPhrase('Esta semana', { ...n, pending: 0, free: 0 }), 'Esta semana llevas 2 h cargadas y nada por hacer. Ya no te cabe más.');
+assert.equal(periodPhrase('Esta semana', { ...n, free: 0, over: 3 }), 'Esta semana tienes 12 h: 2 h cargadas y 10 h por hacer. Son 3 h más que tu jornada: habla con tu líder para mover o repartir.');
+assert.equal(periodPhrase('Este mes', { ...n, pending: 0, free: 0, closed: true }), 'Este mes llevas 2 h cargadas y nada por hacer.');
 assert.equal(periodPhrase('Esta semana', { ...n, logged: 0, pending: 0, free: 0, away: true }), 'Esta semana no tienes tareas. No tienes días disponibles en lo que queda.');
 
 console.log('teamNeeds: ok');

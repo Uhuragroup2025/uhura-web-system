@@ -1,6 +1,6 @@
 /** Prueba plana del buscador de arriba (§45): npx tsx src/components/taskflow/tasks/globalSearch.test.ts */
 import type { ProjectSummaryItem, TaskItem } from '../types';
-import { MAX_TASKS, searchEverything } from './globalSearch';
+import { MAX_TASKS, searchEverything, searchSuggestions } from './globalSearch';
 
 let failed = 0;
 const check = (name: string, ok: boolean) => { console.log(`${ok ? 'ok' : 'FALLA'} · ${name}`); if (!ok) failed++; };
@@ -38,6 +38,10 @@ check('propias, después otras y al final las terminadas', find('banners', tasks
 check('encuentra por la persona que la hace', find('laura navidad', tasks).tasks.map((t) => t.id).join() === 't2');
 const many = Array.from({ length: 12 }, (_, i) => task(`m${i}`, `Pieza ${i}`));
 check('muestra un máximo y dice cuántas hay', find('pieza', many).tasks.length === MAX_TASKS && find('pieza', many).totalTasks === 12);
+check('con un tipo elegido muestra más', searchEverything(many, projects, 'pieza', mine, { projects: 20, tasks: 20 }).tasks.length === 12);
+const before = searchSuggestions([task('s1', 'Informe', { dueDate: '2027-01-08', projectId: 'p3', assignee: { name: 'Ana' } as TaskItem['assignee'] }), task('s2', 'Ajena'), task('s3', 'Pauta', { dueDate: '2027-01-05', projectId: 'p1', assignee: { name: 'Ana' } as TaskItem['assignee'] })], projects, mine);
+check('antes de escribir: lo propio por fecha y sus proyectos', before.tasks.map((t) => t.id).join() === 's3,s1' && before.projects.map((p) => p.id).join() === 'p1,p3');
+check('sin tareas propias, los proyectos abiertos', searchSuggestions([], projects, mine).projects.map((p) => p.id).join() === 'p1,p2,p3');
 
 console.log(failed ? `\n${failed} fallaron` : '\nTodo bien');
 if (failed) process.exit(1);

@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import {
-  CheckSquare, ClipboardList, Code2, Compass, Handshake, Lightbulb, MessageCircle, Palette, PenLine, ScanEye, Target, TrendingUp, type LucideIcon
+  CheckSquare, ChevronRight, ClipboardList, Code2, Compass, Handshake, Lightbulb, MessageCircle, Palette, PenLine, Play, ScanEye, Target, TrendingUp, type LucideIcon
 } from 'lucide-react';
 import type { TaskItem } from './types';
 
@@ -67,27 +67,28 @@ export const TaskTile: React.FC<{ task: TaskItem; tone: Tone; review?: boolean }
   return <Tile icon={review ? ScanEye : work.icon} label={review ? 'Revisión' : work.label} tone={tone} />;
 };
 
-/** Grupo con su título: ícono, nombre, total a la derecha y las filas dentro de una tarjeta. */
+/** Grupo con su título: nombre, total a la derecha y las filas dentro de una tarjeta. Sin ícono: lo distingue el tamaño (§61). */
 export const Group: React.FC<{
-  icon: LucideIcon;
   title: string;
   total?: string;
   hint?: string;
   /** Secundario: borde punteado y fondo gris, para lo que no es obligación de hoy. */
   quiet?: boolean;
+  /** Lo que toca ahora: la misma tarjeta, en lila (§51.2). `ring`: acaba de cambiar y resalta. */
+  accent?: boolean;
+  ring?: boolean;
   testId?: string;
   children: React.ReactNode;
-}> = ({ icon: Icon, title, total, hint, quiet, testId, children }) => (
-  <section aria-label={title} data-testid={testId} className="space-y-2.5">
-    <div className="flex items-start gap-2.5">
-      <Icon className="w-5 h-5 mt-0.5 shrink-0 text-[#64748b]" aria-hidden="true" />
+}> = ({ title, total, hint, quiet, accent, ring, testId, children }) => (
+  <section aria-label={title} data-testid={testId} className="space-y-3">
+    <div className="flex items-baseline gap-2.5 px-1">
       <div className="flex-1 min-w-0">
-        <h3 className="text-base font-semibold text-[#0f172a]">{title}</h3>
+        <h3 className={`text-lg leading-6 font-semibold tracking-tight ${accent ? 'text-[#501f92]' : 'text-[#0f172a]'}`}>{title}</h3>
         {hint && <p className="text-sm text-[#475569]">{hint}</p>}
       </div>
       {total && <span className="shrink-0 text-sm text-[#475569]">{total}</span>}
     </div>
-    <ul className={`rounded-2xl border divide-y ${quiet ? 'border-dashed border-[#cbd5e1] bg-[#f8fafc] divide-[#e2e8f0]' : 'border-[#e2e8f0] bg-white divide-[#f1f5f9]'}`}>{children}</ul>
+    <ul className={`rounded-2xl border divide-y ${ring ? 'ring-2 ring-[#8a4dff] animate-in fade-in slide-in-from-bottom-2 duration-300 ' : ''}${accent ? 'border-[#ddd6fe] bg-[#f5f3ff]' : quiet ? 'border-dashed border-[#cbd5e1] bg-[#f8fafc] divide-[#e2e8f0]' : 'border-[#e2e8f0] bg-white divide-[#f1f5f9]'}`}>{children}</ul>
   </section>
 );
 
@@ -96,22 +97,33 @@ export const Row: React.FC<{
   tile: React.ReactNode;
   title: string;
   meta?: React.ReactNode;
-  duration?: string;
+  duration?: React.ReactNode;
   onOpen?: () => void;
   action?: React.ReactNode;
+  /** La acción termina en un botón con fondo: queda alineada con el margen de la tarjeta. */
+  solidAction?: boolean;
   muted?: boolean;
-}> = ({ tile, title, meta, duration, onOpen, action, muted }) => (
-  <li className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 p-3 sm:px-5">
-    <button type="button" onClick={onOpen} className={`flex-1 min-w-0 min-h-11 flex items-center gap-3 text-left cursor-pointer group ${action ? 'basis-full sm:basis-0' : ''}`}>
+  /** Toda la fila abre algo y no hay otra acción: una flecha en lugar de una palabra (§61). */
+  chevron?: boolean;
+  /** Acción pequeña (el botón redondo): se queda al lado también en celular. */
+  inlineAction?: boolean;
+  /** Un solo renglón de contexto; lo que no cabe se lee al abrir. */
+  oneLine?: boolean;
+  /** Qué hace la fila, para los lectores de pantalla. */
+  label?: string;
+}> = ({ tile, title, meta, duration, onOpen, action, solidAction, muted, chevron, inlineAction, oneLine, label }) => (
+  <li className={`flex ${inlineAction ? '' : 'flex-wrap sm:flex-nowrap'} items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:px-5`}>
+    <button type="button" onClick={onOpen} aria-label={label} className={`flex-1 min-w-0 min-h-11 flex items-center gap-3 text-left cursor-pointer group ${action && !inlineAction ? 'basis-full sm:basis-0' : ''}`}>
       {tile}
       <span className="flex-1 min-w-0">
-        <span className={`block text-sm font-medium group-hover:text-[#501f92] ${muted ? 'text-[#475569]' : 'text-[#0f172a]'}`}>{title}</span>
-        {meta && <span className="block text-sm text-[#475569] mt-0.5">{meta}</span>}
+        <span className={`block text-[15px] leading-5 font-medium group-hover:text-[#501f92] ${muted ? 'text-[#475569]' : 'text-[#0f172a]'}`}>{title}</span>
+        {meta && <span className={`block text-[13px] leading-[18px] text-[#5b6779] mt-0.5 ${oneLine ? 'truncate' : ''}`}>{meta}</span>}
       </span>
-      {duration && <span className="shrink-0 text-sm text-[#475569]">{duration}</span>}
+      {duration && <span className="shrink-0 text-[13px] text-[#5b6779]">{duration}</span>}
+      {chevron && <ChevronRight className="w-4 h-4 shrink-0 text-[#94a3b8] group-hover:text-[#501f92]" aria-hidden="true" />}
     </button>
     {/* En celular la acción va debajo del texto, alineada con él, para no partir el nombre de la tarea */}
-    {action && <span className="pl-10 sm:pl-0 sm:-mr-3 shrink-0">{action}</span>}
+    {action && <span className={`sm:pl-0 shrink-0 ${inlineAction ? '' : solidAction ? 'pl-[52px]' : 'pl-10 sm:-mr-3'}`}>{action}</span>}
   </li>
 );
 
@@ -126,5 +138,12 @@ export const RowAction: React.FC<{ onClick: () => void; label: string; children:
     className="shrink-0 h-11 px-3 rounded-xl text-sm font-medium text-[#501f92] hover:bg-[#f5f3ff] disabled:text-[#475569] disabled:bg-transparent inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default"
   >
     {children}
+  </button>
+);
+
+/** Iniciar una tarea que no es la de «Ahora» (§61): un botón redondo, para no repetir la palabra en cada fila. */
+export const PlayAction: React.FC<{ onClick: () => void; title: string; disabled?: boolean }> = ({ onClick, title, disabled }) => (
+  <button type="button" onClick={onClick} disabled={disabled} aria-label={disabled ? `En curso: ${title}` : `Iniciar ${title}`} title={disabled ? 'En curso' : 'Iniciar'} className="relative w-9 h-9 rounded-full bg-[#f5f3ff] hover:bg-[#ede9fe] text-[#501f92] disabled:text-[#94a3b8] flex items-center justify-center cursor-pointer disabled:cursor-default before:absolute before:-inset-1">
+    <Play className="w-3.5 h-3.5 ml-0.5 fill-current" aria-hidden="true" />
   </button>
 );

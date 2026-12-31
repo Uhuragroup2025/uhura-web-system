@@ -705,3 +705,13 @@ textarea.eco-field-dark::selection {
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
 }
+
+/* El chulo al completar una tarea (§66.1). La regla global de «reducir movimiento» lo deja ya dibujado. */
+@keyframes eco-check-pop { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes eco-check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.eco-done-check circle { transform-origin: center; animation: eco-check-pop 0.35s ease-out both; }
+.eco-done-check path { stroke-dasharray: 1; animation: eco-check-draw 0.45s ease-out 0.25s both; }
+
+/* La reunión que empieza (§63.8): late tres veces y queda en lila. Con «reducir movimiento» solo cambia de color. */
+@keyframes eco-meeting-now { 0%, 100% { background-color: #f5f3ff; } 50% { background-color: #ddd6fe; } }
+.eco-meeting-now { animation: eco-meeting-now 1.4s ease-in-out 3; }

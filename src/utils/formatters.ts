@@ -108,6 +108,14 @@ export function formatNearDate(iso: string, todayIso: string): string {
   return `el ${names[new Date(`${iso}T12:00:00`).getDay()]} ${Number(iso.slice(8, 10))}`;
 }
 
+/** Reloj del cronómetro: «12:05» y, desde una hora, «1:02:05». */
+export function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const two = (n: number) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  return `${h > 0 ? `${h}:` : ''}${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
+}
+
 /** Cómo llamar a alguien en un aviso: su primer nombre, o los dos primeros si hay otra persona que se llama igual. */
 export function callName(name: string, everyone: { name: string }[]): string {
   const [first, second] = name.trim().split(/\s+/);

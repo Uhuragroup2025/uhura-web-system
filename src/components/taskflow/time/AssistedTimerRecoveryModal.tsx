@@ -67,7 +67,7 @@ export const AssistedTimerRecoveryModal: React.FC<AssistedTimerRecoveryModalProp
             </div>
             <div>
               <h3 className="font-bold text-sm text-white">Revisión Asistida de Timer</h3>
-              <p className="text-[11px] text-[#94a3b8]">Protección de precisión en tiempo registrado</p>
+              <p className="text-[11px] text-[#94a3b8]">Para que tus horas queden bien cargadas</p>
             </div>
           </div>
           <button
@@ -96,7 +96,7 @@ export const AssistedTimerRecoveryModal: React.FC<AssistedTimerRecoveryModalProp
           {/* Opciones de resolución */}
           <div className="space-y-2.5">
             <label className="text-xs font-bold text-[#334155] uppercase tracking-wide block">
-              ¿Cómo deseas resolver este registro?
+              ¿Qué hacemos con este tiempo?
             </label>
 
             {/* Opción 1: Ajustar a tiempo real trabajado */}
@@ -218,7 +218,7 @@ export const AssistedTimerRecoveryModal: React.FC<AssistedTimerRecoveryModalProp
                   Descartar timer (Fue un error / no hubo trabajo)
                 </span>
                 <p className="text-[#64748b]">
-                  El cronómetro quedó corriendo sin ejecución de tareas. No se guardará ningún registro en la base de datos.
+                  El cronómetro quedó corriendo sin ejecución de tareas. No se cargará nada.
                 </p>
               </div>
             </div>

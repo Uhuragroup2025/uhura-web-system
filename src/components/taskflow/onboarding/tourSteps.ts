@@ -48,13 +48,13 @@ export function buildTourSteps(
       id: 'atencion',
       target: 'midia-atencion',
       title: 'Requiere tu atención',
-      body: 'Lo que depende de ti además de tus tareas: insumos del cliente, bloqueos o alcances. Cada asunto trae el botón para resolverlo.'
+      body: 'Lo que depende de ti además de tus tareas: insumos del cliente, bloqueos o alcances. Toca un asunto para resolverlo.'
     },
     {
       id: 'como-voy',
       target: 'midia-como-voy',
       title: 'Tus horas',
-      body: 'Carga tus horas y, al terminar, dale «Cerrar mi día». La meta es registrar al menos el 80 % de tu jornada. Arriba, en «HOY», siempre ves cuántas llevas.'
+      body: 'Carga tus horas y, al terminar, dale «Cerrar mi día». La meta es cargar al menos el 80 % de tu jornada. Arriba, en «HOY», siempre ves cuántas llevas.'
     },
     {
       id: 'tareas',
@@ -144,19 +144,19 @@ const MODULE_GUIDES = {
         id: 'nueva',
         target: 'tareas-nueva',
         title: 'Nueva tarea',
-        body: 'Crea una tarea dentro de un proyecto y asígnala.'
-      },
-      {
-        id: 'buscar',
-        target: 'tareas-buscar',
-        title: 'Buscar',
-        body: 'Encuentra una tarea por su nombre, el cliente o el proyecto.'
+        body: 'Crea una tarea dentro de un proyecto y asígnala. Si es de varias personas a la vez, elige «Reunión».'
       },
       {
         id: 'estados',
         target: 'tareas-estados',
-        title: 'Estados y proyecto',
-        body: 'Filtra por Activas, En revisión o Completadas, y por proyecto. Las completadas hace más de 7 días solo salen en «Completadas».'
+        title: 'Primero lo que tienes por hacer',
+        body: 'La lista abre en «Activas». Al lado están las que esperan revisión, las completadas y, de último, todas.'
+      },
+      {
+        id: 'proyecto',
+        target: 'tareas-filtros',
+        title: 'Ver un solo proyecto',
+        body: 'Elige el proyecto que quieres mirar. Para encontrar una tarea por su nombre, usa el buscador de arriba.'
       },
       {
         id: 'lista',
@@ -184,7 +184,7 @@ const MODULE_GUIDES = {
         id: 'equipo',
         target: 'capacidad-equipo',
         title: 'La semana del equipo',
-        body: 'Primero ves a quien necesita ayuda y al final a quien puede recibir trabajo. Arrastra una tarea a otro día o a otra persona: le llega el aviso y aparece en su Mi Día. Si te equivocas, toca «Deshacer».'
+        body: 'Arriba ves quién necesita ayuda y por qué: toca a la persona para abrir su semana. Al final está quien puede recibir trabajo. Arrastra una tarea a otro día o a otra persona: le llega el aviso y aparece en su Mi Día. Si te equivocas, toca «Deshacer».'
       },
       {
         id: 'sin-asignar',
@@ -236,7 +236,7 @@ const MODULE_GUIDES = {
         id: 'margen',
         target: 'finanzas-margen',
         title: 'Margen por proyecto',
-        body: 'Lo facturado sin IVA menos el costo de las horas registradas. Nunca muestra el costo de una persona.'
+        body: 'Lo facturado sin IVA menos el costo de las horas cargadas. Nunca muestra el costo de una persona.'
       },
       {
         id: 'clientes',
@@ -462,7 +462,7 @@ const MODULE_GUIDES = {
         id: 'racha',
         target: 'colonia-racha',
         title: 'Racha del equipo',
-        body: 'Días seguidos en que todo el equipo registró al menos el 80 % de su jornada. Nunca dice quién falta, y puedes aplaudir a quien lleva una buena racha.'
+        body: 'Días seguidos en que todo el equipo cargó al menos el 80 % de su jornada. Nunca dice quién falta, y puedes aplaudir a quien lleva una buena racha.'
       },
       {
         id: 'fichas',

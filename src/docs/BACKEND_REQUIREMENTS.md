@@ -551,7 +551,7 @@ Para no bloquear New Business cuando la app privada de HubSpot esté caída o si
 |---|---|---|---|
 | **Responsable de ejecución** | `assignee_id`, `collaborators` o `assignee_allocations` | «Qué tengo que hacer hoy» (Mi Día) y «Mis tareas» | Normal: cuenta en pendientes, prioridad y capacidad |
 | **Revisor** | Tarea en `Review` y el usuario está en `task_reviewers` (§33.4); si la tarea no tiene, el revisor por defecto del proyecto; si no, `project.lead_user_id` | Mi Día y «Mis tareas» | Normal |
-| **Seguidor** | `followers` | «Siguiendo» (Mi Día plegado y pestaña en Tareas) | **Sin urgencia**: no suma a pendientes, contadores de atención, capacidad ni alertas |
+| **Seguidor** | `followers` | «Siguiendo» (pestaña en Tareas; ya no sale en Mi Día, §69.4) | **Sin urgencia**: no suma a pendientes, contadores de atención, capacidad ni alertas |
 | Ninguna | — | No aparece | — |
 
 * **Mi Día · «Qué tengo que hacer hoy»** devuelve solo lo que **el cronograma pone para hoy**: tareas donde el usuario es responsable de ejecución con `scheduled_date == hoy` o `due_date == hoy`, **ventana en curso** (`scheduled_date <= hoy <= due_date`, no completada) o vencidas sin completar; las que le toca revisar; y la tarea con su timer activo. **Ningún nivel de acceso** (tampoco `leader` ni `system_admin`) recibe aquí revisiones de proyectos ajenos.
@@ -733,7 +733,7 @@ Especificación funcional en `ORBIT_PRODUCT_STATUS.md` §11.5 y §11.5.1.
 ### 20.2 Sincronización
 * Mecanismo a criterio de Indunova (notificaciones push o tarea periódica). Idempotente por `external_calendar_event_id`: re-sincronizar no duplica ausencias.
 * **Asociación a la persona:** por el correo del invitado (`attendee.email` = `users.email`). Si no hay coincidencia única, el evento se guarda en `calendar_unmatched_events` (`external_event_id`, `title`, `start_date`, `end_date`, `all_day`, `reason`, `status` = `pending` | `resolved` | `ignored`) y **no** descuenta capacidad hasta que `system_admin` lo asocie.
-* **Tipo e impacto por título:** «Vacaciones» → `vacation`, «Incapacidad» → `sick_leave`, «Permiso» → `personal_leave` (8 h/día); «Medio día» → `personal_leave` 4 h/día; otro → `other` 8 h/día. Reglas configurables en backend. **Cambio del 23 Dic 2026 (§41.8):** «otro» ya no descuenta hasta que alguien lo confirme.
+* **Tipo e impacto por título:** «Vacaciones» → `vacation`, «Incapacidad» → `sick_leave`, «Permiso» → `personal_leave` (8 h/día); «Medio día» → `personal_leave` 4 h/día; otro → `other` 8 h/día. Reglas configurables en backend. **Cambio del 23 Dic 2026 (§41.8):** «otro» ya no descuenta hasta que alguien lo confirme. **Cambio del 29 Dic 2026 (§56.1):** un permiso con hora descuenta solo esas horas.
 * Evento cancelado o eliminado en el calendario → `TeamAbsenceEvent.status = 'cancelled'` (sin borrado físico).
 * Fechas en día civil (sin corrimientos por zona horaria).
 
@@ -841,8 +841,9 @@ Las notificaciones in-app siguen siendo la fuente principal; el correo y Google 
 ## 27. Métricas de la ficha del cliente (07 Nov 2026)
 Especificación en `ORBIT_PRODUCT_STATUS.md` §9.4; lógica de referencia en `src/components/taskflow/clientMetrics.ts`.
 * **Todo calculado, nada fijo:** proyectos (total, activos, cerrados), valor vendido (suma de `sold_value_cop`), margen promedio (proyectos cerrados con margen real), salud por dimensión y salud general. No persistir `projects_count`, `average_margin_percent`, `billed_cop`, `receivable_cop`, `health_status` ni `behavior` como valores editables; si se guardan, que sea como caché recalculada.
-* **Facturado y por cobrar:** solo cuando exista la integración con Alegra (§ Módulo 10). Mientras tanto la API devuelve `null` y la UI muestra «Pendiente de la integración con facturación».
+* **Facturado y por cobrar:** solo cuando exista la integración con Alegra (§ Módulo 10). La integración ya está en producción. Sin facturas para sus NIT, la API devuelve `null`. Cartera: §59.2.
 * **Salud general:** requiere al menos 2 dimensiones con datos; si no, `null` («Sin datos suficientes»). Mismo cálculo para la ficha y la lista de clientes.
+* **Cómo se ve la ficha hoy:** §59 (en evaluación; no se construye todavía).
 * Endpoint sugerido: `GET /api/clients/{id}/metrics` y, para la lista, las mismas métricas resumidas en `GET /api/clients`.
 
 ## 28. Ronda 2 de mejoras del prototipo (10 Nov 2026)
@@ -1062,9 +1063,9 @@ Salen de la presentación de ECO a Dirección y RR. HH. y de la prueba con «PRU
 
 | Tiempo | Dónde |
 |---|---|
-| Comité operativo, weekly general, 1:1, dailies | Proyecto interno **«Rituales del equipo»** (una tarea recurrente por ritual) |
+| Comité operativo, weekly general, 1:1, dailies | Proyecto interno **«Rituales del equipo»**, como reuniones y no como tareas (§56.7) |
 | Reuniones con leads o prospectos, aun sin HubSpot o si resultan «lead basura» | **«New Business · Prospección»** (tarea general); cuando ya existe la oportunidad, su tarea de scoping |
-| Innovación, ECO, formación, retos al equipo | **«Innovación y retos»** |
+| Innovación, ECO, formación, retos al equipo | **«Rituales del equipo»** (un solo proyecto interno, 29 Dic 2026; antes «Innovación y retos», aparte) |
 
 > **14 Dic 2026 (§37.2):** una reunión de equipo o una capacitación conjunta se crea una sola vez con todos los participantes (o «Todo el equipo»). No es una ausencia: es tiempo de trabajo que se registra.
 
@@ -1155,7 +1156,7 @@ Salen de la presentación de ECO a Dirección y RR. HH. y de la prueba con «PRU
 ### 31.9 Insumo recibido tarde y rondas adicionales del cliente (19 Nov 2026)
 
 **Insumo recibido tarde (implementado en el prototipo):**
-* «Marcar recibido» guarda `received_at`. Si el insumo **bloquea**, su fecha acordada ya pasó y la recepción **corre** la fase (es decir, la fase ya debía haber empezado), ECO pregunta «Este insumo llegó tarde».
+* «Marcar recibido» guarda `received_at`. Si el insumo **bloquea**, su fecha acordada ya pasó y la recepción **corre** la fase (es decir, la fase ya debía haber empezado), ECO pregunta «Este insumo llegó tarde». (Cómo se pregunta hoy: §57.6.)
   * Muestra los días hábiles de retraso y qué se corre: presentaciones y entrega final, antes → después.
 * **Recalcular cronograma:**
   * marca `dependency.shifts_schedule = true`: la fase no empieza antes del día hábil siguiente a la recepción;
@@ -1245,7 +1246,7 @@ Verificado con casos de cálculo: landing de 2 y 3 semanas, sitio web de 8 seman
 * **Producción total = semanas del alcance × 5 días hábiles, siempre que quepa.** Incluye el trabajo, el QA interno y los ajustes internos, que son tareas. Solo el QA del cliente se suma aparte.
   * Ejemplo: 1 semana = 5 días de producción + 3 días de QA del cliente = 8 días hábiles; desde el 23 de noviembre, la entrega cae el 2 de diciembre.
 * **Editar presentaciones** (agregar, quitar, cambiar días de ajustes o mover de fase) no cambia el total de producción. Lo que sobra o falta se compensa en la fase con más producción (`rebalanceToTarget`).
-* **Si no cabe**, se avisa en el modal en vez de alargar en silencio: «No cabe en N semanas: F fases (mínimo 1 día cada una) y sus ajustes necesitan al menos M días. Sube las semanas o quita presentaciones». El mínimo es 1 día por fase más los días de ajustes.
+* **Si no cabe**, se avisa en el modal en vez de alargar en silencio: «En N semanas caben X días de producción y este plan necesita Y. Sube las semanas o quita aprobaciones» (texto corregido el 30 Dic: antes mostraba un mínimo que podía ser menor que los días disponibles). El mínimo es 1 día por fase más los días de ajustes.
 * **Alcance corto por defecto:** si las presentaciones sugeridas no caben (p. ej. landing de 1 semana), ECO deja solo la presentación final, con 1 día de ajustes (o 0 si aun así no cabe).
 * El resumen dice «Producción X de Y (N semanas, incluye QA interno y ajustes) + QA del cliente Z = T días hábiles».
 * **Cambios hechos a propósito en «Cronograma y acuerdos»** después del kickoff (mover una presentación más tarde, extender una fase) sí pueden pasar del alcance: quedan como forecast frente a la línea base.
@@ -1419,7 +1420,7 @@ Verificado en el prototipo:
 |---|---|---|---|
 | Por hacer | «Iniciar tarea» (también se inicia sola al arrancar el cronómetro o comentar) | — (sin botón ni texto; cambio del 27 Nov 2026, ver §34.19 punto 6) | — |
 | En proceso | «Entregar →» (con revisión) o «Terminar» (sin revisión) | — ; si ya pidió ajustes: «Esperando ajustes de {Nombre}» | — |
-| En revisión | — | «Devolver» y «Aprobar y completar» (nombres de producción, §55.3) | «Esperando a {revisores}» |
+| En revisión | — | «Devolver», «Enviar al cliente» (§70) y «Aprobar y completar» (nombres de producción, §55.3) | «Esperando a {revisores}» |
 | Terminada | «Reabrir» | «Reabrir» | — |
 
 * El banner dice quién la hace y quién revisa: «La hace Laura · revisa Paola» / «sin revisión» / «Aprobada por Paola».
@@ -1442,7 +1443,15 @@ Verificado en el prototipo:
 * En la tarea el campo se llama **«Revisa»**. El Project Lead **sale de la tarea**: vive en el proyecto, donde responde por bloqueos, insumos y desvíos.
 * **Tres niveles:** (1) automático: al crearse la tarea la revisa el revisor por defecto del proyecto (`projects.default_reviewer_id`; si es nulo, el líder); (2) por proyecto: el líder o Dirección cambian «Revisa por defecto» y se actualizan las tareas abiertas que no se cambiaron a mano; (3) por tarea, para excepciones.
 * **Quién cambia qué:** quien hace la tarea puede **sumar** revisores, no quitarlos. Quitar revisores o poner **«Sin revisión»** (`requires_review = false`) solo lo hacen el líder del proyecto o Dirección.
-* **Revisor ausente:** si todos los revisores tienen una ausencia activa hoy (§20), la tarea dice «{Nombre} no está hasta el {fecha}» y ECO sugiere a otra persona (primero el líder del proyecto; si también falta, alguien del mismo rol). El líder o Dirección lo aplican con un clic; los demás ven «ECO le avisó al líder del proyecto».
+* **Revisor ausente (cambia el 30 Dic 2026):** ECO avisa solo si ninguna de las personas que revisan estará **el día de la revisión**: el día de la entrega o, si ya se entregó o está vencida, hoy. Antes miraba solo el día de hoy.
+  * No avisa si la tarea está «Sin revisión», si ya terminó, si la entrega cae después del regreso, ni por un permiso de unas horas (§56).
+  * **A quién sugiere**, en este orden: el líder del proyecto, el líder directo de quien no está, alguien del mismo rol y Dirección. Nunca a quien hace la tarea o colabora en ella, ni a quien tampoco estará ese día.
+  * **«Reemplazar por {Nombre}» reemplaza, no suma.** Mientras dura la ausencia, los avisos y Mi Día le llegan solo a quien reemplaza. Al día siguiente de terminar la ausencia, la revisión vuelve sola a quien la tenía. Si la entrega se corre a después del regreso, también.
+  * La tarea dice «En reemplazo de {Nombre} hasta el {fecha}», con «Quitar reemplazo». Lo ponen y lo quitan el líder del proyecto o Dirección. «Sumar otro revisor» sigue aparte y no quita el reemplazo; elegir a mano otra lista de revisores, sí.
+  * Dato nuevo en la tarea: `review_cover` = `{ user_id, covers_user_ids[], until }`. No toca `task_reviewers`. `PUT /api/tasks/{id}/review-cover` y `DELETE` para quitarlo; los dos quedan en el historial.
+  * **En producción (tarea T-986, 30 Dic 2026):** «Aplicar» suma a la persona en vez de reemplazar, sugirió a quien hace la tarea, y avisó aunque la tarea no pide revisión y se entrega después del regreso.
+  * **Para probar:** (1) entrega dentro de la ausencia: avisa; (2) entrega después del regreso: no avisa; (3) «Sin revisión»: no avisa; (4) reemplazar y entregar: le llega solo a quien reemplaza; (5) termina la ausencia sin aprobarla: le sale otra vez a quien revisaba.
+  * Prototipo: `tasks/reviewerCover.ts` (la regla y su prueba), `auth/taskVisibility.ts` (`taskReviewers`, `reviewDay`) y `TaskDetailModal.tsx`. Ejemplo: «Diseño de la guía de bienvenida», en «Rituales del equipo»; la ausencia es inventada.
 * **Migración:** `reviewer_id` actual pasa a una fila de `task_reviewers` (`is_manual = true`).
 * `PUT /api/projects/{id}/default-reviewer` → `{ user_id }` (solo líder del proyecto o Dirección). `PUT /api/tasks/{id}/reviewers` → `{ user_ids[] }`.
 
@@ -1560,6 +1569,7 @@ Reportado en producción: la responsable del alcance marcó el alcance listo, la
 | Alcance actualizado después de cotizar (`scope_update_notice`) | No | Sí |
 | `proposal_sent`, `negotiation`, `won`, `lost`, `converted` | No | No |
 
+* **Dirección** ve además lo que está frenado en los negocios de otros (§57.4).
 * Cuando **cualquier** responsable del alcance pulsa «Marcar alcance listo», la oportunidad sale del «Mi Día» de **todos** los responsables del alcance.
 * Si una persona es responsable del alcance **y** comercial en la misma oportunidad, la sigue viendo hasta que se cotice.
 * **Tarea de preventa:** se cierra al marcar el alcance listo (o al cerrarse el negocio) y **se reabre** si Comercial pide un ajuste de alcance (la oportunidad vuelve a `quoting`). Su texto de plazo dice «Plazo del alcance: ~36 h hábiles» (antes «SLA ~36h handoff», §34.8).
@@ -1684,7 +1694,7 @@ En Capacidad no hay forma de ver las semanas siguientes, y a la persona asignada
 * Prototipo: `TaskFlowPrototype.tsx` (`notifyAssignment`) y `TaskflowHeader.tsx` (filtro por destinatario).
 
 **4. Una sola «Nueva tarea» (mejora de consistencia)**
-* La tarea que se crea dentro del proyecto (botón «+ Tarea» de un entregable) usa el mismo modal que «Nueva tarea» de Tareas: encabezado morado, mismo orden y mismos nombres (Cliente y proyecto · Elige el entregable · Título de la tarea · Colaborador (ejecuta) y Rol cotizado · Horas cotizadas · Prioridad · Inicio · Fecha límite). Dentro del proyecto, el cliente y el proyecto ya vienen dados y no se editan.
+* **Regla vigente: §69.3** (es la misma ventana, no dos iguales). La tarea que se crea dentro del proyecto (botón «+ Tarea» de un entregable) usa el mismo modal que «Nueva tarea» de Tareas: encabezado morado, mismo orden y mismos nombres (Cliente y proyecto · Elige el entregable · Título de la tarea · Colaborador (ejecuta) y Rol cotizado · Horas cotizadas · Prioridad · Inicio · Fecha límite). Dentro del proyecto, el cliente y el proyecto ya vienen dados y no se editan.
 * Ya no se ofrece «+ Asignar múltiples personas»: **una tarea, un rol, una persona** (si la hacen dos roles, se separan en dos tareas al cotizar). Las tareas antiguas con varias personas se muestran con el aviso y la opción «Dejar una sola persona».
 * Crear o reasignar una tarea desde el proyecto también envía el aviso de asignación del punto 3.
 
@@ -1710,8 +1720,8 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 **Por qué:** una fecha de entrega no es el día en que se hace la tarea. Si la persona tiene espacio antes, la tarea se le agenda antes. Y una tarea urgente debe pasar delante de una que tiene más margen. Antes cada tarea llenaba la jornada desde su inicio sin mirar las demás: si un día estaba lleno, igual se apilaba ahí (sobrecarga falsa) y la prioridad no movía nada.
 
 **Reglas (en orden)**
-1. **Orden:** primero lo más prioritario (Urgente → Alta → Media → Baja). A igual prioridad, la que se entrega antes; luego la que empieza antes.
-2. **Primeros días con espacio:** cada tarea ocupa los primeros días con espacio entre su inicio (o hoy, si ya empezó) y su entrega, contando todas las tareas de la persona en todos sus proyectos. Se llena hasta el **80 %** (§34.33; antes 85 %) de la jornada (el 15 % es para chats, correos y reuniones). *Actualizado el 28 Nov 2026 (§34.29): ya no se sigue hasta el 100 %; si no cabe al 85 %, es «no cabe».*
+1. **Orden** *(actualizado el 30 Dic 2026, §58.2)*: primero lo vencido, sin importar su prioridad; después lo más prioritario (Urgente → Alta → Media → Baja). A igual prioridad, la que se entrega antes; luego la que empieza antes.
+2. **Primeros días con espacio:** cada tarea ocupa los primeros días con espacio entre su inicio (o hoy, si ya empezó) y su entrega, contando todas las tareas de la persona en todos sus proyectos. Se llena hasta el **80 %** (§34.33; antes 85 %) de la jornada (el 15 % es para chats, correos y reuniones). *Actualizado el 28 Nov 2026 (§34.29): ya no se sigue hasta el 100 %; si no cabe al 85 %, es «no cabe».* **Cambió el 30 Dic 2026 (§71): lo que no cupo al 80 % usa el resto de la jornada, y solo lo que pasa del 100 % es «no cabe».**
 3. **La entrega es el límite:** nunca se agenda después de la entrega. Si no cabe, lo que falta queda en el día de entrega y la tarea se marca «no cabe antes de la entrega».
 4. **Vencidas:** se agendan desde hoy y se marcan.
 5. **Horas que faltan:** se agenda lo que falta (horas de la tarea − horas ya cargadas). Las terminadas quedan donde estaban, como historia.
@@ -1758,7 +1768,7 @@ Aplica a todo lugar donde se crea una tarea (Tareas › «Nueva tarea» y Proyec
 ### 34.22 Eliminar un entregable: debe desaparecer (error del prototipo, 27 Nov 2026)
 * **Pasaba:** al eliminar un entregable (ícono de basura → «Eliminar entregable»), el entregable no desaparecía. Se guardaba el proyecto sin el entregable y, enseguida, otro guardado (el de las tareas) lo volvía a poner con una copia vieja del proyecto.
 * **Debe ser:** eliminar el entregable y sus tareas es **una sola operación** (`DELETE /api/projects/{id}/deliverables/{del_id}`), que borra el entregable y sus tareas sin horas y, en un proyecto único iniciado, recalcula las fechas de los demás. Lo mismo al eliminar una tarea que obliga a recalcular el cronograma.
-* Reglas que se mantienen: solo el comité operativo puede eliminar entregables; si alguna tarea del entregable tiene horas registradas, no se puede eliminar («se perdería el registro de tiempo»).
+* Reglas que se mantienen: solo el comité operativo puede eliminar entregables; si alguna tarea del entregable tiene horas registradas, no se puede eliminar («se perdería el registro de tiempo»). **Desde el 30 Dic 2026** tampoco si tiene reuniones con tiempo cargado o tareas en otro mes del fee: se revisan todos los meses, no solo el que se ve.
 * **Aceptación:** crear un entregable sin tareas, en un fee mensual y en un proyecto único, y eliminarlo → desaparece de la lista y no vuelve al recargar.
 * Prototipo: `projects/ProjectTasksTab.tsx` (`confirmDeleteDeliverable`, `confirmDeleteTask`) y `ProjectsView.tsx` (`onUpdateTasks` con `projectPatch`).
 
@@ -1800,7 +1810,7 @@ Para que no haya diferencias de interpretación, este es el comportamiento exact
 **2. «No te cabe antes del {fecha}» (§34.20)**
 | Pregunta | Respuesta |
 |---|---|
-| ¿A quién le llega? | A **la persona** a la que no le cabe la tarea («No te cabe antes del {fecha} · faltan N h») y a **quien lidera el proyecto** de esa tarea («A {Nombre} no le cabe antes del {fecha} · faltan N h»). A nadie más. |
+| ¿A quién le llega? | A **la persona** a la que no le cabe la tarea («No te cabe antes del {fecha} · faltan N h») y a **quien lidera el proyecto** de esa tarea («A {Nombre} no le cabe antes del {fecha} · faltan N h»). A nadie más. **Cambió el 30 Dic 2026 (§71): al colaborador ya no le llega; le llega a su líder directo.** |
 | ¿Por dónde? | En Mi Día, en «¿Qué requiere mi atención?», con «Mover fecha o avisar» (persona) o «Reasignar o mover» (líder), que abren la tarea. **No** va a la campana. |
 | ¿Cuándo? | Apenas la agenda calcula que la tarea ya no alcanza antes de su fecha límite: al crear o mover una tarea más prioritaria o que se entrega antes, al cambiar horas o fechas, por una ausencia, o porque espera a otra tarea que termina después. Desaparece sola cuando vuelve a caber. |
 | ¿Y al crear la tarea? | Quien la crea ve en el formulario «Cabe, pero se corre otra tarea de {Nombre}» o «{Nombre} no tiene espacio antes del {fecha}», con «Sugerencia:» de otras personas del rol (§34.19 punto 5). |
@@ -1879,7 +1889,7 @@ Revisión de las tarjetas de «Mi Capacidad» y «Organización» al cambiar ent
 
 ### 34.29 ECO agenda hasta el 80 % de la jornada real, en todo (actualizado el 30 Nov 2026)
 Cambia la regla 2 de §34.20. Un solo valor global: `PLANNING_RATIO = 0,8` sobre la jornada real de 40 h a la semana (8 h × 80 % = 6,4 h por día; 32 h a la semana entre todos los proyectos). Antes era 85 % sobre 42 h.
-* **Agenda de cada persona:** llena cada día hasta el 80 %. El resto queda para coordinación, seguimiento e imprevistos y **no se usa**: si no cabe antes de la entrega, es «no cabe» (aviso a la persona y a quien lidera, §34.20 regla 3).
+* **Agenda de cada persona:** llena cada día hasta el 80 %. El resto queda para coordinación, seguimiento e imprevistos y **no se usa**: si no cabe antes de la entrega, es «no cabe» (aviso a la persona y a quien lidera, §34.20 regla 3). **Cambió el 30 Dic 2026: ver §71.**
 * **Cronograma de «Iniciar proyecto»:** el día de trabajo se elige con 6,4 h por día. Al convertir una propuesta ganada en proyecto se conservan todas las horas cotizadas y se reparten en el cronograma de cada persona.
 * **Festivos:** ajustan el cronograma (no son días hábiles), no el costo por hora.
 * **Sugerencias de persona** (al crear una tarea y en el proyecto): «N h libres» = 80 % de la jornada − lo agendado, redondeado por día.
@@ -2022,7 +2032,10 @@ Hasta tener credenciales sigue vigente el stub honesto de §17.2 (sin datos simu
 **5. Cómo se ve en el prototipo (rama `uhura/alegra-2026-12-01`)**
 * **Usuarios › Integraciones › Alegra** (administración): estado de la conexión, última sincronización, «Sincronizar ahora» y «Por conciliar»: NIT sin cliente en ECO («Unir con el cliente…») y facturas sin código de proyecto («Asignar al proyecto…»). Al unir un NIT, sus facturas desde que ECO está en uso piden proyecto.
 * **Dirección y Finanzas:** el cumplimiento del mes y del año se calcula con lo **facturado en Alegra**; al lado, vendido del mes (indicador), por cobrar y cuántos documentos hay por conciliar.
-* **Ficha del cliente:** facturado 2026, 2025 y por cobrar; tabla de facturas con proyecto, «Histórico» (antes de ECO) o «Por conciliar».
+* **Ficha del cliente:** facturado 2026, 2025 y por cobrar; las facturas van **agrupadas por proyecto** (30 Dic 2026, pedido por Pao), porque un cliente puede tener varios proyectos facturados.
+  * Cada grupo trae el nombre del proyecto (abre el proyecto), lo facturado sin IVA y lo que falta por cobrar con IVA. Debajo, sus facturas, de la más reciente a la más antigua.
+  * Primero los proyectos. Después: «Otros proyectos de este cliente» (la persona no puede abrirlos, §39.4; no se muestra el nombre), «Sin proyecto asignado» (Administración las asigna en Integraciones › Alegra) y «Antes de ECO».
+  * Cada factura sale una sola vez y la suma de los grupos es lo facturado al cliente. Una anulada se ve tachada y no suma.
 * **Resumen del proyecto** (no lo ven colaboradores): valor vendido o fee, facturado, por cobrar, **ejecutado no facturado** y fechas de facturación (hitos) con su estado: facturado (número), próximo, se factura hoy o sin facturar con fecha pasada.
 * Reglas del prototipo: facturado = subtotal sin IVA; por cobrar = total con IVA menos pagos de las abiertas; anuladas no cuentan; notas crédito restan; USD × TRM de la factura. Ejecutado (proyecto único) = valor vendido × horas ejecutadas ÷ cotizadas (máx. 100 %); ejecutado (fee) = fee × meses transcurridos del contrato, sin pasar de su fecha de fin (un mes después del fin solo cuenta si el contrato se renueva), menos las notas crédito del proyecto (ajustes por lo no entregado). Ejecutado no facturado = ejecutado − facturado.
 * Prototipo: `billing/alegraBilling.ts` (datos de ejemplo y reglas), `billing/AlegraIntegrationCard.tsx`, `billing/ProjectBillingCard.tsx`, `DireccionFinanzasView.tsx`, `ClientDetailView.tsx`. En producción no hay datos de ejemplo: sin conexión, el stub de §17.2.
@@ -2476,6 +2489,8 @@ Producción usa sus propios permisos por nivel: la lista sale de lo que cada per
 
 ### 37.2 Tareas con varios participantes en proyectos internos
 
+> **Cambió el 30 Dic 2026 (§60.4):** lo que hacen varias personas a la vez es una **reunión**, en cualquier proyecto. Una tarea tiene siempre una sola persona. Lo que sigue queda como historia; las tareas ya creadas así se conservan.
+
 **Para qué:** una capacitación, una reunión de equipo (por ejemplo, la de fin de año) o una sesión de innovación la hacen varias personas a la vez. Antes había que crear la tarea y duplicarla persona por persona.
 
 **Cómo funciona:**
@@ -2488,7 +2503,7 @@ Producción usa sus propios permisos por nivel: la lista sale de lo que cada per
 
 **Reglas:**
 
-* Una reunión de equipo o una capacitación **no es una ausencia**. Es tiempo de trabajo, y se registra en el proyecto interno («Rituales del equipo» o «Innovación y retos», §31.3). En Integraciones › Google Calendar, ese evento se **ignora**: asociarlo a alguien le descontaría el día como ausencia. Así el tiempo de gestión queda medido para la revisión del 80 % de marzo de 2027.
+* Una reunión de equipo o una capacitación **no es una ausencia**. Es tiempo de trabajo, y se registra en el proyecto interno («Rituales del equipo», §31.3). En Integraciones › Google Calendar, ese evento se **ignora**: asociarlo a alguien le descontaría el día como ausencia. Así el tiempo de gestión queda medido para la revisión del 80 % de marzo de 2027.
 * Un día en que **nadie trabaja** (día libre de la empresa) no va aquí: va en Sistema › Festivos.
 * «Todo el equipo» = las personas activas que pueden ejecutar tareas. No incluye usuarios de prueba ni personas de Indunova (§37.1).
 
@@ -2668,7 +2683,7 @@ Decidido por Pao el 15 Dic. Caso: Comercial crea el proyecto con la bolsa genera
 
 **4. Exceso: solo en la salud del proyecto, sin notificaciones**
 * No se avisa a nadie al crear la tarea.
-* Motor de salud: nueva regla **G-A9 (Atención)**, «Horas X % · Avance Y % · Digital Designer pasa su bolsa por 4 h (46 h de 42 h)» o «… tiene N h en tareas sin horas aprobadas». Solo aplica si ninguna otra regla se activó. Si ya hay otro motivo, el exceso va como motivo secundario. En fee se mide el ciclo actual.
+* **Cambió el 29 Dic 2026 (§57): el exceso por rol ya no cambia la salud del proyecto; es un ajuste del plan.** Lo que sigue describe la regla anterior. Motor de salud: nueva regla **G-A9 (Atención)**, «Horas X % · Avance Y % · Digital Designer pasa su bolsa por 4 h (46 h de 42 h)» o «… tiene N h en tareas sin horas aprobadas». Solo aplica si ninguna otra regla se activó. Si ya hay otro motivo, el exceso va como motivo secundario. En fee se mide el ciclo actual.
 * En la lista de Proyectos, el proyecto pasa a amarillo («En riesgo / atención») con la nota del rol.
 
 **5. Matriz Horas por Rol**
@@ -2689,7 +2704,7 @@ Decidido por Pao el 15 Dic. Caso: Comercial crea el proyecto con la bolsa genera
 **Backend**
 * Sin cambios de modelo: se usan `deliverable.role_budgets`, `task.budgeted_role`, `task.cycle_key` y los registros de tiempo.
 * Hay que exponer por proyecto (y en fee, por ciclo) el planeado y la bolsa de cada rol, para el medidor y la Matriz.
-* La regla G-A9 se suma al motor de salud.
+* ~~La regla G-A9 se suma al motor de salud.~~ Reemplazada por §57.
 * El umbral del ámbar (90 %) es un valor de configuración.
 
 Prototipo: `tasks/roleBag.ts` (reglas), `projects/ProjectTasksTab.tsx` (medidor), `ProjectsView.tsx` (Matriz y salud en la lista), `health/projectHealthEngine.ts` (G-A9), `TaskDetailModal.tsx` (actividad).
@@ -2982,10 +2997,10 @@ Acuerdo de Ana (Dirección) del 3 Dic 2026, con copia a Laura (Administración).
 
 | Qué | Regla |
 |---|---|
-| Dónde se carga | Ana pidió que el tiempo de gestión (correos, reuniones) se cargue a los **proyectos internos** (§31.3). **Cuentan como gestión** (Ana, confirmado por Pao el 16 Dic): las reuniones de equipo en «Rituales del equipo» (§37.2), lo **administrativo** (Administrativo, Finanzas, RR. HH.; en producción hoy «Gerencia UHURA») e **«Innovación y retos»**. |
+| Dónde se carga | Ana pidió que el tiempo de gestión (correos, reuniones) se cargue a los **proyectos internos** (§31.3). **Cuentan como gestión** (Ana, confirmado por Pao el 16 Dic): las reuniones de equipo, las capacitaciones y la innovación en **«Rituales del equipo»** (un solo proyecto, 29 Dic 2026; §37.2), y lo **administrativo** (Administrativo, Finanzas, RR. HH.; en producción hoy «Gerencia UHURA»). |
 | Indicador | Horas registradas en los proyectos internos de gestión ÷ horas registradas en total, por mes, por persona y para todo el equipo. Meta: **menos del 15 %**. |
 | No cuentan | «New Business · Prospección» (en producción hoy «APOYO NEW BUSINESS»), que es trabajo comercial, y los seguimientos de un cliente, que se cargan al proyecto de ese cliente («Gestión y seguimiento con el cliente», §31.3). ⚠ Si Ana dice otra cosa, se ajusta. |
-| Antes del 1 Ene 2027 | Producción todavía no tiene el proyecto interno «Rituales del equipo» ni «Innovación y retos» (revisado el 16 Dic). Hay que crearlos para que el tiempo se cargue ahí desde enero. |
+| Desde enero de 2027 | El tiempo se carga en «Rituales del equipo», ya creado en producción (29 Dic). |
 
 **3. Costo de la holgura (pedido de Ana para Dirección y Finanzas)**
 
@@ -3063,6 +3078,13 @@ Funciona como Drive: se comparte la carpeta o solo un archivo.
 | Relación con clientes | Donde es Responsable de cliente o responsable del proyecto | En esos mismos |
 | Administrativa | Todos, en solo lectura (no cambia) | No |
 | Colaboradores | Donde son responsables, en solo lectura | Sus tareas, como antes |
+
+**Fechas e inicio de un proyecto (confirmado por Pao, 30 Dic 2026)**
+
+* En un fee, Comercial pone la entrega al cliente y el líder, las fechas internas. Es quién lo propone, **no un permiso**.
+* **Los líderes responsables del proyecto, Comercial y Dirección pueden los tres** cambiar inicio y entrega de las tareas y del proyecto, iniciar el proyecto y preparar el mes. Admin de sistema también.
+* Cada cambio queda en el historial con quién lo hizo y le avisa a quien hace la tarea (§67).
+* Iniciar un proyecto no mueve las fechas que alguien ya puso (#243).
 
 **Campo «Responsables del proyecto»**
 * Varias personas activas de cualquier nivel. Obligatorio: al menos una.
@@ -3159,7 +3181,7 @@ Probado por Pao en producción el 22 Dic con una colaboradora.
 
 ### 40.5 Cambiar la bolsa de horas con el proyecto en curso (propuesta, por confirmar en producción)
 
-> **29 Dic 2026:** el prototipo ya la cambia desde «Editar proyecto» y respeta los meses cerrados (§54.3). Siguen como propuesta: elegir «el próximo mes», el historial con motivo y editar las horas por rol.
+> **29 Dic 2026:** el prototipo ya la cambia desde «Editar proyecto» y respeta los meses cerrados (§54.3). Siguen como propuesta: elegir «el próximo mes» y el historial con motivo. Editar las horas por rol en cualquier momento ya está aprobado (§56.2).
 
 * En **Editar proyecto** se cambian las horas vendidas, las horas por rol y las no facturables, en cualquier momento. Lo hace quien puede editar el proyecto (§39.4).
 * **Fee:** se elige desde qué mes aplica («este mes» o «el próximo»). Los meses cerrados no cambian.
@@ -3261,7 +3283,7 @@ Prototipo: `ClientArchiveDialog.tsx`, `ClientsView.tsx`, `ClientDetailView.tsx` 
 * Al volver a la pestaña se pone al día de una vez. Lo que vale es lo que guarda el servidor.
 * Iniciar, pausar y reanudar se ven igual, y al tiempo, en el detalle de la tarea, el encabezado y las listas, sin recargar.
 * Pausar, reanudar o registrar deja a la persona donde estaba. La dirección de regreso nunca es la de una acción (`/timer/iniciar/{id}/`).
-* Lo que dice el botón «Registrar X» es lo que se guarda, aunque la ventana quede abierta un rato.
+* Lo que dice el botón «Cargar X» es lo que se guarda, aunque la ventana quede abierta un rato.
 
 **El tiempo se lee en horas y minutos**
 * Lo que una persona cargó, lo ejecutado y lo disponible de una tarea se muestran como «8 min» o «1 h 25 min», no como «0.14h» ni «1.42h». Entre 0 y medio minuto: «menos de 1 min».
@@ -3299,6 +3321,7 @@ Módulo nuevo **Experiencia › Capacitación**. Uhura carga videos por tema; a 
 8. **Videos nuevos para quien ya terminó.** Si se publica un video en un tema obligatorio, o se publica un tema obligatorio, a quien ya había terminado le llega «Hay contenido nuevo en tu capacitación». Conserva «Terminada» y su fecha, y en Equipo vuelve a faltarle un paso, con «1 video nuevo por ver» en el detalle, hasta que lo vea. Los temas de consulta, los borradores y los cambios de orden o de nombre no avisan.
 9. **Recordar.** Quien administra puede recordar a una persona («Recordar») o a todas las que tienen videos por ver («Recordar a pendientes (n)»). El aviso dice cuántos faltan y cuál sigue. Máximo uno al día por persona; el día en que se le habilita cuenta como avisado. No se envía solo.
 10. Los avisos de videos nuevos y los recordatorios reemplazan al anterior del mismo tipo: no se acumulan en la campana.
+11. **Al terminar un video** (30 Dic 2026, pedido de Pao): debajo del reproductor sale un chulo verde con «¡Listo! Terminaste este video» y cuántos lleva del tema, con el sonido de completar (§66.1). En la lista, el número del video se cambia por el chulo y dice «Terminado». Con el último, dice «¡Terminaste el tema «{tema}»!» y el tema queda «Terminado» también en la lista de temas. Aplica igual a los enlaces, al marcar «Ya lo vi». Al volver a abrirlo dice «Ya terminaste este video», sin sonido.
 
 ### 42.2 Quién puede
 | Nivel | Ver los temas | Crear, editar, ordenar y eliminar · habilitar, recordar o quitar |
@@ -3421,14 +3444,14 @@ Pedido en la reunión del equipo del 28 Dic: que la persona abra ECO, vea su dí
 |---|---|
 | **Ahora** | **Una sola tarea**: cliente y proyecto, nombre, cuánto le toca hoy, cuándo se entrega y «Iniciar». Si ya tiene tiempo, «Continuar» y «Entregar» |
 | **Después** | Las demás de hoy, en orden, con su duración y su entrega. Cualquiera se puede iniciar: pasa a «Ahora» |
-| **Si terminas antes** | Hasta 3 tareas: las que hoy no alcanzan y se entregan después, y las próximas |
+| **Si alcanzas** | Hasta 3 tareas para adelantar, solo si el día deja espacio. Regla vigente: §62 |
 | **Ya entregadas** | Lo que está en revisión o terminado hoy |
-| **En espera** y **Siguiendo** | Las que empiezan cuando termine otra tarea y las de otras personas que sigue |
+| **En espera** | Las que empiezan cuando termine otra tarea. «Siguiendo» ya no sale aquí: está en Tareas (§69.4) |
 | **¿Qué requiere mi atención?** | Todos los asuntos, lo vencido o bloqueado primero, cada uno con un solo botón para resolverlo |
 | **¿Cómo voy?** | «Llevas 2 h de 6 h 24 min», la barra, la racha, «Cerrar mi día», «Cargar horas» y «Ver mis tiempos» |
 
 * **Nada se esconde (pedido de Uhura, 28 Dic):** Mi Día no tiene desplegables. Todas las secciones se ven completas; la que no tiene nada, no sale. Los nombres de las tareas no se cortan y cada botón dice qué hace («Iniciar», «Revisar», «Entregar»), no solo un ícono.
-* «Ver todas mis tareas» lleva a Tareas.
+* Para ver todas las tareas está «Tareas» en el menú (§61.1).
 * **Sin hora exacta:** los bloques dicen cuánto dura cada tarea, no a qué hora va. ⚠ Por confirmar con Ana.
 * **Si la persona no tiene tareas propias para hoy**, la atención va de primera: ese es su trabajo (por ejemplo, un líder con alcances o Comercial con cotizaciones).
 * La fecha se dice en palabras: «Vencida hace 3 días», «Entrega hoy», «Entrega mañana»; después, la fecha.
@@ -3438,7 +3461,7 @@ Pedido en la reunión del equipo del 28 Dic: que la persona abra ECO, vea su dí
 * **El orden por prioridad se mantiene:** es el de la agenda (vencidas, prioridad, entrega). La regla de #146 sigue vigente: lo urgente y lo de hoy va de primeras. La tarea con el cronómetro corriendo siempre es «Ahora».
 * **Por revisar:** lo que espera mi revisión va en «Ahora» o «Después» con «Revisar» y quién lo hizo, porque frena a otra persona.
 * **Bloqueadas:** no pueden ser «Ahora»; van en la atención con «Ver bloqueo».
-* Una tarea sin espacio hoy en la agenda y con entrega posterior va en «Si terminas antes». Las vencidas y las que se entregan hoy nunca van ahí.
+* Una tarea sin espacio hoy en la agenda y con entrega posterior va en «Si alcanzas», si queda tiempo (§62). Las vencidas y las que se entregan hoy nunca van ahí.
 * **Nada sale dos veces.** Lo propio de hoy ya no se repite en la atención: «Urgente», el ajuste, las horas pasadas y «No te cabe antes del…» se ven en la misma tarea. En lo del equipo se dice a quién le falta: «Vencida · a Sara le faltan 2 h». **Sobre #146:** la prioridad es la misma; solo cambia el lugar. Las tareas propias urgentes o de hoy van de primeras en «Ahora» y «Después», no en la atención.
 * En la atención quedan los insumos del cliente, los bloqueos, los alcances y cotizaciones, los datos de facturación y lo del equipo en los proyectos de los que la persona es responsable.
 
@@ -3452,19 +3475,19 @@ Pedido en la reunión del equipo del 28 Dic: que la persona abra ECO, vea su dí
 ### 44.4 Diseño: lo más simple posible (pedido de Uhura, 28 Dic)
 
 * **Sin pastillas.** Cada tarea es su ícono, su nombre, una línea de texto y cuánto dura, a la derecha. Rojo solo para lo vencido, lo urgente y lo bloqueado; ámbar para lo que no alcanza.
-* **Se distingue el título del grupo de las tareas:** «Después», «Si terminas antes», «En espera» y «Siguiendo» van más grandes, con ícono y el total de horas, y sus tareas dentro de una tarjeta. Lo que no es obligación de hoy lleva borde punteado y fondo gris.
-* **Una sola cosa destacada:** la tarjeta «Ahora», en lila claro con letra oscura (nunca en morado fuerte), sin borde ni íconos: el nombre, una línea con sus datos («Fee mensual · Hasta 2 h hoy · Vencida hace 28 días») y el botón a la derecha. Lo secundario («Entregar», «Pausar», «Detener») va como texto. Sin barra de avance de horas (§47.4). Lo demás son renglones con una acción con palabra («Iniciar», «Revisar», «Gestionar»).
+* **Se distingue el título del grupo de las tareas:** «Después», «Si alcanzas» y «En espera» van más grandes, con ícono y el total de horas, y sus tareas dentro de una tarjeta. Lo que no es obligación de hoy lleva borde punteado y fondo gris.
+* **Una sola cosa destacada:** la tarjeta «Ahora», en lila claro con letra oscura (nunca en morado fuerte), sin borde ni íconos: el nombre, una línea con sus datos («Fee mensual · Hasta 2 h hoy · Vencida hace 28 días») y el botón a la derecha. (Cómo se ve hoy: §51.2.) Sin barra de avance de horas (§47.4). Lo demás son renglones con una acción con palabra («Iniciar», «Revisar», «Gestionar»).
 * **Íconos y colores:** los mismos de «Mi semana» (§46.2).
 * **La atención usa el mismo renglón** para todo (insumos, bloqueos, alcances, equipo, facturación): qué es, qué le pasa y un botón.
 * **Un solo resumen de carga:** «2 tareas, 8 h. Hoy te caben 6 h 24 min.». La segunda frase sale solo si no cabe. Cuenta lo pendiente, no lo ya entregado.
 * **El cronómetro no se repite:** en Mi Día está en «Ahora»; la mascota no lo muestra ahí. En las demás pantallas sigue igual.
-* **Radar del equipo:** una lista, de lo más cercano a lo más lejano, con festivo, ausencias, aniversarios y cumpleaños.
+* **Radar del equipo:** de lo más cercano a lo más lejano, con festivo, ausencias, aniversarios y cumpleaños. (Cómo se ve hoy: §60.3.)
 
 Prototipo: `schedule/dayBlocks.ts` (reglas y su prueba), `DayBlocksCard.tsx`, `TaskLook.tsx` (cómo se ve una tarea), `MiDiaView.tsx` y `handleUpdateTaskStatus` en `TaskFlowPrototype.tsx`.
 
 ## 45. Buscador de arriba: tareas, proyectos y crear la que falta (28 Dic 2026)
 
-Pedido de Dirección: a veces la tarea no existe (por ejemplo, algo administrativo) y hoy hay que ir a buscar el proyecto a mano para crearla. Ahora se hace desde el buscador, en cualquier pantalla.
+Pedido de Dirección: a veces la tarea no existe (por ejemplo, algo administrativo) y hoy hay que ir a buscar el proyecto a mano para crearla. Ahora se hace desde el buscador, en cualquier pantalla. **Cómo se ve la lista: §60.1 (30 Dic 2026).**
 
 ### 45.1 Qué encuentra
 
@@ -3560,7 +3583,7 @@ Meta de Dirección: que líderes y equipo tengan ECO abierto todo el día y carg
 
 * Cuando alguien comenta en una tarea, le llega **a responsables, revisores (o líder), mencionados con @ y a quien ya comentó ahí**. Nunca a quien lo escribe ni a personas inactivas. Esto amplía §26.1, que solo decía responsables y mencionados.
 * Se ve en tres lugares, sin recargar la página:
-  1. **Mi Día › «Comentarios nuevos»**, arriba de todo: quién, qué escribió, en qué tarea y «Responder». Una fila por tarea, con el último y cuántos hay sin leer.
+  1. **Mi Día › «Novedades»** (antes «Comentarios nuevos», §69.4), arriba de todo: quién, qué escribió, en qué tarea y «Responder». Una fila por tarea, con el último y cuántos hay sin leer.
   2. **La campana**, con su sonido.
   3. **Un aviso corto** en las demás pantallas, con «Responder» (se cierra solo, §50.5).
 * Se marca leído **al abrir la tarea**, para esa persona y no para las demás. Entrar directo a entregar no lo marca.
@@ -3605,6 +3628,7 @@ Prototipo: `inReview` en `schedule/teamLoadAdvisor.ts`, `schedule/weekPlan.ts` y
 * En «Mi semana» y en la semana del equipo, una tarea se **arrastra** a otro día. En celular y con teclado: **«Mover»** y luego **«Mover aquí»** en el día.
 * **Mover de día no cambia la entrega.** Guarda el día elegido (`plannedDay`) y la agenda reparte las horas desde ahí.
 * La tarea va de primera en ese día y puede ocupar hasta el 100 % de la jornada. Si no cabe, sigue los días siguientes, que se llenan al 80 %. Nunca pasa de la entrega.
+* **Si el día queda por encima de la jornada, ECO pregunta antes de moverla** (tabla de abajo). Registradas y por hacer suman juntas.
 * Si el día elegido ya pasó y la tarea no se terminó, vuelve a la regla normal de la agenda.
 * Al cambiar las fechas o la persona desde la ficha, el día elegido se borra.
 
@@ -3615,19 +3639,27 @@ Prototipo: `inReview` en `schedule/teamLoadAdvisor.ts`, `schedule/weekPlan.ts` y
 | Después de la entrega, los demás | No se mueve: «Se entrega el martes 29. Para dejarla más tarde, pídele a tu líder que mueva la entrega.» |
 | Un día que ya pasó, festivo o en que la persona no está | No se mueve y dice por qué |
 | Antes de que termine la tarea que espera | No se mueve y dice cuál es |
+| Un día que queda con más horas que la jornada | Pregunta «Hoy queda con 2 h de más. ¿Reparto esta?» y dice qué tarea, cuántas horas quedan cada día y si cambia la entrega: «Dejarla así» · «Repartir» |
 
-* Al soltar, un aviso dice en qué quedó y trae **«Deshacer»**: si no cabe completa, qué día sigue; si otra tarea ya no alcanza, cuál. Los avisos enviados se retiran al deshacer.
-* No se mueven las terminadas, las que están en revisión ni las de «Todo el mes» (§37.13), que ECO reparte solo.
+**Repartir una tarea** (29 Dic 2026)
+
+* ECO parte la que se movió. Si no se puede, parte la más larga de las otras de ese día que la persona pueda mover, sin tocar su entrega. La que se movió queda completa ese día.
+* Si ese día no cabe ni una parte, propone pasarla completa a otro día, sin que otra tarea deje de alcanzar: primero uno de los siguientes antes de la entrega; si no hay, uno anterior; si tampoco, el siguiente con espacio, corriendo la entrega. El botón dice «Pasarla». **Las horas del aviso son las que se guardan** (30 Dic 2026). Si para eso hay que cambiar la entrega y la persona no puede, ofrece «No moverla».
+* Guarda cuántas horas van el día elegido (`plannedDayHours`), con lo ya registrado ese día incluido: la agenda lo resta una sola vez, igual en Mi Día y en Capacidad. El resto sigue la regla normal de la agenda desde el siguiente día hábil. Es la misma tarea: no se duplica ni cambian sus horas estimadas.
+* «Dejarla así» la mueve igual y el día queda marcado con las horas de más.
+
+* Al soltar, un aviso dice en qué quedó y trae **«Deshacer» y «Ok»**: si no cabe completa, qué día sigue; si otra tarea ya no alcanza, cuál. Los avisos enviados se retiran al deshacer.
+* No se mueven las terminadas ni las que están en revisión. Las de «Todo el mes» no cambian de día, pero sí de persona (§48.7).
 
 ### 48.2 La semana del equipo
 
-Va en **Capacidad › Organización**, debajo de las tres tarjetas de números. En producción **reemplaza la tabla «Horas planeadas por día»**: dice lo mismo y además muestra las tareas y deja moverlas. «Horas sin asignar» y las tarjetas por persona se conservan.
+Va en **Capacidad › Organización**, debajo de las tres tarjetas de números. Es la vista de «Hoy» y «Semana». En «Mes», la tabla «Horas planeadas por día» de producción **se conserva** con las mejoras de §48.6 (29 Dic 2026).
 
-* **Una fila por persona y una columna por día.** «Hoy» muestra solo el día; en «Mes» no sale.
+* **Una fila por persona y una columna por día.** «Hoy» muestra solo el día; «Mes» es el calendario de §48.6.
 * Junto al nombre, cómo va hoy: «Ahora en «X»» (con el cronómetro andando), «Hoy lleva 2 h», «Sin tiempo hoy» u «Hoy no está disponible».
 * Cada día dice «6 h 24 min libres», «8 h, lleno» o «1 h de más», y sus tareas completas: ícono, horas, nombre, proyecto y lo que hay que cuidar («Vencida hace 18 días», «Ajuste, ronda 1», «No alcanza para…»).
-* Arriba, una sola frase: cuántas personas necesitan ayuda (§50.8, reemplaza la línea de vencidas, ajustes y revisión).
-* **«Sin responsable»** va de primero: se arrastra a la persona y al día, y queda asignada.
+* Arriba, quiénes necesitan ayuda y por qué (§50.8, reemplaza la línea de vencidas, ajustes y revisión).
+* **«Sin responsable»** va de primero: se arrastra a la persona y al día, y queda asignada. Incluye las tareas por hacer cuyas personas están todas inactivas, con «La tenía {persona}, que ya no está» (30 Dic 2026). Al pasarla, la persona anterior sale de la tarea y no se queda con parte de las horas.
 * Arrastrar a otra persona **la reasigna**. Si la tarea la hacen varios, solo cambia la persona de donde se tomó.
 * Se filtra por área o por **«Mi equipo»**.
 * En celular, una persona debajo de otra, solo los días con tareas y una línea «Con espacio: martes y jueves».
@@ -3646,7 +3678,8 @@ Va en **Capacidad › Organización**, debajo de las tres tarjetas de números. 
 |---|---|---|
 | Cambió la persona | A la nueva | Quién se la asignó, cliente, proyecto, prioridad, entrega y para qué día quedó |
 | Cambió la persona | A la anterior | «X» pasó a Juan Camilo. Ya no está en tu agenda |
-| Otro la movió de día | A quien la hace | Paola movió «X» para el miércoles 30, y si cambió la entrega |
+| Otro la movió de día | A todas las personas que la hacen: el día es de la tarea, no de una persona | Paola movió «X» para el miércoles 30, y si cambió la entrega |
+| ECO repartió otra tarea para hacerle espacio (30 Dic 2026) | A quien hace esa otra | Paola repartió «Z», para hacerle espacio a «X». La entrega sigue igual |
 | Le pidieron un ajuste | A quien la hace | Ajuste en «X», con lo que pidieron |
 
 * Vale igual **desde la ficha de la tarea** y desde la semana del equipo. No se avisa a quien hace el cambio.
@@ -3658,18 +3691,70 @@ Va en **Capacidad › Organización**, debajo de las tres tarjetas de números. 
 
 * Al registrar un retrabajo o pedir ajustes, la tarea **vuelve a la agenda de quien la hace con las horas del ajuste**, no con las de toda la tarea.
 * Si ya estaba entregada o terminada, se reabre. Si su entrega ya pasó, toma la primera fecha en que caben esas horas: un ajuste no nace vencido.
-* Si piden ajustes sin decir horas y a la tarea ya no le quedaban, se reserva 1 h.
+* Si piden ajustes sin decir horas y a la tarea ya no le quedaban, se reserva 1 h. Si la tarea tiene horas apartadas para ajustes, salen de ahí (§64.1).
 * Al entregar otra vez, el ajuste queda hecho. Las horas estimadas de la tarea no cambian, y el retrabajo se sigue midiendo aparte.
 
 ### 48.5 Lo que falta decidir
 
-* ⚠ **Ana:** franjas por hora (de 8 a 10, almuerzo, citas) y unirlo con Google Calendar. Hoy el calendario va por duración, sin hora exacta.
+* ⚠ **Ana:** franjas por hora (de 8 a 10, almuerzo, citas). Hoy las tareas van por duración, sin hora exacta. Unirlo con Google Calendar se propone en §63.
 * ⚠ **Ana y líderes:** tareas sin fecha que esperan una aprobación y toman fecha cuando se aprueba.
 * ⚠ **Líderes:** rituales diarios (redes, optimización de medios) como bloques que se repiten.
 
 **Aceptación:** al pasar una tarea de Laura Isabel a Juan Camilo, él la ve en Mi Día con «Nueva: te la asignó…», a los dos les llega su aviso y la semana de ambos cambia sin recargar. Al tocar «Deshacer», todo vuelve a como estaba. Un colaborador no puede pasar una tarea suya más allá de la entrega.
 
 Prototipo: `schedule/moveTask.ts` (reglas y su prueba), `schedule/personalAgenda.ts` (día elegido), `MoveTask.tsx`, `TeamWeekBoard.tsx`, `WeekCalendar.tsx`, `CapacityView.tsx`, `DayBlocksCard.tsx` y `TaskFlowPrototype.tsx`. En el prototipo lo movido se pierde al recargar, y «Ahora en «X»» solo sale para quien tiene el cronómetro en ese navegador.
+
+### 48.6 El mes del equipo (29 Dic 2026)
+
+Pedido de Pao: ver en una sola pantalla a todas las personas y todos los días, como ya lo hace producción, y de ahí pasar a mover tareas.
+
+* **Una fila por persona y una columna por día hábil**, con el nombre fijo a la izquierda. Los días se escriben con dos letras: Lu, Ma, Mi, Ju, Vi (la «X» de miércoles no se entendía, 30 Dic 2026). Primero quien necesita ayuda, con el motivo debajo del nombre.
+* Cada cuadro tiene las horas del día. Son **las de la agenda**, las mismas de «Semana» y Mi Día, no un reparto parejo de todas las tareas.
+
+| Día | Qué muestra | Color |
+|---|---|---|
+| Ya pasó | Lo registrado | Gris claro |
+| Hoy | Lo registrado y lo que falta | El de su carga, con borde morado |
+| Por venir, con espacio | Lo planeado | Verde. Blanco si no hay tareas |
+| Lleno (80 % de la jornada) | Lo planeado | Amarillo |
+| Más que la jornada | Lo planeado | Rojo y en negrita |
+| Festivo o ausencia | Nada, sin motivo | Gris |
+
+* A la derecha, las horas del mes y las que le quedan libres. Abajo, el total del equipo por día.
+* Al pasar el cursor, las tareas de ese día con sus horas (en días que ya pasaron, solo el total).
+* **Al tocar un día o un nombre se abre esa semana**, con la persona de primera y el resto del equipo debajo, para arrastrar tareas entre ellos. «Ver al equipo en orden» quita la persona elegida.
+* «Sin responsable» va debajo del calendario. En celular el calendario se desliza de lado y empieza en hoy.
+
+### 48.7 «Todo el mes» ocupa una parte del día, no el día completo (29 Dic 2026)
+
+| | Con entrega | «Todo el mes» |
+|---|---|---|
+| Ejemplo | Diseñar una pieza, 6 h | Publicar y responder comentarios, 20 h |
+| Cómo se agenda | Seguida, desde el día elegido y antes de su entrega | Pareja: sus horas pendientes entre los días hábiles que quedan |
+| Si un día está lleno | Sigue al día siguiente | Su parte pasa a los otros días |
+| Cuándo avisa que no cabe | No alcanza antes de la entrega | **Solo si no cabe en todo lo que queda del mes** |
+| Se arrastra a otro día | Sí | No: «Es de todo el mes: ECO pone una parte cada día» |
+| Se arrastra a otra persona | Sí | Sí, completa. No importa en qué día se suelte ni se guarda un día (`plannedDay` vacío) |
+
+* En el calendario la tarea dice «Un poco cada día, todo el mes», con las horas de ese día.
+* Una de «Todo el mes» sin persona también sale en «Sin responsable».
+* El aviso de carga de la ficha usa la misma regla.
+
+### 48.8 La persona no tiene el rol de la tarea (29 Dic 2026)
+
+Al soltar una tarea en alguien de otro rol, ECO **pregunta antes; no bloquea**:
+
+> «Textos de la página de envíos» pide Content Creator. Oscar es Front-End Dev. Esmeralda tiene ese rol y 19 h libres antes de la entrega. **Asignarla a Oscar · Pasarla a Esmeralda**
+
+* Propone a la persona activa de ese rol con más horas libres hasta la entrega. Si no hay, a alguien de un rol afín.
+* Si nadie tiene espacio, lo dice y ofrece «No moverla» o seguir.
+* Si se deja: **el colaborador es la persona elegida y el rol cotizado no cambia**. Las horas salen de la bolsa de ese rol y la tarea dice «Cubre Content Creator» (misma regla de «cubre otro rol» del equipo del proyecto).
+* No pregunta si tiene el rol, si es afín (Digital Designer y Front-End Dev), si la tarea no tiene rol o si solo cambia de día.
+* Orden de las preguntas: rol, entrega y si cabe ese día.
+
+**Aceptación:** al tocar el 30 de Oscar en «Mes», se abre esa semana con Oscar de primero. Una tarea de 5 h de «Todo el mes» en 5 días pone 1 h por día y no levanta alerta por un día lleno. Al pasar «Textos» a Oscar, ECO propone a Esmeralda; si se deja, la ficha dice Oscar como colaborador y Content Creator como rol.
+
+Prototipo: `TeamMonthGrid.tsx`, `TeamWeekBoard.tsx`, `CapacityView.tsx` y `schedule/moveTask.ts` (`roleMismatch`; prueba en `moveTask.test.ts`).
 
 ## 49. Revisión de Mi Día y Capacidad: las mismas horas en todas partes (29 Dic 2026)
 
@@ -3721,14 +3806,14 @@ El equipo se agrupa por lo que hay que hacer, no por orden alfabético:
 
 | Orden | Grupo | Quién entra |
 |---|---|---|
-| 1 | Sin responsable | Todas las tareas sin persona, de cualquier fecha, con el rol que piden |
-| 2 | Necesitan ayuda | Quien tiene tareas vencidas, tareas que no alcanzan a tiempo u horas de más |
+| 1 | «4 personas necesitan ayuda» | Quien tiene tareas vencidas, tareas que no alcanzan a tiempo u horas de más. En tarjetas pequeñas (§50.8) |
+| 2 | Sin responsable | Todas las tareas sin persona, de cualquier fecha, con el rol que piden |
 | 3 | Van bien («Con trabajo» si nadie necesita ayuda) | Quien tiene tareas y todo le cabe |
 | 4 | Sin tareas por hacer | Los demás, en tarjetas pequeñas con foto y horas libres. También reciben tareas |
 
-* Cada persona ocupa una fila: foto, nombre, por qué necesita ayuda y horas libres. Debajo, sus días a todo el ancho.
+* En «Van bien», cada persona ocupa una fila: foto, nombre y horas libres. Debajo, sus días a todo el ancho. **Actualizado el 30 Dic:** quien necesita ayuda ya no ocupa una fila; su semana se abre al tocar su tarjeta (§50.8).
 * Las vencidas se cuentan por la fecha de entrega de las tareas abiertas, tengan o no horas pendientes.
-* **Hoy, Semana y Mes** usan la misma vista. En «Mes» cada columna es una semana; al tocarla se abre.
+* **Hoy y Semana** usan esta vista. **Mes** es un calendario de personas por día, con quien necesita ayuda de primero (§48.6).
 * En una semana futura solo cuenta lo que se entrega esa semana. Las vencidas salen en la semana actual.
 * Al tocar a una persona se abre su detalle: una frase con sus horas y sus tareas.
 * Se conserva lo de §48: arrastrar o «Mover», «Deshacer», avisos, filtro por área y «No disponible» sin motivo.
@@ -3736,7 +3821,7 @@ El equipo se agrupa por lo que hay que hacer, no por orden alfabético:
 ### 50.2 Una frase en vez de tarjetas
 
 * Se quitan las tarjetas de números, «Concentración de horas», «Horas sin asignar» y «Mapa General». Una frase dice lo mismo:
-  * Equipo: «3 personas necesitan ayuda.», o «El equipo va bien.» si nadie la necesita (§50.8).
+  * Equipo: «3 personas necesitan ayuda», con quiénes son y por qué, o «El equipo va bien.» si nadie la necesita (§50.8).
   * Persona: «Esta semana tienes 12 h: 2 h registradas y 10 h por hacer. Te quedan 9 h 12 min libres.»
 * Las cifras de la persona salen de §49.2: tienes = registradas + por hacer.
 * Para una persona, hoy es Mi Día: «Hoy» en «Mi Capacidad» lo abre (§50.7).
@@ -3757,12 +3842,20 @@ El equipo se agrupa por lo que hay que hacer, no por orden alfabético:
 
 | Tipo | Ejemplo | Cómo se cierra |
 |---|---|---|
-| Aviso: cuenta lo que pasó | «X» pasó a hoy, «Tarea creada», «Paola comentó en «X»» | Solo a los 6 segundos (10 si trae un botón para hacer algo), o con la X |
-| Pregunta: necesita respuesta | «¿Sigues en «X»?», «¿Mueves también la entrega?» | Con una de sus dos respuestas |
+| Aviso: cuenta lo que pasó | «X» pasó a hoy, «Tarea creada» | Solo a los 6 segundos (10 si trae un botón para hacer algo), con «Ok» o con la X |
+| Pregunta: necesita respuesta | «¿Sigues en «X»?», «¿Mueves también la entrega?», «¿Reparto esta?», «X» pide otro rol | Con una de sus dos respuestas, o con la X, que no cambia nada: la tarea queda donde estaba y se puede mover otra vez. En «¿Sigues en «X»?», la X deja andando el cronómetro. Nunca se cierra sola |
 
-* El tiempo no corre con el cursor o el foco sobre el aviso, ni con ECO en segundo plano: al volver, la persona alcanza a leerlo.
+* **El aviso se acomoda al texto** (pedido de Pao, 30 Dic 2026), siempre en 14 px:
+
+| Dónde | Texto corto | Texto largo |
+|---|---|---|
+| Computador | Texto, botones y X en un renglón. El aviso mide lo que ocupa, sin espacio vacío | ECO usa la forma más baja: botones al lado del texto o debajo a la derecha. Máximo 680 px de ancho |
+| Celular, un botón | En un renglón | Más de tres líneas: el botón va debajo, a todo el ancho |
+| Celular, dos botones | Texto arriba; los dos botones debajo, del mismo ancho y de 44 px de alto | Igual |
+
+* Se difumina al irse. Con el cursor encima espera hasta 4 segundos más y también se va. Con ECO en segundo plano el tiempo no corre: al volver, la persona alcanza a leerlo.
 * Un comentario que se cierra solo **no queda leído**: sigue en la campana y en Mi Día (§47.2).
-* **Un solo cronómetro a la vista:** arriba en computador y abajo en celular, igual en todas las pantallas. Al tocarlo se abre la tarea. La mascota ya no lo muestra. La tarjeta de Mi Día no repite los números: dice «Trabajando en esto» o «En pausa», con «Entregar», «Pausar» y «Detener».
+* **Un solo cronómetro a la vista:** arriba en computador y abajo en celular, igual en todas las pantallas. Al tocarlo se abre la tarea. La mascota ya no lo muestra. **En Mi Día (30 Dic 2026):** mientras se ve la tarjeta «Trabajando en esto», el tiempo sale ahí y el otro cronómetro se esconde; al bajar la página o cambiar de pantalla, vuelve. «Pausar» es amarillo, «Continuar» verde y «Detener» rojo en los dos.
 
 ### 50.6 «Sigue…» en todas las pantallas
 
@@ -3775,11 +3868,11 @@ Antes ECO solo decía qué sigue al entregar desde Mi Día (§47.1). Ahora lo di
 | Otra tarea de hoy | Sigue «Y» | «Iniciar», o «Continuar» si ya la había empezado |
 | Una revisión pendiente | Sigue «Y» | «Revisar» |
 | El cronómetro ya va en otra tarea | Sigues en «Y» | Ninguno: ese tiempo no se toca |
-| Nada más para hoy | Terminaste lo de hoy | Ninguno: no empuja lo de otros días |
+| Nada más para hoy | Terminaste tus tareas de hoy | Ninguno: no empuja lo de otros días |
 
-* Debajo siempre dice qué pasó con la anterior: «Entregaste «X». La revisa Paola.»
+* **Desde §66.1 el aviso empieza por lo logrado** («Entregaste «X»») y debajo dice para qué sirvió y qué sigue. Los botones no cambian.
 * «Y» es **la misma que Mi Día muestra en «Ahora»**: una sola regla (vencidas, prioridad y entrega). Nunca una bloqueada, en espera o de otra persona.
-* En Mi Día no sale el aviso, porque ahí lo dice la tarjeta. No inicia nada sin que la persona toque el botón.
+* En Mi Día el aviso no repite qué sigue, porque ahí lo dice la tarjeta (§66.1). No inicia nada sin que la persona toque el botón.
 
 ### 50.7 Capacidad: Hoy, Semana y Mes en una sola línea
 
@@ -3797,19 +3890,26 @@ Antes la fecha salía cuatro veces, los controles estaban en una caja aparte y �
 | De Mes a Semana | Abre la primera semana que empieza en ese mes. En el mes actual, esta semana |
 
 * Las cifras y la frase son del periodo que se ve: «En enero tienes 12 h por hacer.» En un mes futuro no se cuentan horas registradas ni vencidas.
-* En «Organización» › «Mes» no sale una semana que solo tiene festivos dentro de ese mes.
 
 ### 50.8 Organización: una sola idea arriba
 
-* La frase del equipo dice solo **cuántas personas necesitan ayuda**: es el número de personas del grupo «Necesitan ayuda». No suma vencidas, sin responsable ni espacio, porque eso ya está en cada grupo y en cada persona.
-* Se quita la línea «2 en revisión · 1 terminada hoy».
-* «Arrastra una tarea a otro día o a otra persona.» baja al primer grupo de personas, donde se usa. En celular no sale.
+**Actualizado el 30 Dic 2026** (pedido de Pao: decía «4 personas necesitan ayuda» y había que bajar una por una para saber quiénes).
 
-**Aceptación:** con una tarea sin responsable y una persona con una tarea vencida, Organización muestra primero la tarea y después a esa persona. Al asignar la tarea a alguien de «Sin tareas por hacer», esa persona pasa a «Van bien», la frase cambia y «Deshacer» devuelve todo. La frase de una persona suma lo mismo que su calendario. Al entregar desde Tareas, el aviso propone la misma tarea que Mi Día muestra en «Ahora».
+* Un número nunca va solo: debajo de «4 personas necesitan ayuda» sale **quién es y por qué**, en tarjetas pequeñas. Cada una lleva foto, nombre, el motivo («1 tarea vencida», «5 h 36 min de más») y la tarea que lo causa: «Publicación y comunidad» y 1 más. Primero las vencidas.
+* **Al tocar una tarjeta se abre su semana** debajo de las tarjetas, para mover tareas. Se abre una a la vez y se cierra con «Cerrar» o tocando la misma tarjeta. En «Hoy» se abre su día.
+* Se puede soltar una tarea sobre una tarjeta: cae en el primer día con espacio de esa persona. Los avisos son los de §48.
+* Si nadie necesita ayuda, sale «El equipo va bien.» y no hay tarjetas. En «Mes» no van: el calendario ya pone a esas personas de primeras, con su motivo.
+* El número es el de tarjetas. No suma tareas sin responsable ni espacio.
+* Se quita la línea «2 en revisión · 1 terminada hoy».
+* «Arrastra una tarea a otro día o a otra persona.» sale una sola vez, junto a la semana abierta o en «Van bien». En celular no sale.
+
+**Aceptación:** con una tarea sin responsable y una persona con una tarea vencida, Organización muestra arriba la tarjeta de esa persona, con el nombre de la tarea vencida, y debajo la tarea sin responsable. Al tocar la tarjeta se abre su semana. Al asignar la tarea a alguien de «Sin tareas por hacer», esa persona pasa a «Van bien», la frase cambia y «Deshacer» devuelve todo. La frase de una persona suma lo mismo que su calendario. Al entregar desde Tareas, el aviso propone la misma tarea que Mi Día muestra en «Ahora».
 
 Prototipo: `PeriodBar.tsx` y `schedule/capacityPeriod.ts` (Hoy, Semana y Mes; prueba en `capacityPeriod.test.ts`), `schedule/nextUp.ts` (lo de hoy y lo que sigue; prueba en `nextUp.test.ts`), `schedule/teamNeeds.ts` y `schedule/periodPhrase.ts` (reglas; prueba en `teamNeeds.test.ts`), `schedule/dayBlocks.ts`, `TeamWeekBoard.tsx`, `CapacityView.tsx`, `DayBlocksCard.tsx`, `EcoNotice.tsx` y `MiDiaView.tsx`.
 
 ## 51. Mi Día: menos texto y menos negrita (29 Dic 2026)
+
+> **La §61 (30 Dic 2026) sigue en esta línea y prevalece** en textos, tamaños, íconos de los títulos y mensajes de entrega.
 
 Pedido de Pao: había mucho texto y mucha negrita. Más de la mitad de las palabras iban resaltadas, y así nada resalta. Solo cambia cómo se ve: el orden, los cálculos y los avisos son los mismos de §44 a §50. **Prevalece sobre los textos y tamaños de §42.6, §44 y §47.4.**
 
@@ -3826,22 +3926,25 @@ Pedido de Pao: había mucho texto y mucha negrita. Más de la mitad de las palab
 
 * El saludo cambia con la hora de la persona: «Buenos días» hasta las 12, «Buenas tardes» hasta las 7 p. m. y luego «Buenas noches».
 * El menú sigue diciendo «Mi Día».
+* En el menú, **Capacidad va justo debajo de Mi Día**; después siguen Proyectos y Tareas (pedido de Pao, 29 Dic). En el celular va de primera en «Más».
 * El total de «Después» sale solo si hay más de una tarea.
 
 ### 51.2 Cómo se ve
 
 | Elemento | Regla |
 |---|---|
-| Peso de la letra | Semibold (600) solo en el saludo, la tarea de «Ahora» y los títulos de grupo. Nombres de tareas y botones, 500. Lo demás, normal |
-| Tamaños | 24 el saludo, 20 la tarea de «Ahora» (18 en celular), 16 los títulos de grupo y 14 el resto |
+| Tarjeta «Ahora» | **Es igual a las de «Después»:** mismo alto, mismo ícono y mismos tamaños de letra. Solo cambia el color: fondo lila `#f5f3ff`, borde `#ddd6fe` y título morado (pedido de Pao, 30 Dic). El título dice «Ahora», «Trabajando en esto», «En pausa» o «Sigue esta». En computador, si no cabe, se recorta el nombre del proyecto, nunca la entrega |
+| Botones de «Ahora» | Sin empezar: «Iniciar». Con el cronómetro andando: ícono de pausar, ícono de detener y «Entregar». En pausa, el primero cambia al de continuar. Los íconos dicen su nombre al pasar el cursor y a los lectores de pantalla |
+| Peso de la letra | Semibold (600) solo en el saludo y los títulos de grupo. Nombres de tareas y botones, 500. Lo demás, normal |
+| Tamaños | 24 el saludo, 16 los títulos de grupo y 14 el resto |
 | Botón morado fuerte | Como máximo uno: el de «Ahora». Las demás acciones son texto morado, sin fondo |
-| Color | Rojo para lo vencido o urgente, ámbar para lo que no alcanza. La entrega de «Ahora», en negro. El resto, gris `#475569` |
-| Botones | 44 px de alto |
+| Color | Rojo para lo vencido o urgente, ámbar para lo que no alcanza. El resto, gris `#475569` |
+| Botones | 36 px de alto a la vista los de la tarjeta «Ahora»: «Iniciar», «Entregar» y los íconos de pausar, continuar y detener (pedido de Pao, 30 Dic). El área que responde al toque sigue siendo de 44 px |
 | Alineación | Títulos y tarjetas arrancan en el mismo borde, con el mismo margen interno |
 
 Las filas y los títulos de grupo son los mismos en Capacidad: allá cambian igual. El título de todas las pantallas también baja a 600.
 
-**Aceptación:** en Mi Día hay como máximo un botón morado fuerte y las negritas son solo el saludo, la tarea de «Ahora» y los títulos de grupo. A 1440 × 900, la tarjeta «Ahora» se ve completa sin bajar.
+**Aceptación:** en Mi Día hay como máximo un botón morado fuerte y las negritas son solo el saludo y los títulos de grupo. La tarjeta «Ahora» mide lo mismo que una de «Después», también con el cronómetro andando. A 1440 × 900, la tarjeta «Ahora» se ve completa sin bajar.
 
 Prototipo: `MiDiaView.tsx`, `DayBlocksCard.tsx`, `TaskLook.tsx`, `onboarding/FirstStepsCard.tsx`, `onboarding/tourSteps.ts`, `PageHeader.tsx`.
 
@@ -3853,9 +3956,9 @@ Prototipo: `MiDiaView.tsx`, `DayBlocksCard.tsx`, `TaskLook.tsx`, `onboarding/Fir
 
 | Desde dónde | Qué calcula |
 |---|---|
-| Aviso «Falta del cliente: …» (Resumen del proyecto), con un insumo que bloquea, sin recibir y con la fecha acordada vencida | Cuenta con que llega **hoy**: su entregable arranca el día hábil siguiente y todo lo que sigue se corre |
-| «Marcar recibido» en un insumo que llegó tarde | Lo mismo, con la fecha real en que llegó |
-| «Cambiar fechas» (antes «Reforecast controlado») | Corre lo pendiente los días hábiles que se escriban |
+| «Ajustar cronograma» en el aviso «El cliente debe «…»» (Por resolver, §57.2), con un insumo que bloquea, sin recibir y con la fecha acordada vencida | Cuenta con que llega **hoy**: su entregable arranca el día hábil siguiente y todo lo que sigue se corre |
+| «Ya llegó» (antes «Marcar recibido») en un insumo que llegó tarde | Lo mismo, con la fecha real en que llegó |
+| «Ajustar», arriba en el proyecto (antes «Cambiar fechas», §69.5) | Corre lo pendiente los días hábiles que se escriban |
 
 Al confirmar se mueven juntos, en una sola operación: **entregables, aprobaciones, tareas pendientes, entrega y cronograma del cliente.** Si algo falla, no se guarda nada.
 
@@ -3875,14 +3978,14 @@ Al confirmar se mueven juntos, en una sola operación: **entregables, aprobacion
 * Al confirmar se guarda la fecha con la que se contó: `project_dependencies.assumed_arrival_date`. El entregable no empieza antes del día hábil siguiente a esa fecha.
 * El mismo día, el aviso dice «El cronograma ya lo cuenta: la entrega es el …» y no muestra botón.
 * Si al otro día el insumo sigue sin llegar, el botón vuelve y suma **solo los días nuevos**.
-* Si llega el día con el que se contó, «Marcar recibido» no pregunta nada.
+* Si llega el día con el que se contó, «Ya llegó» no pregunta nada.
 * El atraso se cuenta siempre desde la fecha acordada con el cliente.
 
 ### 52.3 La ventana, antes de confirmar
 
 * Arriba dice qué debía entregar el cliente y cuándo, y la **nueva entrega** con los días hábiles que se corre.
 * Debajo, cada entregable que se mueve con sus tareas y la aprobación del cliente, en dos columnas: «Antes» y «Nueva».
-* Se cierra con la X, Escape o «Cancelar» sin cambiar nada. En un insumo que llegó tarde, el segundo botón es «Mantener fechas».
+* Se cierra con la X, Escape o «Cancelar» sin cambiar nada. En un insumo que llegó tarde se abre solo si se pide, desde la pregunta de §57.6, y el segundo botón es «Volver».
 
 **Cambiar una fecha a mano.** ECO propone las fechas y quien confirma las puede cambiar:
 
@@ -3897,16 +4000,16 @@ Al confirmar se mueven juntos, en una sola operación: **entregables, aprobacion
 * Para entregar antes de lo que cabe, se acortan los días en «Cronograma cliente».
 * En el historial, la nota dice «fechas ajustadas a mano».
 
-### 52.4 «Cambiar fechas»
+### 52.4 «Ajustar» un proyecto único ya iniciado (antes «Cambiar fechas», §69.5)
 
 * Pide la nueva entrega (antes, cuántos días), el motivo y una nota opcional. Todo lo pendiente se corre los mismos días hábiles.
 * La entrega no puede quedar antes de hoy ni de la última tarea pendiente. La ventana abre con la fecha más próxima posible.
 * Lo que ya estaba planeado para después de la entrega no se corre otra vez.
-* Los entregables guardan desde cuándo pueden empezar: `projects.phase_not_before` (id del entregable → fecha). También se usa para las fechas cambiadas a mano de 52.3. «Ajustar», que vuelve a planear desde el inicio, lo borra.
+* Los entregables guardan desde cuándo pueden empezar: `projects.phase_not_before` (id del entregable → fecha). También se usa para las fechas cambiadas a mano de 52.3. «Cambiar el inicio, las semanas o las aprobaciones», que vuelve a planear desde el inicio, lo borra.
 
 ### 52.5 Quién y qué queda registrado
 
-* Confirman líderes, Dirección y administración. A los demás el aviso les dice «Lo recalcula quien lidera el proyecto».
+* Confirma quien puede editar el proyecto (§39.4): líderes, Dirección, Comercial y administración. A los demás el aviso les dice «Lo recalcula quien lidera el proyecto».
 * Cada cambio de entrega queda en el historial con la fecha de antes, la nueva, los días hábiles, el motivo, el insumo, quién y cuándo. Un insumo que falta o llega tarde queda como «insumo del cliente» (`client_input_delay`), no como aprobación.
 * «Aplicar al cronograma» en «Cronograma cliente» usa la misma regla: tampoco deja tareas en el pasado.
 
@@ -3929,7 +4032,11 @@ Al pasar la entrega de una tarea para más tarde, la tarea queda con su fecha nu
 | No depende de ella | No se mueve |
 | La tarea, o una que se corrió, sale de la producción de su entregable (proyecto único iniciado) | Alarga ese entregable y corre los siguientes con sus tareas, las aprobaciones y la entrega |
 
-* **Una sola ventana**, la misma de «Recalcular cronograma»: «¿Corremos también lo que sigue?», con «Qué se mueve», «Antes» y «Nueva». Botones: «Mover todo» y «Solo mover la tarea». La X y Escape equivalen a mover solo la tarea.
+* **Una sola ventana**, la misma de «Ajustar cronograma». Se lee en orden (pedido de Pao, 30 Dic):
+  1. **Qué moviste:** «Moviste «Setup de Shopify y tema»», la fecha que tenía, la nueva y de qué entregable es.
+  2. **«¿Corremos también lo que sigue?»:** la lista por entregable, con «Antes» y «Nueva». La tarea que se movió sale en su entregable, resaltada en lila como «La que moviste». Las que dependen de otra dicen «Empieza cuando termina «{tarea}»».
+  3. **Cómo queda la entrega del proyecto.** Si esa entrega ya había pasado, se dice que el proyecto ya venía atrasado: ese atraso no lo causó la tarea.
+* Botones: «Correr lo que sigue» y «Dejar lo demás igual». La X y Escape equivalen a dejar lo demás igual: la tarea conserva su fecha nueva.
 * En un fee no hay entrega del proyecto que mover: solo salen las tareas.
 * **No se mueve** lo terminado, lo entregado, lo que está sin fecha ni «Todo el mes». Lo que ya empezó conserva su inicio.
 * Una tarea de los entregables siguientes que ya estaba planeada para las fechas nuevas no se corre otra vez.
@@ -3939,7 +4046,7 @@ Al pasar la entrega de una tarea para más tarde, la tarea queda con su fecha nu
 * **Avisos:** al responsable de cada tarea que se corrió le llega «{Tarea} ahora se entrega el {fecha}. Se corrió porque {tarea} se movió». Queda en la actividad de la tarea.
 * **Historial:** si cambia la entrega del proyecto, queda en el historial (52.5) con `cause` = `internal_execution_delay` y `task_id`. La línea base no se mueve.
 
-**Backend (Indunova):** el mismo recurso `schedule-shift` de 52.5 (`GET` vista previa, `POST` aplica), con `reason` = `task_moved`, `task_id`, `scheduled_date` y `due_date`. Al aplicar se guarda todo en una sola transacción.
+**Backend (Indunova):** el mismo recurso `schedule-shift` de 52.5 (`GET` vista previa, `POST` aplica), con `reason` = `task_moved`, `task_id`, `scheduled_date` y `due_date`. La vista previa trae además `moved` (la tarea, su entregable, la fecha anterior y la nueva) y, en cada tarea, `waits_for` si se corre porque espera a otra. Al aplicar se guarda todo en una sola transacción.
 
 **Aceptación.** Con «Banners» (29 Dic) → «Landing» (30 Dic) → «Pauta» (31 Dic), al pasar Banners al 4 Ene: Landing queda el 5 y Pauta el 6. Una tarea suelta del 30 Dic se queda ese día.
 
@@ -3958,19 +4065,29 @@ Pedido por Pao: «Presupuesto» no decía si eran horas vendidas ni mostraba las
 | Ejecución | **Horas ejecutadas**, con su barra y «N % de lo vendido» |
 | Tareas 5/13 (38 %) | **Tareas terminadas** «5 de 13» y las pendientes |
 | Cronograma, con inicio, fin y estado | **Entrega**. Debajo, lo que toca saber: «Pasó hace N días hábiles», «Pactada … · N días hábiles más» o «Empezó el …». En un fee, «Fin del contrato» |
-| Estado en tres lugares | Una vez, junto al nombre, con «Ajustar» |
+| Estado en tres lugares | Una vez, como etiqueta de color debajo del responsable, con «Ajustar» |
 | «Rondas de ajuste» en el encabezado | Solo en Resumen › «Cronograma y rondas de ajuste» |
-| Cliente en la ruta y otra vez en la tarjeta | Solo en la ruta de arriba. Al tocarlo abre el cliente |
+| Cliente en la ruta y otra vez en la tarjeta | Solo en la tarjeta, encima del nombre. Al tocarlo abre el cliente |
 
 * **Las no facturables no suman** a las vendidas ni al porcentaje. Su tiempo cargado tampoco cuenta en «Horas ejecutadas»: si contara, el proyecto parecería gastado sin estarlo. Se guardan por rol (#243): `projects.non_billable_role_budgets`.
 * Si falta trabajo por planear, dice «N h por agendar» (§40.1).
 * La barra pasa a amarillo al 80 % y a rojo sobre el 100 %, como la alerta del 80 % (§41.10).
-* **Interno, no facturable** (§41.3): «Horas estimadas» y «Horas cargadas». La línea de contexto dice «interno, no facturable».
+* **Interno, no facturable** (§41.3): «Horas estimadas» y «Horas cargadas». Junto al tipo lleva la etiqueta «Interno, no facturable».
 * Los permisos no cambian.
 
 **Pendiente en el prototipo:** las tareas no se pueden marcar como no facturables; el encabezado solo muestra las horas acordadas.
 
 Prototipo: `ProjectsView.tsx` (encabezado) y `types.ts` (`nonBillableRoleBudgets`).
+
+### 53.1 Se conserva el diseño de producción (30 Dic 2026)
+
+Pao prefiere cómo se ve hoy en producción. **Indunova no cambia el diseño: solo los textos y datos de la tabla de arriba.**
+
+* **Arriba:** la ruta «Proyectos › nombre» a la izquierda y los botones a la derecha, en la misma línea.
+* **Tarjeta:** cliente, tipo de proyecto en etiqueta de color y código; debajo, el nombre, los responsables y el estado en su etiqueta.
+* **Datos:** cuatro recuadros con fondo gris claro. En celular, dos por fila.
+* **Lo que está en riesgo** no va en la tarjeta: se ve en «Por resolver», en Resumen (§57).
+
 
 ## 54. «Carga del equipo» que respeta la decisión y «Editar proyecto» como en producción (29 Dic 2026)
 
@@ -3997,21 +4114,33 @@ Pedido por Pao: el texto de la alerta debía ser un tooltip, la alerta seguía d
 
 **Aceptación:** con una tarea de 12 h del 1 al 4 Ene (el 1 es festivo), la alerta propone «Entregar el 5 Ene». Al aceptar, no vuelve. Al elegir a otra persona, tampoco.
 
-### 54.2 «Editar proyecto»: los campos de producción
+### 54.2 «Editar proyecto»: igual a «Nuevo proyecto»
 
-Prevalece producción. El prototipo ahora tiene los mismos campos, en el mismo orden:
+**Cambió el 30 Dic 2026** (pedido de Pao). Antes copiaba el formulario de producción, en una sola lista larga. Ahora se ve como «Nuevo proyecto»: quien ya creó un proyecto reconoce dónde está cada cosa. Los datos son los mismos; cambian el orden, los nombres y los controles.
 
-Nombre · Código · Responsables del proyecto · Tipo de proyecto y Horas vendidas · Valor sin IVA · Inicio y Fin planeado · Calendario de festivos · Horas no facturables por rol · Horas del mes que no se consumen (solo fee) · Fijar como plan original · Entidad fiscal inicial · «Guardar configuración».
+Dos partes, con los mismos nombres. **Se pasa de una a otra con un clic**, sin «Siguiente», porque quien edita viene a cambiar una sola cosa.
 
-* **Salen «Estado» y «Brief»**, que producción no muestra ahí. El proyecto se inicia, se cierra y se archiva desde su página.
-* **Responsables:** lista con casillas, también en Nuevo proyecto. El primero marcado es el principal.
-* **Interno, no facturable** (§41.3): «Horas estimadas», sin valor, sin horas no facturables y sin entidad fiscal.
-* Cerrar con cambios sin guardar pregunta antes (§41.1). Si falta algo, lo dice junto al botón.
+| Parte | Campos, en orden |
+|---|---|
+| **Proyecto** | Cliente (no se cambia) y Código · Razón social / NIT · Nombre · Responsable de cliente · Tipo de proyecto, con «Interno · no facturable» · Carpeta de Drive · Responsables del proyecto · Brief |
+| **Horas y fechas** | **Horas aprobadas:** vendidas, por rol y, debajo con la misma forma, las no facturables por rol · **Valor** · **Contrato** (inicio, meses, horas no usadas del mes) en un fee, o **Fechas** (inicio y entrega) en un proyecto único · Calendario de festivos · Plan original |
+
+* **Las horas van juntas.** Quien llega a cambiarlas espera ver ahí las vendidas y las no facturables; en producción están separadas por el valor, las fechas y el calendario.
+* **«Horas no usadas del mes»** es la misma lista desplegable de «Nuevo proyecto», con las tres opciones, dentro de «Contrato».
+* **Fee: valor mensual y meses** (§56.4). Debajo, el total del contrato, que calcula ECO. Abrir y guardar no recalcula lo ya guardado. Al cambiar de tipo, el valor total se conserva.
+* **Horas por rol** (§56.2): se cambian en cualquier momento. Si venían del alcance, mandan solo cuando alguien las cambia. No pueden sumar más que las vendidas.
+* **Solo al editar:** código, horas no facturables, calendario de festivos y plan original. **Solo al crear:** «Semanas de producción», que después se ajustan en «Iniciar proyecto» o «Ajustar» (§69.5).
+* **«Estado» no va aquí.** El proyecto se inicia, se cierra y se archiva desde su página. **«Brief», «Responsable de cliente» y «Carpeta de Drive» sí**, porque se piden al crear; producción no los muestra al editar.
+* **Responsables:** lista con casillas, igual en las dos ventanas. El primero marcado es el principal.
+* **Interno, no facturable** (§41.3): «Horas estimadas», sin valor, sin horas no facturables y sin razón social.
+* Cerrar con cambios sin guardar pregunta antes (§41.1). Si falta algo, lo dice junto al botón, aunque esté en la otra parte.
 * Guardar solo cambia lo que se tocó: abrir y guardar no reemplaza las horas del alcance ni el valor de la cotización.
+
+**Pendiente en el prototipo:** en un fee en curso, las horas por rol nuevas también se ven en la Matriz de los meses cerrados (la regla es que no cambien, §56.2). «Renovar fee» no suma los meses nuevos al valor del contrato, así que después de renovar hay que revisar el valor mensual.
 
 **Tres ajustes que producción debe revisar:**
 
-1. **Fechas de un proyecto iniciado:** aquí quedan de solo lectura y se cambian con «Cambiar fechas» (§52) o, en un fee, con «Renovar fee», que también mueven las tareas. Si se cambian en este formulario, la entrega se mueve y las tareas no.
+1. **Fechas de un proyecto iniciado:** aquí quedan de solo lectura y se cambian con «Ajustar» (§69.5) o, en un fee, con «Renovar fee», que también mueven las tareas. Si se cambian en este formulario, la entrega se mueve y las tareas no.
 2. **Plan original:** si se fijó aquí, «Iniciar proyecto» no lo reemplaza.
 3. **Textos:** sobra «El tipo de proyecto usa solo los tres valores del catálogo», que es una nota técnica. En un fee, el campo dice «Horas vendidas al mes» (§41.3).
 
@@ -4023,9 +4152,9 @@ Nombre · Código · Responsables del proyecto · Tipo de proyecto y Horas vendi
 * Las renovaciones que aún no empiezan toman la bolsa nueva.
 * Contrato terminado: el campo queda de solo lectura. Las horas nuevas se acuerdan con «Renovar fee».
 
-**Pendiente en el prototipo:** el calendario de festivos se guarda, pero todavía no cambia las fechas que se planean (solo conoce los festivos de Colombia).
+**Calendario de festivos:** ya cambia cómo se planean las horas (§72.2).
 
-Prototipo: `projects/ProjectConfigModal.tsx`, `projects/projectConfig.ts` (reglas; prueba en `projectConfig.test.ts`), `projects/ProjectResponsiblesField.tsx`, `schedule/teamLoadAdvisor.ts` (prueba en `teamLoad.test.ts`), `schedule/feeCycles.ts` (`hourChanges`) y `ProjectsView.tsx`.
+Prototipo: `projects/ProjectConfigModal.tsx`, `projects/ProjectFormFields.tsx` (campos que comparte con `NewProjectModal.tsx`), `projects/projectConfig.ts` (reglas; prueba en `projectConfig.test.ts`), `projects/ProjectResponsiblesField.tsx`, `schedule/teamLoadAdvisor.ts` (prueba en `teamLoad.test.ts`), `schedule/feeCycles.ts` (`hourChanges`) y `ProjectsView.tsx`.
 
 ## 55. Detalle de la tarea: igual a producción, y retrabajo sin pedir nombres (29 Dic 2026)
 
@@ -4041,7 +4170,7 @@ Pao comparó el detalle de la tarea con producción. **Prevalece producción**, 
 |---|---|
 | A «Completada», con revisión | Queda aprobada por quien la cambió |
 | A «Completada» en una tarea propia que revisa otra persona | No la cambia: «La aprueba {persona}» |
-| De «En revisión» a «En proceso», si es quien revisa | Pide qué hay que ajustar, como «Devolver» |
+| De «En revisión» o «Completada» a «En proceso», si es quien revisa o responde por el proyecto | Abre «Devolver» (§65.1) |
 
 * «Sin revisión»: no aparece «En revisión».
 * Si alguien la pasa a «En revisión» sin entrega, el aviso no dice «{Persona} la entregó».
@@ -4049,6 +4178,8 @@ Pao comparó el detalle de la tarea con producción. **Prevalece producción**, 
 ⚠ **Por confirmar con Indunova:** quién ve «Estado» hoy en producción. Solo se vio con el usuario de Pao (Admin de sistema).
 
 ### 55.2 Retrabajo: lo registra quien está en sesión
+
+> **Cambió el 30 Dic (§65):** ya no hay formulario aparte. El retrabajo se registra solo al «Devolver». Sigue vigente que no se piden nombres y cómo se cuentan las rondas.
 
 Producción pide escribir quién lo solicitó o lo detectó. Es texto libre: acepta cualquier cosa y no dice quién lo registró.
 
@@ -4060,6 +4191,8 @@ Producción pide escribir quién lo solicitó o lo detectó. Es texto libre: ace
 | «1 h dedicadas» | Son horas reservadas para el ajuste: se ven sin «dedicadas». Lo trabajado sale de los registros de tiempo |
 
 * Si importa quién lo pidió del lado del cliente, se escribe en «Qué pidió el cliente».
+> **Reemplazado el 30 Dic 2026 (§65.1):** ya no se pregunta la causa ni existe «No estaba en lo cotizado». Lo que sigue queda como historia.
+
 * **Formulario:** «Lo pidió el cliente» o «Error interno», qué pasó y horas para el ajuste. En los del cliente, la casilla **«No estaba en lo cotizado»** reemplaza la lista de causas. Una frase dice la consecuencia: «Será la ronda 2 del cliente en esta tarea», «ECO le avisa a Comercial para cotizarlo» o «No gasta rondas del cliente ni se cobra».
 * **Cambio de alcance:** no es ronda y siempre avisa a Comercial (alerta `COTIZAR`).
 * Queda **un solo mensaje** en la tarea, firmado por quien lo registró. A quien la hace le llega un aviso, no dos.
@@ -4080,3 +4213,1106 @@ Producción pide escribir quién lo solicitó o lo detectó. Es texto libre: ace
 **Error de producción:** en una tarea con «Revisa: {persona}», el aviso de arriba dice «sin revisión». Los dos deben leer el mismo dato.
 
 Prototipo: `TaskDetailModal.tsx`, `tasks/rework.ts` (reglas; prueba en `rework.test.ts`), `tasks/taskDependencies.ts` (`dependencyOptions`) y `TaskFlowPrototype.tsx` (`handleAddRework`).
+
+---
+
+## 56. Reglas aprobadas después de la reunión del 28 Dic (29 Dic 2026)
+
+Pedidas a producción. En el prototipo están la §56.6 y la §56.7.
+
+### 56.1 Permisos, licencias y citas por horas
+
+* Además del calendario de vacaciones, se conecta el de permisos, licencias y citas de Administración.
+* **Si el evento tiene hora**, descuenta solo esas horas de la jornada. **Si es de todo el día**, 8 h. Reemplaza las 8 h fijas de «Permiso» en §20.2.
+* El equipo ve «No disponible», nunca el motivo (§48.2). Las vacaciones sí se nombran. En Capacidad, Mi Día y el Radar no salen el título ni el tipo de ausencia, sin importar quién mire; el evento original solo se ve en Integraciones. **Esto va antes de conectar el calendario de permisos:** hoy producción muestra el título (dicho por Indunova en #286).
+
+### 56.2 Horas por rol de un proyecto en curso
+
+* Quien puede editar el proyecto (§39.4) cambia las horas por rol en cualquier momento, también después de «Iniciar proyecto».
+* En un fee, los meses cerrados no cambian (§40.5 y §54.3).
+* En un fee se elige desde este mes o desde el próximo; viene marcado «desde este mes». En un proyecto único o interno aplica de una vez. La suma no pasa las horas vendidas y no se repite un rol (#286).
+
+### 56.3 «Por conciliar» desde enero de 2027
+
+* Integraciones › Alegra lista solo facturas y NIT con fecha desde el 1 de enero de 2027. Aprobado por Dirección el 28 Dic.
+* No se borra nada: las anteriores siguen sumando en lo facturado y en la cartera, y las que ya tienen proyecto lo conservan.
+
+### 56.4 Valor de un fee al crearlo y al editarlo
+
+* Las dos pantallas piden lo mismo: **«Valor mensual (COP, sin IVA)»**. Debajo, el total del contrato, que ECO calcula: valor mensual × meses. El total no se escribe a mano.
+* **Por qué:** hoy «Nuevo proyecto» pide un mes y «Editar proyecto» pide todo el contrato, y es fácil guardar un mes como si fuera el total.
+* Los valores ya guardados no se cambian solos: Uhura los revisa y los corrige.
+* En un proyecto único sigue el valor total sin IVA. En uno interno no hay valor (§41.3).
+
+### 56.5 Tiempo de revisión y de ajustes, medido aparte
+
+* Hoy el tiempo suma al rol cotizado de la tarea: la revisión de un líder en una tarea de diseño queda mezclada con las horas de diseño.
+* ECO clasifica cada registro solo, sin pedirle nada a la persona:
+
+| Tipo | Cuándo |
+|---|---|
+| Producción | Lo carga quien hace la tarea |
+| Revisión | Lo carga quien la revisa o acompaña, por ejemplo el líder o Relación con clientes |
+| Ajuste interno | La tarea tiene abierto un retrabajo por error interno (§55.2) |
+| Ajuste del cliente | La tarea tiene abierto un retrabajo pedido por el cliente (§55.2) |
+
+* En un ajuste también se ve quién cargó el tiempo: quien la hace o quien la revisa.
+* La Matriz Horas por Rol lo muestra por persona, por tarea y por proyecto.
+* **La revisión sí cuenta como trabajo del cliente:** suma a lo ejecutado y gasta horas vendidas, como hoy. Se muestra aparte para que se vea y se pueda cotizar. En proyectos internos y en horas no facturables no gasta nada.
+
+### 56.6 «Preparar el mes»: quien lidera elige qué tareas se hacen otra vez
+
+Vale para los fees de clientes y para los proyectos internos por meses. **Está en el prototipo** (`schedule/monthPlan.ts`, con pruebas, y `projects/PrepareMonth.tsx`).
+
+**El botón**
+
+* En esos proyectos, «Preparar enero» reemplaza a «Iniciar proyecto» y a «Generar tareas de enero». El nombre del mes cambia solo.
+* **Primer mes:** las tareas que ya tienen fecha la conservan (§72.1). La misma ventana pide además cuándo empieza el contrato, la vigencia y las horas no usadas. Sin tareas todavía, solo deja definir el contrato.
+* **Meses siguientes:** el botón aparece 15 días antes de que empiece el mes y desaparece al prepararlo. Lo ve quien puede editar el proyecto (§39.4).
+* **Una tarea suelta no da el mes por listo.** Solo cuenta como preparado si alguien lo preparó o si ECO ya creó sus tareas. Al activar esta función, los meses que ya estaban en curso cuentan como preparados.
+* **Un proyecto único conserva «Iniciar proyecto»**, porque ahí se definen la entrega y el cronograma del cliente.
+
+**La lista**
+
+* Muestra las tareas del último mes. Vienen **marcadas** las que se repiten: las del alcance del primer mes y las que ya se hicieron en dos meses con el mismo nombre y entregable. Las puntuales vienen **sin marcar**, también las que se crearon a mano en un primer mes ya preparado.
+* Si alguien ya creó una de esas tareas en el mes nuevo, no se ofrece otra vez. Se compara también la persona: el «Reporte» de Ana no quita el de Beto.
+* Las de meses anteriores que no se hicieron en el último quedan aparte: «Ver 3 de otros meses», sin marcar.
+* No se ofrecen las tareas que salieron de una reunión (§56.7) ni los retrabajos (§55.2). 
+* **Las reuniones que se repiten salen aparte, ya marcadas** (§56.7): ya están creadas. Quitar la marca hace que no sigan desde ese mes; lo anterior queda igual.
+* **Solo se crea lo que se marque.** Un entregable pasa al mes nuevo únicamente si se eligió alguna de sus tareas. ECO no agrega entregables ni reuniones por su cuenta.
+* No hay campo «¿Se repite?» en la tarea ni pregunta al quitarla: elegir en la lista basta. Lo que se deja por fuera sigue disponible el mes siguiente.
+* Con «Cambiar» se ajustan persona, horas y fechas de cada tarea, o se pasa a «Se trabaja todo el mes».
+
+**Las fechas que propone**
+
+* El mismo día del mes. Si no es hábil, el siguiente hábil, sin salirse del mes. Lo que se entregaba el último día hábil se entrega el último día hábil.
+* «Todo el mes» toma todo el mes nuevo. Si el mes ya empezó, nada queda antes de hoy.
+* El nombre del mes cambia en la tarea y en el entregable: «Capacitaciones · Enero 2027» pasa a «Capacitaciones · Febrero 2027». Cada mes muestra sus entregables, no los de otros meses, en Resumen, en Tareas y al elegir entregable en «Nueva tarea» (según la fecha de inicio).
+
+**Al crear**
+
+* Se crean todas juntas, por hacer. No se copian tiempo, comentarios, estado ni aprobaciones.
+* Una dependencia se conserva solo si las dos tareas pasan al mes nuevo.
+* Si la persona ya no está en el equipo, ECO pide elegir a otra o la deja «Sin responsable». En una tarea de varias personas, se crea sin ella y la lista lo dice («Sin Zoe: ya no está en el equipo»). Si las horas eran compartidas, se reparten entre las demás.
+* **En el primer mes**, las tareas que la lista no ofrece (terminadas, ajustes y las que salieron de una reunión) conservan sus fechas.
+* Cada persona recibe **un solo aviso** con sus tareas nuevas, no uno por tarea. También en el primer mes y al importar un alcance.
+* **En un fee**, la ventana suma las horas contra las vendidas del mes. Si las pasa, avisa y no bloquea. Quitar una tarea no baja las horas vendidas ni el valor.
+* **Si nadie lo prepara**, el primer día del mes ECO crea solo las marcadas. Ningún mes arranca vacío. Si ya se preparó, no las crea otra vez. Las crea una sola vez aunque el proceso corra de nuevo, y el aviso lo firma ECO.
+* **El mes es el del contrato**, no el del calendario: si empezó el 4 de enero, enero va del 4 de enero al 3 de febrero. Así se cuentan también las horas de las reuniones (§56.7).
+* Los meses cerrados no cambian.
+
+### 56.7 Reuniones del equipo
+
+> **Desde el 30 Dic 2026 hay reuniones en todos los proyectos y cada una va en un entregable (§60.4).** Donde esta sección diga «proyecto interno» o «lista aparte», vale §60.4. **Y salen en Mi Día y en Capacidad cuando la persona conecta su calendario: §63, propuesta que falta aprobar con Dirección.**
+
+Weekly, comité operativo, 1 a 1. **Está en el prototipo** (`components/taskflow/meetings/`).
+
+**La reunión**
+
+* En un proyecto interno, «Nueva tarea» deja elegir **Tarea** o **Reunión**. Proyecto › Tareas trae la lista «Reuniones», aparte de los entregables.
+* Se crea como en un calendario: nombre, participantes (o «Todo el equipo»), día, hora opcional, cuánto dura y si se repite. Las opciones salen del día elegido: «No se repite», «Cada lunes», «Un lunes sí y otro no» o «Cada mes, el primer lunes». Puede llevar fecha final. **Siempre empieza en «No se repite»**, también en un proyecto interno: si no, queda recurrente sin querer (pedido por Pao, 30 Dic 2026).
+* Es **una sola reunión que se repite**, no una tarea por persona ni por fecha. No hay que crearla de nuevo cada mes. En «Preparar el mes» solo se decide si sigue (§56.6).
+* **Si cae en festivo, pasa al siguiente día hábil**, también la semanal: el Weekly del lunes 11 de enero se hace el martes 12. Se sigue el calendario del proyecto (Colombia o México; el prototipo solo usa el de Colombia). Una reunión de una sola vez se respeta en el día elegido.
+* **Siempre se puede cambiar.** Con «Cambiar día» se mueve solo esa vez, o esa y las que siguen, o se marca «Esta vez no se hace». Si «Esta y las que siguen» pasa la fecha final, ECO pregunta hasta cuándo sigue antes de guardar. En «Editar» se cambia lo demás. Las que ya pasaron, su tiempo y sus tareas quedan igual.
+* **1 a 1:** quien lidera cada área crea los de su equipo de una vez. Elige a las personas, marca «Una con cada persona» y ECO crea una reunión por cada una, con su propio día y sus tareas. No hay una general de toda la empresa ni una por área.
+* **Una reunión de dos personas solo la ven esas dos**, también para Dirección y administradores. En las horas del equipo, las demás personas ven «Reunión», sin el nombre. Las tareas que salen de ella siguen §39.4.
+* No queda vencida ni pide «Completar». **No sale en Mi Día** si la persona no ha conectado su calendario; si lo conectó, sale con su hora (§63.2). Usa primero el 20 % del día que ECO deja libre (§34.20, §63.3).
+* La crean, editan y eliminan quienes administran el proyecto. Al eliminarla se conservan el tiempo registrado y las tareas: la reunión se marca como eliminada, no se borra, y **sus horas siguen sumando** en el proyecto, en su mes y en la alerta del 80 %. Igual si alguien desconecta su calendario (§63).
+* Si el proyecto se elimina, se cierra o se archiva, sus reuniones dejan de salir en «Cargar horas» y «Cerrar mi día». Lo registrado se conserva.
+* Si una reunión deja de seguir desde un mes, una fecha que ya se había movido no vuelve a su día original.
+
+**El tiempo**
+
+* Cada participante registra lo que duró de verdad, desde la reunión, «Cargar horas» («Tus reuniones de hoy») o «Cerrar mi día». ECO propone la duración prevista y se puede cambiar.
+* Solo se registra en un día en que hubo reunión. Si en «Cargar horas» se cambia la fecha a un día sin ella, ECO la quita y pide elegir de nuevo.
+* Se registra una vez por persona y fecha. Suma al día de la persona y a las horas cargadas del proyecto, y cuenta como gestión (§38).
+* El registro guarda `meetingId` y la fecha, sin tarea.
+
+**Las tareas que salen de la reunión**
+
+Cambiado el 30 Dic 2026 por pedido de Pao: antes se llamaban «compromisos» y tenían su propio formulario. Era lo mismo con otro nombre, y al guardar quedaba en blanco sin decir que ya se había creado.
+
+* «Crear tarea» abre **la misma ventana «Nueva tarea»** de siempre, con las mismas reglas. No hay otro tipo de objeto ni otro formulario.
+* Llega con el proyecto y **el entregable de la reunión** ya elegidos; se pueden cambiar. En un proyecto por meses, el del mes en curso. Si la reunión no tiene entregable, se elige.
+* En un 1 a 1, el colaborador propuesto es la otra persona.
+* Al guardar, vuelve la reunión y dice «Tarea creada. A Laura ya le llegó.», con la tarea en la lista. El botón pasa a «Crear otra tarea».
+* La tarea guarda `meeting_id`: la reunión muestra si ya está hecha.
+* Se ven según las reglas de siempre (§39.4). ECO no guarda notas de la reunión.
+* En las reuniones internas de más de dos personas, como el Weekly y el comité, «Abrir la semana del equipo» lleva a Capacidad › Organización para mover las tareas que ya existen (§48). No se crean tareas nuevas para eso.
+
+---
+
+## 57. Alertas: lo planeado y lo que ya pasó, por separado (29 Dic 2026)
+
+Prototipado por pedido de Pao; falta su revisión en local. En producción, un proyecto con 0 horas trabajadas puede salir en «Atención» solo porque un rol tiene más horas en tareas que vendidas. Quien lidera ve una alarma antes de empezar, y las alarmas de verdad se pierden entre esas.
+
+**Regla:** «Atención» y «Riesgo» salen solo por hechos. Lo que no cuadra en el plan se muestra aparte, en gris, y nunca cambia la salud.
+
+### 57.1 Qué va en cada lado
+
+| | Ajustes del plan | Atención o Riesgo |
+|---|---|---|
+| Qué lo activa | Un rol con más horas en tareas que vendidas, tareas sin responsable, una tarea que no cabe en la agenda de la persona | Tareas vencidas, entrega que ya pasó o se movió, insumo del cliente que frena, rondas de más, 80 % o 100 % de las horas vendidas, tareas que toman más de lo estimado |
+| Color | Gris | Ámbar o rojo |
+| Quién lo ve en el proyecto | Quien puede editarlo | Quien puede ver el proyecto |
+| Título | «Por ajustar antes de empezar» si no hay trabajo; «Por ajustar en el plan» si ya hay | «Atención» o «Riesgo», con una frase que dice por qué |
+
+* Hay trabajo cuando existe tiempo cargado o alguna tarea empezada, entregada o terminada. No depende de haber pulsado «Iniciar proyecto».
+* **Una fecha que ya pasó es un hecho**, aunque el proyecto tenga 0 horas. Se conservan los umbrales del motor de salud para las tareas vencidas; una entrega que ya pasó con tareas abiertas avisa siempre en un proyecto único.
+* Un proyecto interno no vende horas: no avisa por consumo.
+* Un proyecto cerrado o archivado no muestra ninguno de los dos.
+* Un fee que aún no empieza se mide con las horas de su primer mes.
+
+### 57.2 Dónde se ve
+
+* **Tarjeta del proyecto:** una sola línea. Si hay algo que atender, esa frase; si no, y la persona puede editar, «Por ajustar antes de empezar: 1 cosa».
+* **Resumen del proyecto, primero de todo: un solo bloque, «Por resolver»** (30 Dic 2026, pedido por Pao). Reemplaza la frase del encabezado, el aviso amarillo del insumo y el bloque gris, que decían partes de lo mismo en tres lugares. Usa la misma fila de Mi Día: ícono, qué pasa, por qué y una acción.
+  1. Lo que ya pasó o está por vencer, en rojo o ámbar.
+  2. Debajo, con su título, los ajustes del plan en gris, solo para quien edita. «Carga del equipo» (§54.1) va ahí, con las mismas opciones.
+* **Un insumo siempre se dice por su nombre**, también en la tarjeta del proyecto: «El cliente debe «Credenciales de Shopify y Wompi»». En el bloque salen los vencidos y los que se necesitan en los próximos 5 días hábiles.
+* Cada alerta lleva a donde se resuelve: «Ver tareas», «Ver horas», «Ajustar cronograma», «Ya llegó» y «Agregar nota». Una entrega que ya se movió solo se informa.
+* **El resto del Resumen, más simple:** entregables en una lista, cronograma en una línea por dato, facturación de este proyecto, equipo, y al final contrato del fee y costos externos. No se quitó ningún dato, salvo la descripción del entregable, que sale al pasar el cursor.
+* **Filtro de Proyectos:** «En atención o riesgo» y, para quien edita, «Con ajustes del plan».
+* **Ficha del cliente:** un proyecto por iniciar no tiene color de salud.
+
+### 57.3 Gastar más de lo que se avanza
+
+Antes se comparaban las horas gastadas con las tareas **terminadas**. Una tarea entregada, en espera de revisión, contaba como cero avance, y el proyecto salía en «Atención» sin tener un problema.
+
+Ahora, solo para esta alerta:
+
+* una tarea terminada o entregada a revisión cuenta completa;
+* una tarea en curso cuenta por las horas que lleva, hasta su estimado.
+
+Así avisa cuando las tareas **toman más de lo estimado**. El porcentaje de avance que se muestra no cambia.
+
+### 57.4 Mi Día
+
+* **«Requiere tu atención» avisa antes de que se venza** (30 Dic 2026, pedido por Pao): además de lo vencido, los bloqueos y los insumos del cliente (que ya avisaban 5 días hábiles antes), trae las tareas que vencen en los próximos **3 días hábiles**: «Vence hoy», «Vence mañana», «Vence el martes 5». No entran las terminadas, las entregadas a revisión ni las bloqueadas, que ya salen como bloqueo.
+* Lo propio que ya está en «Ahora», «Después» o «Empieza pronto» no se repite. Si el día deja espacio, lo propio por vencer va en «Si alcanzas» y no aquí; si el día está lleno, avisa aquí (§62).
+* Lo que se entrega más adelante, en los próximos 7 días calendario, y no alcanza, va en gris en **«Por ajustar en los próximos días»**.
+* **Esa lista no le sale al colaborador** (30 Dic 2026, pedido por Pao). Que a alguien no le quepa el mes es un problema de carga: lo resuelve quien reparte el trabajo, no quien lo hace. Su líder directo lo ve en Capacidad › Organización desde que ocurre, y en Mi Día desde 7 días antes. Reemplaza lo que dice §34.25, punto 2, sobre la persona.
+* La nota «No alcanza para el viernes: faltan 2 h», dentro de una tarea que ya está en el día, sale también solo desde 7 días antes. La ve quien la hace, sin pedirle que mueva la fecha.
+* Cuánto es demasiado se define en §71: entre el 80 % y el 100 % de la jornada no hay alerta para nadie.
+* **Quién ve qué: lo propio y lo de su equipo, según el «Líder directo» del perfil** (`users.leader_id`), no según el proyecto. Cada líder reasigna o mueve lo de sus personas. Aplica a lo vencido, lo que vence en 3 días y lo que no alcanza. Si entra alguien nuevo con ese líder, aparece solo; quien está inactivo no cuenta.
+* **Líderes y Comercial responden por lo suyo** (decidido por Pao, 30 Dic 2026): sus tareas no le salen a su líder directo. A Dirección le salen las de Laura Salazar, no las de los líderes ni las de Comercial.
+* **New Business para Dirección:** aunque no sea la responsable, le sale lo que está frenado: alcance vencido, alcance listo por cotizar, alcance actualizado o propuesta sin enviar, con el nombre de quien lo tiene. No le salen los alcances que van a tiempo ni las propuestas ya enviadas. Completa la regla de §34.11.
+* Los bloqueos, los ajustes, las tareas que pasan sus horas y los insumos siguen por proyecto: los ve quien responde por él.
+* De una misma persona sale una sola fila: «Laura Isabel Gómez · 3 tareas por vencer, la primera hoy». Al tocarla se abre su semana.
+
+### 57.5 Se acepta cuando
+
+1. Un proyecto con 0 horas, sin fechas pasadas y con un rol por encima de lo vendido no sale en «Atención». Quien lo edita ve «Por ajustar antes de empezar».
+2. Al cargar la primera hora, ese bloque pasa a llamarse «Por ajustar en el plan» y la salud no cambia.
+3. Entregar una tarea a revisión dentro de su estimado no pone el proyecto en «Atención».
+4. Una tarea de 8 h con 14 h cargadas sí lo hace, si la diferencia pasa el umbral del motor.
+5. Pasar las horas vendidas pone el proyecto en «Riesgo», con la cantidad de horas.
+6. Quien no puede editar el proyecto no ve los ajustes del plan.
+7. Una tarea que vence en 3 días hábiles sale en «Requiere tu atención» de quien la hace y de su líder directo; en 4, todavía no. Si quien la hace es líder o de Comercial, solo le sale a esa persona.
+   - Un colaborador con más horas que su jornada completa del mes no ve esa alerta en Mi Día; su líder directo sí la ve en Capacidad.
+8. Al cambiar el «Líder directo» de una persona, sus tareas pasan a la atención del nuevo líder, sin tocar los proyectos. Si la persona es líder o de Comercial, no le salen a nadie más.
+9. Guardar dos notas en un insumo deja las dos, con autor y fecha.
+10. Marcar «Ya llegó» en un insumo atrasado hace una sola pregunta. Cerrarla deja las fechas como estaban y el insumo como recibido.
+
+### 57.6 Insumos del cliente: notas y «Ya llegó» (30 Dic 2026)
+
+**Notas de seguimiento.** Antes se guardaba una sola y cada una borraba la anterior. Ahora se suman, con autor y fecha, y no se editan. Se ven en:
+
+| Dónde | Qué muestra |
+|---|---|
+| Resumen › «Por resolver» | La última, y «Ver N notas anteriores» |
+| Tareas › «Insumos del cliente» | Las dos últimas y las demás al pedirlas, también si ya se recibió |
+| Mi Día › «Requiere tu atención» | Ninguna: solo el atraso y el cliente. Al tocarlo se abre el proyecto (§61.2) |
+
+Una nota no manda aviso a la campana ni al correo.
+
+**«Ya llegó»** (antes «Marcar recibido») lo guarda como recibido. Si llegó tarde y corre la entrega, ECO pregunta «¿Movemos la entrega del proyecto?», con dos respuestas que dicen su efecto:
+
+* «Sí, pasarla al 2027-Ene-19»: cuántos días hábiles más y cuántas tareas se mueven.
+* «No, dejarla el 2026-Dic-18»: ninguna fecha cambia. Cerrar la ventana hace lo mismo.
+
+La tabla de fechas (§52.3) se abre solo con «Ver qué fechas cambian, o elegir otra». La regla para calcular no cambia.
+
+**Backend (Indunova):** tabla `dependency_follow_ups` (`id`, `dependency_id`, `note`, `created_by`, `created_at`); la nota que exista hoy pasa como la primera. `last_follow_up_at` se calcula de la más reciente.
+
+Prototipo: `schedule/teamAttention.ts` y `projects/clientInputs.ts` (reglas, con su prueba), `projects/ProjectAlertsCard.tsx`, `projects/InputDialogs.tsx`, `projects/ProjectOverviewTab.tsx`, `DayBlocksCard.tsx`, `health/projectAlerts.ts` (reglas) y su prueba, `health/projectHealthEngine.ts`, `ProjectsView.tsx`, `MiDiaView.tsx`, `clientMetrics.ts`.
+
+## 58. Cómo funcionan Mi Día y Capacidad: la regla completa (30 Dic 2026)
+
+Resume en un solo lugar la lógica de §34.20, §34.33, §43 a §51 y §57, ya revisada y corregida en el prototipo. **Si algo de esas secciones dice otra cosa, vale esta.** El orden de §58.2 y las tareas por duración, sin hora exacta, quedaron confirmados por Pao el 30 Dic 2026.
+
+### 58.1 Un solo cálculo
+
+Hay **una agenda por persona**, calculada en el servidor. Todas las pantallas la leen; ninguna calcula la suya.
+
+| Pantalla | Qué lee de la agenda |
+|---|---|
+| Mi Día | Lo de hoy, en orden, y lo que no alcanza |
+| Capacidad › Mi Capacidad | Los mismos días, de lunes a viernes o el mes |
+| Capacidad › Organización | La agenda de cada persona, una fila por persona |
+| Aviso al asignar y «Carga del equipo» | Si cabe una tarea más, y a quién sí le cabe |
+| New Business › Alcance | La ocupación de las próximas 4 semanas, para sugerir persona |
+
+Se vuelve a calcular cuando cambia una tarea, una fecha, una persona, un tiempo registrado, una ausencia o **el día**. Si ECO queda abierto de un día para otro, las pantallas pasan solas al nuevo.
+
+**Qué entra por cada tarea:** horas de la persona (las repartidas o, si no, partes iguales) menos lo que esa persona ya registró; inicio (nunca antes de que termine la tarea que espera), entrega, prioridad, día elegido a mano y si es de «Todo el mes». No entran las archivadas, terminadas ni en revisión.
+
+### 58.2 En qué orden se llena el día
+
+1. **Lo que alguien puso ese día a mano.** Puede llenar hasta el 100 % de la jornada.
+2. **Lo vencido**, sin importar su prioridad. Se planea desde hoy.
+3. **Prioridad:** Urgente, Alta, Media, Baja.
+4. A igual prioridad: «Todo el mes», luego la que se entrega antes, luego la que empieza antes.
+
+Cada tarea ocupa los primeros días hábiles con espacio, desde hoy o su inicio, y **nunca después de su entrega**. Mi Día usa el mismo orden y además pone primero, siempre, la que tiene el cronómetro andando.
+
+**Cambio del 30 Dic, confirmado por Pao ese mismo día:** antes lo vencido se ordenaba por prioridad. Una vencida de prioridad Baja quedaba detrás de una Alta con entrega el viernes y el día salía con horas de más sin necesidad.
+
+### 58.3 Cuánto cabe
+
+| Concepto | Regla |
+|---|---|
+| Jornada del día | Horas semanales del perfil ÷ 5, menos permisos. Festivo o vacaciones: 0 |
+| Lo que ECO planea | Hasta el **80 %** de la jornada (6 h 24 min de 8 h) |
+| Día con algo puesto a mano | Hasta el **100 %** (8 h). Mi Día y Capacidad usan el mismo límite |
+| Lo ya registrado hoy | Ocupa el día, también si fue en una tarea de otra persona |
+| «Lleno» | Llegó al 80 %. No es una alerta (§71) |
+| «X de más» | Pasó del 100 % |
+
+### 58.4 Qué se avisa
+
+* **No alcanza:** lo que no cabe antes de la entrega queda en el último día y dice cuántas horas faltan. Es **un aviso por tarea**, aunque esté repartida en dos días.
+* **Se entrega en festivo o fin de semana y no hay un día hábil antes:** se planea el siguiente día hábil y también avisa que no alcanza.
+* **Entregada o terminada:** deja de ocupar desde ese momento, con o sin tiempo registrado. El tiempo registrado sí se ve en el día en que se trabajó.
+* **Por vencer (3 días hábiles) pero esperando a otra:** no ofrece «Iniciar». Dice «espera a «X»».
+
+### 58.5 Mover una tarea
+
+| Pregunta | Respuesta |
+|---|---|
+| ¿Quién puede? | Cada quien lo suyo, de día. Quien edita el proyecto o es líder directo: también de persona y la entrega (§48.2) |
+| ¿Qué guarda? | `planned_day` y, si se reparte, `planned_day_hours`. No cambia las horas estimadas ni la entrega, salvo que se confirme |
+| ¿Si el día se llena? | ECO pregunta «Repartir» o «Dejarla así». Lo que dice el aviso es exactamente lo que se guarda (§48.1) |
+| ¿A quién avisa? | A quien la recibe, a quien la deja, a las demás personas de la tarea y a quien hace la que se repartió (§48.3) |
+| ¿«Deshacer»? | Devuelve todas las tareas que cambiaron y retira los avisos enviados |
+| ¿Si la persona ya no está? | Sus tareas pasan a «Sin responsable» y dicen quién las tenía (§48.2) |
+
+### 58.6 El cronómetro
+
+* Uno solo a la vista. En Mi Día va en «Trabajando en esto» y el de arriba (o el de abajo, en celular) **no aparece ni un instante** al iniciar, pausar o volver a Mi Día. Sale al bajar la página o cambiar de pantalla.
+* El día del registro es el de **la hora de la persona**, no UTC. Un viernes a las 7:30 p. m. en Bogotá es viernes, no trabajo de fin de semana.
+* El registro guarda la fecha (AAAA-MM-DD), nunca la palabra «Hoy»: al día siguiente ya no sería cierto.
+* Si a la persona le devuelven la tarea, la próxima entrega vuelve a detener el reloj (§61.3).
+
+### 58.7 Casos para probar
+
+Persona con jornada de 8 h y sin nada registrado, salvo que se diga.
+
+| # | Caso | Resultado |
+|---|---|---|
+| 1 | Una vencida de prioridad Baja (4 h) y una Alta (6 h) que se entrega el viernes | Hoy: 4 h de la vencida y 2 h 24 min de la Alta. Mañana: 3 h 36 min. Sin horas de más |
+| 2 | Tarea de 20 h y 3 h ya registradas hoy en ella | Hoy caben 3 h 24 min más |
+| 3 | 8 h puestas a mano en hoy | Capacidad: «8 h, lleno». Mi Día no pide mover nada |
+| 4 | Tarea de 12 h que se entrega hoy a revisión, sin tiempo registrado | No ocupa hoy ni los días que siguen, en las dos pantallas |
+| 5 | Vencida de 6 h, con 3 h puestas mañana | El líder ve 1 tarea vencida, no 2 |
+| 6 | Tarea de 2 h que empieza y se entrega el 1 de enero | Queda el lunes 4 y avisa que faltan 2 h |
+| 7 | Tarea de 10 h, entrega el viernes de la otra semana, soltada un jueves lleno con el resto de la semana también lleno | Propone 8 h el viernes y 2 h el lunes, y eso queda guardado |
+| 8 | Se desactiva a una persona con 4 tareas por hacer | Las 4 salen en «Sin responsable». Al pasar una de 16 h, la persona nueva queda con 16 h, no con 8 |
+| 9 | Tarea de Ana y Leo; un líder la pasa al jueves | Les llega aviso a los dos |
+| 10 | Persona con 30 h vencidas | En el Alcance no aparece como libre |
+| 11 | «Iniciar» en Mi Día, en computador y celular | El otro cronómetro no aparece |
+
+Prototipo: `schedule/personalAgenda.ts` (la agenda), `schedule/teamLoadAdvisor.ts` (carga y sugerencias), `schedule/moveTask.ts` (mover y repartir), `schedule/dayBlocks.ts` (bloques de Mi Día), con sus pruebas `*.test.ts`; `MiDiaView.tsx`, `DayBlocksCard.tsx`, `CapacityView.tsx` y `handlePlanMove` en `TaskFlowPrototype.tsx`.
+
+## 59. Ficha del cliente más simple (30 Dic 2026) · EN EVALUACIÓN, NO CONSTRUIR TODAVÍA
+
+⚠ Es solo del prototipo. Pao pidió **no enviarla a Indunova** hasta que la apruebe. Mientras tanto, producción sigue como está.
+
+**Regla:** simplificar es organizar, no eliminar. Todo lo que hoy muestra producción sigue en la ficha; cambia dónde está y cómo se lee. Lo único que se propone quitar está en §59.5, con su razón.
+
+### 59.1 Orden
+
+1. **Ruta y acciones**, en la misma línea, como en el proyecto (§53.1): «Ver carpeta», «Nuevo proyecto» y «⋯» con «Editar cuenta», acceso al portal y «Archivar cliente». En un cliente archivado, «Reactivar cliente» queda a la vista.
+2. **Quién es:** nombre, estado, NIT, responsable de cliente, portal y antigüedad. Debajo, cuatro cifras.
+3. **Salud de la cuenta:** el resultado y sus cuatro dimensiones, siempre a la vista, con puntaje y razón.
+4. **Proyectos y facturas** a la izquierda, apilados por proyecto.
+5. A la derecha, **Contactos, Razones sociales, Marcas asociadas y Notas y contexto**. Salen siempre, también vacíos, con «Editar». En tablet y celular van debajo de los proyectos.
+6. **Integraciones**, para quien ya las veía.
+
+### 59.2 Cifras y salud
+
+| Dato | Regla |
+|---|---|
+| Por cobrar | De primera. En rojo si hay algo vencido y dice cuánto; en ámbar si aún no vence. Con IVA |
+| Facturado del año | Sin IVA, con el año anterior debajo |
+| Valor vendido | Suma de los proyectos que lo tienen escrito, sin IVA. Es el mismo valor de «Facturación de este proyecto». Si la persona no puede abrir algún proyecto (§39.4), dice «Solo cuenta los proyectos que puedes ver» |
+| Margen promedio | De los proyectos cerrados; si no hay, «Se calcula al cerrar proyectos» |
+| Cartera y cobranza | Como en producción: 100 menos el doble del porcentaje vencido. El porcentaje es lo vencido **sin pagar** ÷ lo facturado, los dos con IVA. Sin mora, 100 |
+
+* La cuenta interna de Uhura no muestra cifras de dinero; su salud y sus proyectos sí.
+* ⚠ **Colores de cartera:** en producción, 4 % vencido sale en ámbar y 59 % en rojo. El corte exacto no se conoce; el prototipo usa rojo por debajo de 50 puntos (más de 25 % vencido). Falta que Indunova lo confirme.
+* ⚠ **Error visto en producción (30 Dic, solo lectura):** esta dimensión suma el total de las facturas vencidas, no lo que falta por pagar. Dos clientes salen con más mora de la real, y en uno la mora ya está pagada. La cifra «Por cobrar» de la misma pantalla sí está bien.
+
+### 59.3 Proyectos y facturas
+
+* Cada proyecto junta lo suyo: nombre, tipo, marca, estado, salud con su razón, documentos, plata y facturas.
+* **Documentos:** «SOW» o «Sin SOW», «Carpeta» y el cronograma («aprobado», «sin aprobar» o «por iniciar»).
+* **Plata:** vendido, facturado, por cobrar y margen real. Si algo está vencido, se ve sin abrir las facturas. Si solo venció una parte, dice cuánto: «Por cobrar (vencido $ 3.400.000)».
+* **Facturas:** se abren con un clic («4 facturas»). Cada una con número, concepto, valor sin IVA, estado y fecha; las pendientes dicen cuánto se debe y cuándo vence.
+* Después de los proyectos, cerrados y con su total: «Otros proyectos de este cliente» (los que la persona no puede abrir), «Facturas sin proyecto» (antes «Por conciliar») y «Facturas anteriores a ECO» (antes «Histórico»).
+* **La salud es la misma de la lista de proyectos (§57)**: «Riesgo: El cliente debe «Credenciales de Shopify y Wompi»».
+* Los cerrados van al final.
+
+### 59.4 Razones sociales
+
+Nombre, NIT, ciudad, RUT, cédula del representante, correo de facturación, Alegra (con su ID) y notas. Lo que falta dice «Pendiente».
+
+### 59.5 Lo que se quita
+
+| Qué | Por qué | Estado |
+|---|---|---|
+| Gráfico de radar | Repite las cuatro dimensiones que ya están a la vista. Solo sale cuando las cuatro tienen datos y hoy no sale en ninguno de los 11 clientes activos, porque falta Rentabilidad | Aprobado por Pao el 30 Dic 2026. Las cuatro dimensiones y el puntaje se quedan |
+| Botones repetidos: «Volver» y el segundo «Crear proyecto» | Hacen lo mismo que «Clientes» en la ruta y que «Nuevo proyecto» | Aprobado por Pao el 30 Dic 2026 |
+
+La cifra «Proyectos» no se quita: pasa al título de la lista («Proyectos y facturas · 1 en curso»).
+
+Prototipo: `ClientDetailView.tsx`, `clientMetrics.ts` y su prueba, `billing/alegraBilling.ts` (`overdueShare`), `projects/projectSnapshot.ts` (cómo va un proyecto; la usan Proyectos y la ficha), `ClientsView.tsx`.
+
+## 60. Buscador, Tareas, Radar y reuniones en cualquier proyecto (30 Dic 2026)
+
+Pedido de Uhura al probar el prototipo.
+
+### 60.1 Buscador de arriba
+
+Complementa §45: no cambian lo que encuentra, los permisos ni la ventana «Nueva tarea».
+
+* Tres pestañas con su cantidad: **Todo**, **Tareas** y **Proyectos**.
+* **Cada renglón dice qué es**, con ícono y con la palabra «Tarea» o «Proyecto» a la derecha. Los proyectos muestran el cliente; las tareas, su estado, el proyecto, el mes y quién la hace.
+* Antes de escribir muestra «Lo tuyo por hacer» y «Tus proyectos».
+* «Crear tarea «{lo escrito}»» está siempre al final. Si lo escrito es un solo proyecto, dice «Crear tarea en {proyecto}».
+* Funciona con el teclado: ⌘K o Ctrl+K, flechas, Enter y Escape.
+
+### 60.2 Pantalla «Tareas»
+
+* **Abre en «Activas».** El orden es: Activas, En revisión, Completadas y, de último, Todas. «Activas» y «En revisión» muestran cuántas hay.
+* «Activas» es lo que falta por hacer. Lo que la persona ya entregó pasa a «En revisión». **Lo que otra persona le entregó para revisar sí sale en sus «Activas»**, porque le toca a ella.
+* Dos niveles que se distinguen: arriba, de quién son (Mis tareas, Siguiendo, Equipo); debajo, en una sola línea, el estado y el proyecto. En «Equipo» se suma la persona.
+* **Sin buscador propio.** Para encontrar una tarea se usa el de arriba (§60.1), que ya busca por nombre, cliente, proyecto y persona. Dos buscadores en la misma pantalla confunden (Pao, 30 Dic).
+* Si no hay resultados con un filtro pero sí en «Todas», lo dice y lleva allá con un clic.
+* La lista no cambia.
+
+### 60.3 Radar del equipo
+
+* Muestra **caras** en vez de una lista larga. Arriba se lee una sola: la más cercana. Abajo están las demás, cada una con su foto, un ícono (ausencia, cumpleaños, aniversario o llegada) y su fecha. Al tocar una, se lee arriba, con «Ver su ficha».
+* Los festivos muestran el número del día. Si hay más de ocho, el último lugar dice cuántas faltan y las abre.
+* Los datos son los mismos (§44.4). **Backend:** nada nuevo.
+
+### 60.4 «Tarea» o «Reunión» en cualquier proyecto
+
+| | Tarea | Reunión |
+|---|---|---|
+| Quién | Una sola persona | Varias: las elige quien la crea, o «Todo el equipo» |
+| Dónde | Cliente › Proyecto › Entregable | Igual: cliente, proyecto y **entregable** |
+| Mi Día | Sale | Sale con su hora si la persona conectó su calendario (§63). El tiempo se registra ahí, desde la reunión, «Cargar horas» o «Cerrar mi día» |
+| Ejemplos | Diseñar, redactar, revisar | Weekly, 1 a 1, capacitación, reunión con el cliente |
+
+* La elección es lo primero en «Nueva tarea», para todos los proyectos. También sale en «+ Tarea» de cada entregable, que ya queda elegido.
+* En un proyecto por meses, la reunión que se repite va cada mes en el entregable de ese mes. En los demás proyectos se queda en el entregable elegido.
+* En Proyecto › Tareas, la reunión sale **dentro de su entregable**, con sus participantes y lo registrado. Solo hay una lista aparte para las que no tienen entregable.
+* **Horas en un proyecto de cliente:** el tiempo registrado gasta las horas vendidas, y ECO lo dice al crearla: «16 personas por 1 h son 16 h cada vez». Suma en lo ejecutado del proyecto, del entregable y del cliente. En un proyecto interno cuenta como gestión (§38).
+* **También cuenta para las alertas de horas vendidas** al 80 % y al 100 % (§41.10, §57) y para la salud del proyecto y del cliente. Decidido por Pao el 30 Dic 2026: es tiempo real dedicado al cliente. En un fee gastan la bolsa del mes en que se registran, y el saldo que pasa al mes siguiente ya las descuenta.
+* **Quién la ve:** en un proyecto de cliente, quien ve el proyecto, aunque sean solo dos personas. La regla de «solo la ven esas dos» es para los 1 a 1 de los proyectos internos (§56.7).
+* «Una con cada persona» sigue solo en proyectos internos.
+* **Pendiente:** la Matriz de horas por rol todavía no suma el tiempo de reuniones.
+
+**Google Calendar:** ECO **no se conecta** al calendario en esta entrega; la conexión se propone en §63. Mientras tanto, la reunión trae «Agregar a Google Calendar», que abre Google con el nombre, el día, la hora, la duración, la repetición y los invitados ya escritos. La persona lo guarda allá y Google envía las invitaciones. No pide permisos ni integración. Si después se cambia en un lado, hay que cambiarlo en el otro. ⚠ La sincronización la decide Dirección (§63.6).
+* Al usarlo, el enlace pasa a «✓ Agregado a Google Calendar». Lo ven todos los que ven la reunión, porque la invitación ya incluye a los participantes: así nadie la agrega dos veces. Se guarda en la reunión (`added_to_calendar`).
+* Al lado queda «Abrir otra vez»: ECO no sabe si la persona alcanzó a pulsar «Guardar» en Google.
+
+**Backend:** a la reunión de §56.7 se le suma `deliverable_id` (obligatorio al crear una nueva; vacío en las anteriores). El registro de tiempo toma del proyecto si es de cliente o interno.
+
+### 60.5 Se acepta cuando
+
+1. Al buscar el nombre de un cliente salen sus proyectos y sus tareas, y cada renglón dice cuál es cuál.
+2. Al buscar algo que no existe, Enter abre «Nueva tarea» con ese título.
+3. «Tareas» abre en «Activas», sin nada ya entregado ni terminado por la persona.
+4. En un proyecto de cliente se crea una reunión con «Todo el equipo» sin crear una tarea por persona. Sale dentro de su entregable y no en Mi Día.
+5. Al registrar 1 h en esa reunión, suben 1 h lo ejecutado del entregable y del proyecto.
+6. Si con esa hora un proyecto de cliente llega al 80 % de lo vendido, sale la alerta.
+
+Prototipo: `tasks/GlobalSearchBox.tsx`, `tasks/globalSearch.ts` y su prueba, `MyTasksView.tsx`, `TeamRadar.tsx`, `meetings/`, `NewTaskModal.tsx` y `projects/ProjectTasksTab.tsx`.
+
+---
+
+## 61. Mi Día: se entiende de un vistazo (30 Dic 2026)
+
+Pedido de Pao: que la parte central no se vea como mucho texto por leer. No cambian los cálculos ni a quién le sale cada aviso. **Prevalece sobre los textos y tamaños de §44.4, §47.1, §51 y §57.4.**
+
+### 61.1 Una sola línea debajo del saludo
+
+| Situación | Dice |
+|---|---|
+| Hay tareas | «Miércoles 30 de diciembre · 2 tareas, 8 h» |
+| No caben | Se suma, en ámbar, «1 h 36 min no caben», y el enlace de la derecha dice «Mover una tarea» |
+| Ya entregó todo | «Terminaste tus tareas de hoy», en verde, y «te quedan 4 h 21 min» si le queda tiempo (§62). Reemplaza el recuadro verde |
+| No hay tareas | «No tienes tareas para hoy». Reemplaza los recuadros grises |
+
+* A la derecha hay un solo enlace: «Ver mi semana». «Ver todas mis tareas» sale, porque ya está en el menú.
+* Si no hay nada que hacer ni que resolver, el centro dice solo «Todo al día».
+
+### 61.2 «Requiere tu atención»
+
+* Cada asunto es **un nombre y un renglón corto**: qué le pasa y de quién es. Nunca pasa de un renglón.
+* Toda la fila se toca y lleva a resolverlo. Una flecha reemplaza «Gestionar», «Ver su semana» y las demás palabras repetidas.
+
+| Asunto | Antes | Ahora |
+|---|---|---|
+| Insumo del cliente | Atraso, cliente, qué frena y última nota | «Vencido hace 21 días hábiles · Rock and Ride S.A.S.» |
+| Persona del equipo | El nombre de cada tarea y su fecha | «3 tareas por vencer · la primera hoy» |
+| Tarea que espera a otra | El nombre de todas las que espera | «Vence el viernes 1 · espera otra tarea» |
+
+### 61.3 Al entregar
+
+* **Un solo mensaje, no tres.** Si falta guardar el tiempo, va de primero: «Guarda tus 18 min», el nombre de la tarea y «Guardar». Guardado el tiempo, desaparece.
+* Lo ya entregado va al final, **sin una fila por tarea**: la misma etiqueta de estado de Tareas («En revisión» o «Completada»), una sola vez, y al lado los nombres seguidos. Las completadas van tachadas. Al tocar un nombre se abre la tarea.
+* **Error corregido: el cronómetro seguía contando después de entregar** si se cerraba la ventana de guardar el tiempo. Ahora queda en pausa hasta que se guarde, y la ventana dice «Guardar después» en vez de «Seguir trabajando». Tampoco sigue si se entrega desde otra pestaña, si se vuelve a abrir ECO o si se pulsa «Reanudar»: en ese caso ECO abre la ventana de guardar. Volver a pulsar «Iniciar» en la tarea que ya tiene el reloj no lo pone en cero.
+* **Iniciar pasa la tarea de «Por hacer» a «En proceso». Entregar la pasa a «En revisión»**, sea quien sea que la entregue. Si la tarea no requiere validación, pasa a «Completada». Iniciar el reloj en una tarea ya entregada no cambia su estado.
+
+### 61.4 Jerarquía
+
+| Elemento | Regla |
+|---|---|
+| Títulos de grupo | 18 px, semibold, sin ícono. Los íconos quedan solo en las filas |
+| Nombre de la tarea | 15 px, medium |
+| Renglón de contexto | 13 px, gris `#5b6779` |
+| «Iniciar» con palabra | Solo en «Ahora». En las demás, un botón redondo con su nombre para lectores de pantalla y al pasar el cursor |
+| Orden | Tiempo sin guardar · Novedades · Ahora · Después · Requiere tu atención · Próximos días · En espera · Ya entregadas · Mis horas. Sin tarea en «Ahora», la atención sube |
+
+Las frases de ayuda debajo de los títulos salen («No es para hoy», «ECO te avisa cuando puedas empezar»). «Por ajustar en los próximos días» se llama «Próximos días». Las filas y los títulos se comparten con Capacidad y con las alertas del proyecto: allá cambian igual.
+
+### 61.5 Se acepta cuando
+
+1. En «Requiere tu atención», ningún asunto ocupa más de un nombre y un renglón, también en celular.
+2. Al entregar con el cronómetro andando y elegir «Guardar después», el reloj no avanza y Mi Día pide guardar ese tiempo.
+3. Al entregar lo último del día, «Terminaste tus tareas de hoy» sale una sola vez.
+4. En Mi Día hay como máximo un botón morado fuerte.
+
+**Backend:** nada nuevo, salvo que en producción también se compruebe el error del cronómetro.
+
+Prototipo: `MiDiaView.tsx`, `DayBlocksCard.tsx`, `TaskLook.tsx`, `time/StopTimerRegisterModal.tsx` y el cronómetro en `TaskFlowPrototype.tsx`.
+
+---
+
+## 62. Mi Día: si queda tiempo, qué hacer (30 Dic 2026)
+
+Pedido de Pao: con 2 h 3 min cargadas de 6 h 24 min, Mi Día decía «Terminaste lo de hoy» y no ofrecía nada más. **Prevalece sobre §44.1, §44.2, §50.6 y §57.4 en lo que diga distinto de «Si terminas antes», que ahora se llama «Si alcanzas».**
+
+### 62.1 Cuánto tiempo queda
+
+Lo que cabe hoy (80 % de la jornada, sin ausencias) − lo ya cargado hoy (y lo que falte por guardar de una entregada) − lo pendiente de «Ahora» y «Después». Con menos de 15 minutos, el día está lleno. Con el día cerrado, no se sugiere nada.
+
+### 62.2 Qué muestra
+
+| Situación | Qué sale |
+|---|---|
+| Hay tareas de hoy y queda tiempo | «Si alcanzas», debajo de «Después», con «Te quedan 2 h» |
+| Terminó sus tareas de hoy y queda tiempo | «Terminaste tus tareas de hoy · te quedan 4 h 21 min» y «¿Qué tal si adelantas?» |
+| Sin tareas pendientes de hoy, queda tiempo y no hay nada que adelantar | «¿Qué tal si aprendes algo?», con un video de Capacitación. Al tocarlo, abre ese video |
+| El día está lleno | Nada de lo anterior |
+
+### 62.3 Qué tareas y en qué orden
+
+* Hasta 3 tareas propias. No entran las bloqueadas, las que esperan a otra, las entregadas ni las de otras personas.
+* **El orden es el de todo ECO: primero la prioridad** (Urgente → Alta → Media → Baja; decidido en la reunión del 28 Dic y confirmado por Pao el 30 Dic). A igual prioridad, primero lo que le toca mañana y después lo de los días siguientes. El día es el de su agenda, el mismo de «Mi semana».
+* Todas las tareas nacen en Media. Mientras nadie cambie la prioridad, manda la fecha.
+* Si ese día no es el de la entrega, la fila lo dice: «Te toca el lunes 4 · Entrega 8 ene».
+* Se ve como antes: borde punteado y fondo gris, porque no es obligación de hoy. Iniciarla la pasa a «Ahora»; su fecha de entrega no cambia.
+* **Lo propio que vence en los próximos 3 días hábiles también entra aquí** (antes se escondía) y entonces no se repite en «Requiere tu atención». Si el día está lleno, sigue avisando allá.
+* «Empieza pronto» no cambia: es lo que ya va justo de tiempo y sale siempre.
+
+### 62.4 Qué video
+
+El primero sin ver: antes los obligatorios de la persona y después los de consulta. Si tiene «Tus primeros pasos» en pantalla, no se repite. Si ya vio todos, no sale. Ver un video no carga horas (⚠ sigue pendiente decidir si ese tiempo cuenta, §42).
+
+### 62.5 Se acepta cuando
+
+1. Con 4 h libres, una tarea para mañana y otra para el lunes, las dos en Media: la de mañana sale primero. Si la del lunes pasa a Alta, sale primero la del lunes.
+2. Con el día lleno, no sale «Si alcanzas», y la tarea que vence mañana está en «Requiere tu atención».
+3. Una misma tarea nunca sale en los dos bloques.
+4. Al terminar todo sin tareas próximas, sale un video y al tocarlo se abre.
+
+**Backend:** no hay datos nuevos; usa la agenda (§58), lo cargado hoy y el avance de Capacitación (§42).
+
+Prototipo: `schedule/dayBlocks.ts` y su prueba, `DayBlocksCard.tsx`, `MiDiaView.tsx`, `training/trainingRules.ts` (`suggestedVideo`) y `TrainingView.tsx`.
+
+---
+
+## 63. Reuniones de Google Calendar en Mi Día y Capacidad (30 Dic 2026)
+
+> ⚠ **Propuesta: está en el prototipo para verla con Ana. No se construye hasta que Dirección apruebe §63.6.** No va en el arranque del 4 de enero de 2027.
+
+El equipo se reúne por Google Meet y agenda en Google Calendar. Hoy esas horas no se ven en ECO y el día parece más libre de lo que está. Si se aprueba, prevalece sobre §56.7, §60.4 y §34.20 en lo que diga distinto.
+
+### 63.1 Conectar
+
+* Cada persona pulsa **«Conectar mi calendario»** una sola vez, en Mi Día o en Capacidad › Mi semana, y acepta en Google. Nadie conecta el calendario de otra persona.
+* En Mi Día la invitación es un renglón. Con la X no vuelve a salir allí; el botón queda en «Mi semana», donde también se desconecta.
+* ECO **solo lee**. No crea, cambia ni borra eventos.
+* Un evento privado sale como «Ocupado», sin nombre, incluso para Dirección y administradores.
+* Al desconectar, las reuniones salen de ECO. El tiempo ya registrado se conserva.
+
+### 63.2 Mi Día
+
+* «Reuniones» va arriba de «Ahora», por hora: hora, nombre, duración, proyecto y **«Unirse»**, que abre Google Meet. Las tareas siguen por prioridad.
+* «Unirse» resalta desde 10 minutos antes y hasta que termina.
+* Cuando termina, «Unirse» cambia por **«Cargar»** (§69.2), que guarda la duración prevista en su proyecto. Si duró otra cosa, se toca el nombre y se cambia. «Cerrar mi día» lo recuerda.
+* **No se registra solo:** la persona pudo no entrar, o la reunión durar otra cosa. El registro queda en el proyecto de la reunión, a nombre de la persona y con esa fecha. Suma en sus horas del día y en lo ejecutado del proyecto y del cliente. En un proyecto interno cuenta como gestión (§38).
+* Al registrarla sale de la lista. No queda vencida ni pide «Completar».
+* **Solo salen las reuniones que la persona aceptó en Google Calendar**, y las que ella organiza. Sin responder, «Quizás» o «No», la reunión no sale, no ocupa su día y no se propone registrarla. Si la acepta después, aparece; si cambia la respuesta, desaparece. Aceptar una serie vale para todas sus fechas. (Pedido de Pao, 30 Dic: muchas invitaciones son opcionales.)
+* No salen los eventos de todo el día. Un evento sin más invitados («Almuerzo») sale como «Ocupado», sin pedir proyecto ni registro.
+
+### 63.3 El espacio del día
+
+ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan primero ese espacio.** Solo lo que pase de ahí quita lugar a las tareas.
+
+> Lo que cabe en tareas = 80 % de la jornada − lo que las reuniones pasen del 20 %
+
+| Reuniones del día | Caben en tareas |
+|---|---|
+| 0 h | 6 h 24 min |
+| 1 h | 6 h 24 min |
+| 3 h | 5 h |
+
+* Lo que ya no cabe pasa al siguiente día con espacio, como siempre (§34.20).
+* Dos reuniones a la misma hora cuentan una sola vez. Al registrar una reunión no se descuenta dos veces; si duró más o menos, vale lo registrado.
+* Un día de vacaciones, permiso o festivo no se carga con reuniones.
+* Vale igual en Mi Día, Capacidad (Hoy, Semana y Mes), «Carga del equipo» y las sugerencias de persona.
+* En Capacidad salen como bloques blancos con su hora, primero que las tareas. No se arrastran: se cambian en Google.
+
+### 63.4 De qué proyecto es
+
+* **Lo elige una sola vez quien la organiza**, y vale para toda la serie y para todos los invitados.
+* ECO propone uno si el nombre de la reunión coincide con un solo proyecto abierto: «¿Es de Tienda Online BattSaver?», con «Sí» y «Elegir otro». Si hay duda, pregunta «¿De qué proyecto es?». También se puede responder «No es de un proyecto».
+* Los participantes son los invitados que aceptaron.
+* Sin proyecto ocupa el día, pero no se registra.
+* En Capacidad, quien no está invitado ve el nombre si la reunión ya tiene proyecto; un 1 a 1 sale como «Reunión». Si no tiene proyecto, ve «Ocupado».
+* Las tareas se crean igual que en §56.7. El día, la hora y los invitados se cambian en Google Calendar.
+
+### 63.5 Se acepta cuando
+
+1. Con 3 h de reuniones y tareas de sobra, el día muestra 5 h de tareas y el resto pasa al día siguiente.
+2. A las 2:50 p. m., «Unirse» de la reunión de las 3:00 p. m. está resaltado. Al terminar sale «Cargar».
+3. Quien organiza elige el proyecto una vez. La semana siguiente nadie lo vuelve a elegir.
+4. Otra persona, con cualquier permiso, ve «Ocupado» en un evento privado.
+5. Si alguien cambia la hora en Google, ECO la muestra sin que nadie haga nada.
+6. Una invitación sin responder no sale en Mi Día ni en Capacidad de esa persona. Al aceptarla en Google, aparece.
+
+### 63.6 Lo que decide Dirección
+
+* ⚠ **Ana:** ¿se conectan los calendarios del equipo?
+* **Los seguimientos internos de un cliente se ven aparte** (Pao, 30 Dic 2026; ⚠ falta confirmarlo con Ana). No gastan las horas vendidas ni disparan las alertas del 80 % y del 100 %. Su tiempo sí suma al costo del proyecto, en una línea propia: «Reuniones internas». Cinco personas, una hora cada lunes, son unas 20 h al mes. Las reuniones con el cliente sí gastan horas vendidas (§60.4). Para esto la reunión debe decir si es interna o con el cliente. **Todavía no está en el prototipo:** hoy todas gastan horas vendidas.
+* ⚠ **Ana y líderes:** varios fees ya tienen una tarea «Reuniones» con horas. Hay que dejar una sola de las dos para no contar doble.
+
+### 63.7 Backend
+
+* Indunova registra ECO una vez en Google Cloud de Uhura. Después cada persona solo entra con su cuenta de Uhura y pulsa «Permitir». ECO nunca pide ni ve la contraseña.
+* Permiso de Google por persona, solo lectura de eventos (`calendar.events.readonly`). El permiso se guarda cifrado y se borra al desconectar. Es aparte del calendario de ausencias (§20).
+* Por evento: identificador, serie (`recurringEventId`), nombre, inicio, fin, organizador, invitados y su respuesta (`responseStatus`: solo cuenta `accepted`), enlace de Meet y si es privado. De un privado se guardan solo la hora y la duración.
+* El proyecto se guarda por serie, no por fecha.
+* Los avisos de cambios de Google vencen y no son del todo seguros: además, ECO relee cada cierto tiempo. Indunova propone cada cuánto.
+* Una reunión creada en ECO y agregada a Google (§60.4) no debe salir dos veces.
+
+Prototipo (reuniones de ejemplo, sin abrir Google): `meetings/calendarMeetings.ts` y su prueba, `meetings/DayMeetings.tsx`, `meetings/CalendarDialogs.tsx`, `schedule/personalAgenda.ts` (regla 10), `schedule/teamLoadAdvisor.ts`, `CapacityView.tsx` y `WeekCalendar.tsx`.
+
+### 63.8 Cuando empieza una reunión (30 Dic 2026)
+
+Pedido de Pao: que se note en ECO y que ayude a registrar el tiempo, **sin pedir más al backend**.
+
+* **Desde 10 minutos antes**, la fila dice «Empieza en 5 min». Al empezar late tres veces y queda en lila: «Empieza ahora», «Empezó hace 3 min». Se quita a los 15 minutos o al unirse.
+* **Un minuto antes** suena una vez, suave (se apaga en la campana › «Sonido»), y la pestaña del navegador dice «● 3:00 p. m. · Yamaha: seguimiento interno» hasta que se une o pasan 5 minutos.
+* En otra pantalla de ECO sale un aviso corto con «Unirse» (§50.5). En Mi Día no: ya está la fila. Lo privado lo avisa Google.
+* **«Unirse» guarda la hora:** «Te uniste a las 3:02 p. m.». Al terminar, el botón es «Cargar 1 h».
+* **«Unirse» pausa el cronómetro** (decidido por Pao, 30 Dic): si siguiera en la tarea, ese tiempo contaría dos veces. ECO lo dice: «Pausé «X»», con «Reanudar». No se reanuda solo, porque ECO no sabe cuándo salió. Lo contado hasta ahí no se pierde.
+* **Si no se unió desde ECO**, al terminar salen «Cargar» y «No fui». «No fui» la saca de su día y no registra tiempo; se puede deshacer. No cambia nada en Google ni para los demás. También está en «Cerrar mi día».
+* **«Cerrar mi día» solo trae las reuniones que ya pasaron**, las que no tienen hora o a las que la persona se unió. Una de más tarde no se ofrece.
+* Si dos reuniones empiezan a la misma hora, ECO avisa las dos, una detrás de la otra.
+* **No se registra solo.** ECO sabe que la persona pulsó «Unirse», no si se quedó; y puede entrar desde Calendar o el celular. Un toque confirma.
+* **No se pide** la asistencia real de Google Meet (quién entró y cuánto estuvo): exige otra conexión y más permisos para ahorrar un toque.
+
+**Backend:** solo dos datos por persona, reunión y fecha: `joined_at` y `missed`. Para el cronómetro se usa la pausa que ya existe. El aviso, el sonido y la pestaña los calcula la pantalla con la hora que ya tiene.
+
+Prototipo: `meetings/useMeetingBell.ts`, `meetings/calendarMeetings.ts` (`startsIn`, `meetingToRing`), `meetings/DayMeetings.tsx` y `time/DayCloseModal.tsx`. «Unirse» y «No fui» se pierden al recargar.
+
+---
+
+## 64. Horas de ajustes, atrasos y nombres de las fechas (30 Dic 2026)
+
+Pedido de Pao: el cronograma es el margen de una tarea (desde cuándo y hasta cuándo se puede entregar), no días completos de trabajo; las horas son un tope, no una meta; y nadie debe salir atrasado por el tiempo de otra persona.
+
+### 64.1 Horas apartadas para ajustes
+
+* Al crear o editar una tarea se puede **«Apartar horas para ajustes»**. Es opcional y viene cerrado. Las horas salen de las de la tarea: **no suman a lo vendido** ni cambian la bolsa del rol.
+* Ejemplo: 40 h, 10 para ajustes. **La agenda, Mi Día y Capacidad usan 30.** Las otras 10 no ocupan ningún día.
+* **Entran solo cuando alguien pide un ajuste.** Al «Devolver» (§65.1), las horas vienen con lo que queda apartado y quien lo pide las puede bajar o subir. A la agenda entran esas, no todas (§48.4).
+* Cada ajuste entregado baja lo apartado. Si hacer la tarea costó más de lo previsto, eso también lo baja: el tope sigue siendo el total.
+* **Al entregar, la tarea sale de la agenda**, aunque sobren horas de hacerla o de ajustes (§47.4). Mientras el cliente revisa no hay nada pendiente.
+* El detalle de la tarea dice «30 h para hacerla y 10 h para ajustes (quedan 6 h)». En Proyectos › Tareas sale «6 h para ajustes».
+* No se pueden apartar todas: siempre queda algo para hacerla.
+* Si cambian las horas de la tarea o se copia al mes siguiente, lo apartado conserva la proporción.
+* Es distinto del 20 % que ECO deja libre cada día (§38): ese es para lo del día (correos, imprevistos); lo apartado es para los ajustes de una tarea.
+
+### 64.2 De quién es el atraso
+
+| Qué pasó | En la tarea que se demoró | En la que depende de ella |
+|---|---|---|
+| Se entregó después de su entrega máxima | «Se entregó 2 días tarde» | «Textos» se entregó 2 días tarde. A Camilo le quedan 3 días |
+| Se entregó a tiempo y se aprobó tarde | «Se aprobó 2 días tarde» (es de la revisión, no de quien la hizo) | «Textos» se aprobó 2 días tarde. A Camilo le quedan 3 días |
+| Sigue abierta y su fecha ya pasó | «Va 2 días tarde» | «Textos» va 2 días tarde. A Camilo le quedan 3 días |
+| Entregada a tiempo, sin aprobar, y la fecha ya pasó | «Espera la aprobación hace 1 día» | Lo mismo, con los días que le quedan |
+
+* Los días son hábiles. Cuenta la **primera** entrega: un ajuste pedido después no la convierte en «se entregó tarde».
+* A la siguiente se le dice solo si perdió días, es decir, si ya podía empezar y la anterior no había terminado.
+* Si por eso se le pasa la fecha, no sale «Vencida» en rojo: dice que conviene moverla. **Si se pasó más días de los que perdió, el atraso ya es suyo.**
+* Se ve en el detalle de la tarea (Cronograma), en Proyectos › Tareas, en Mi Día de quien la hace («Te quedan 3 días») y en «Requiere tu atención» del líder.
+* No cambia cuándo se habilita: cuando la anterior queda aprobada, o terminada si no lleva revisión. ⚠ Diego y Camilo Vélez confirman si debe bastar con la entrega.
+
+### 64.3 Nombres de las fechas
+
+| Antes | Ahora |
+|---|---|
+| Inicio | **Se puede hacer desde** |
+| Fecha límite / Entrega | **Entrega máxima** |
+
+Solo en las tareas (crear, editar y detalle). El proyecto conserva «Fecha de inicio» y «Entrega». Son los mismos datos: cambia el nombre. La agenda sigue escogiendo el día dentro de ese margen, lo más temprano posible, por prioridad y entrega (§58).
+
+### 64.4 Se acepta cuando
+
+1. Una tarea de 40 h con 10 apartadas ocupa 30 h en la agenda.
+2. Se entrega con 28 h cargadas: desaparece de lo pendiente. Le piden un ajuste de 4 h: vuelve con 4 h, no con 12.
+3. Al entregar el ajuste con 3 h cargadas, quedan 7 h apartadas.
+4. Los textos eran para el miércoles y se entregaron el viernes: el atraso queda en los textos; en el diseño solo se dice cuántos días quedan.
+5. Los textos llegaron tarde, pero el diseño empezaba después: el diseño no dice nada.
+6. Una tarea con dos personas de 20 h cada una y 10 apartadas pone 15 h a cada una.
+
+**Backend:** en la tarea, `adjustmentReserveHours` (parte de las horas, opcional). Lo que ya gastaron los ajustes se calcula con los retrabajos (§65.2). Para el atraso hace falta guardar la fecha de la primera entrega y la de aprobación; el texto se calcula, no se guarda.
+
+Prototipo: `tasks/taskEngine.ts` (`reserveLeft`, `agendaWork`, `withTaskHours`), `tasks/taskDelay.ts` y su prueba, `tasks/AdjustmentReserveField.tsx`, `NewTaskModal.tsx`, `ProjectTasksTab.tsx`, `TaskDetailModal.tsx`, `DayBlocksCard.tsx` y `MiDiaView.tsx`. Ejemplo: «Textos de la guía de bienvenida» y «Diseño de la guía de bienvenida», en Rituales del equipo (entrega tardía), y «Correo de bienvenida» y «Programar el correo de bienvenida» (entregada a tiempo; al aprobarla, el atraso es de la revisión).
+
+---
+
+## 65. «Devolver» registra el ajuste (30 Dic 2026)
+
+**En pantalla se dice «ajuste», no «retrabajo» (§69.1).** Donde esta sección diga «retrabajo», es el mismo dato.
+
+Pedido de Pao. Había dos caminos para lo mismo: «Devolver» dejaba el comentario pero no contaba, y «Registrar retrabajo» contaba pero había que llenarlo aparte. Así no se sabía cuánto tiempo se va en ajustes. Ahora **«Devolver» es la única entrada** y «Ajustes» es donde queda. Reemplaza el formulario de §55.2. Ya está en el prototipo; no se ha pedido a Indunova.
+
+### 65.1 Qué pregunta «Devolver»
+
+Tres datos: **quién pide el cambio, qué hay que ajustar y cuántas horas.**
+
+| Quién pide el cambio | Qué hace ECO |
+|---|---|
+| Interno | Se cuenta como ajuste interno. No gasta rondas del cliente |
+| Cliente, en un proyecto único | Suma una ronda. Si pasa de las incluidas, avisa a Comercial para cotizarla |
+| Cliente, en un fee mensual | Sale de la bolsa de horas del mes. No es ronda ni avisa a Comercial (§34.6) |
+
+**Sin «¿Por qué?» (30 Dic 2026, pedido por Pao).** Si lo pide el cliente, es un ajuste del cliente y gasta una ronda; el motivo no cambiaba eso y era una pregunta más. Si el cliente pide **algo nuevo**, no es un ajuste: se crea otra tarea y se cotiza. Se pierde separar los errores de los cambios de idea; lo que pasó queda escrito en «¿Qué hay que ajustar?».
+
+⚠ **Propuesta, falta validarla con Ana y Catalina:** en un proyecto único se cotiza **la primera ronda que pase de las vendidas**. Hoy vale la regla de Dirección (§35): la 3 siempre se cotiza, aunque se hayan vendido 3.
+
+**En producción (30 Dic 2026, solo lectura):** hay dos lugares que no se suman. En la tarea, «Retrabajos › Registrar ronda»; en el proyecto, «Registrar ronda», que es la que cuenta en «usadas». Las tareas llamadas «Ronda de ajustes 1, 2, 3» no cuentan. En un fee también se ofrece «Registrar ronda».
+
+* Después pide **qué hay que ajustar** y **cuántas horas**: vienen con lo que quede apartado (§64.1) o con 1 h.
+* Todo es obligatorio. Si falta algo, dice qué.
+* En un **proyecto interno** no pregunta quién lo pide: no hay cliente.
+* **Al devolver:** la tarea vuelve a «En proceso» y a la agenda de quien la hace con esas horas (§48.4), queda un comentario firmado y a esa persona le llega un aviso.
+* El comentario dice «Interno» o «Cliente · ronda 2» y lo que hay que ajustar.
+* **Quién puede:** quien revisa y los responsables del proyecto, en tareas «En revisión» o «Completada». Aprobar es solo de quien revisa: a un responsable que no la revisa le sale «Esperando a Laura» y «Devolver».
+* En una tarea completada, «Devolver» reemplaza a «Reabrir». Si se completó por error, abajo está «Se completó por error: solo reabrirla», que no cuenta. Quien la hizo y no la revisa sigue viendo «Reabrir».
+* Cambiar el estado a mano, en la tarea o en Proyectos › Tareas, abre las mismas preguntas. Quien retira una entrega propia para corregirla no las ve.
+* Se quitó la casilla «Ajuste / Retrabajo de Cliente» al editar una tarea: marcaba el retrabajo sin horas ni motivo.
+
+### 65.2 El tiempo es el trabajado, no el planeado
+
+* Se cuenta lo que registra el equipo de la tarea **desde que se devuelve hasta la siguiente devolución**. Incluye el tiempo que se guarda después de entregar, por ejemplo al detener el cronómetro.
+* La revisión de otra persona no suma aquí (§56.5).
+* Ese mismo tiempo es el que baja las horas apartadas.
+* Los retrabajos anteriores a este cambio no tienen desde dónde contar: se ven sin tiempo, no con uno inventado.
+
+### 65.3 «Ajustes» en la tarea
+
+* Es un historial sin botones: «Cliente · ronda 1 · 2 h», qué se pidió, quién la devolvió, cuándo y las horas que se pusieron. Arriba, el total.
+* Si nunca se ha devuelto, la sección no sale. La ven líderes y Dirección, como antes.
+
+### 65.4 El total del proyecto
+
+* En Proyecto › Resumen: «6 h 30 min, el 13 % de lo trabajado», separado en ajustes del cliente y ajustes internos. Solo si hay retrabajos.
+* Debajo, **en cuáles tareas fue**: el nombre, el motivo y el tiempo, primero la que más se llevó. Al tocar una se abre. Salen cinco y «Ver las 8».
+* Lo ven líderes, Dirección y administración del sistema.
+* Lo interno **no cambia la salud del proyecto**: si la bajara, el equipo dejaría de registrarlo. Las rondas del cliente la afectan como hoy.
+* ⚠ **Ana decide** si habrá un indicador por persona y quién lo ve. Mientras tanto no se muestra ni se calcula. Si se aprueba, ojo: un ajuste interno también puede ser un cambio de idea, que no depende de quien hace la tarea.
+
+**Backend:** `POST /api/tasks/{id}/reworks` recibe `origin`, `reason` y `estimated_hours`. En la misma operación cambia el estado, marca la entrega con «ajustes pedidos» y crea el comentario. El servidor guarda `logged_before` (horas del equipo registradas en ese momento) y calcula `client_round`. El tiempo de cada retrabajo se calcula, no se guarda.
+
+**Aceptación**
+
+1. Tarea de 16 h con 11 registradas: se devuelve por un error, se trabajan 2 h 30 min y se entrega. «Ajustes» dice «Interno · 2 h 30 min».
+2. El cliente pide un cambio cotizado: es la ronda 1, no la 2.
+3. Entregar con el cronómetro corriendo: ese tiempo cuenta en el retrabajo.
+4. No pregunta el motivo. Sin decir quién lo pide, qué ajustar o las horas, no deja devolver.
+5. En un fee, un ajuste del cliente no suma rondas ni avisa a Comercial.
+6. En un proyecto interno no aparece «Cliente».
+
+Prototipo: `tasks/rework.ts` (reglas y su prueba), `tasks/ReturnTaskForm.tsx`, `TaskDetailModal.tsx`, `projects/ProjectOverviewTab.tsx`, `projects/ProjectTasksTab.tsx` y `TaskFlowPrototype.tsx` (`handleAddRework`). Ejemplo: «UI kit y vistas en Figma», en Tienda Online BattSaver.
+
+---
+
+## 66. Completar una tarea se siente bien (30 Dic 2026)
+
+Al entregar, ECO solo decía «Entregaste «X»» y seguía. Ahora hay tres momentos cortos: al entregar, al aprobar y al cerrar el día. **Se reconoce terminar y hacerlo bien, no cuántas van.** Sin puntos, sin comparación entre personas y sin premios por cantidad: harían que las tareas se partan para sumar más.
+
+### 66.1 Al entregar
+
+* Sale el aviso de siempre (§50.6), con un chulo que se dibuja en menos de un segundo y un sonido suave. Ahora también sale en Mi Día.
+* **Dura 4 segundos y se va solo** (pedido de Uhura: más tiempo es invasivo). Si trae botón («Iniciar»), espera un poco más solo con el cursor encima. Los demás avisos conservan su tiempo (§50.5).
+* Arriba, lo logrado: «Entregaste «X»», o «Terminaste «X»» si no necesita revisión. Debajo, **para qué sirvió**, una sola frase:
+
+| Qué pasó | Qué dice |
+|---|---|
+| Pasó a revisión | «Paola ya la puede revisar.» |
+| Era la última del entregable, pero faltan aprobaciones | «Era la última de «Diseño». Paola ya la puede revisar.» |
+| Todo el entregable quedó completado | «Con esto quedó listo el entregable «Diseño».» |
+| Otra tarea la esperaba | «Juan ya puede empezar «Y».» |
+| Nada de lo anterior | Nada: no se inventa |
+
+* Un entregable con una sola tarea no lo dice: sería repetir.
+* Después dice qué sigue y su botón. En Mi Día no, porque lo dice la tarjeta «Sigue esta».
+* El sonido se apaga con el mismo «Sonido» de la campana. Con «reducir movimiento» en el computador, el chulo sale ya dibujado.
+* Si falta guardar el tiempo, primero sale esa ventana y después el aviso.
+
+### 66.2 Al aprobar
+
+* «Aprobar y completar» sigue siendo un solo clic. Después ECO pregunta «¿Le dices algo a Esmeralda?»: «¡Quedó genial!», «Gracias por la rapidez», «Me encantó la idea» o «Escribir otro». **Es opcional**: cerrar no deshace nada.
+* A quien la hizo le llega **un solo aviso**: «Paola aprobó «Correo de bienvenida» a la primera» y debajo el mensaje. Se ve arriba en Mi Día, bajo **«Novedades»** y antes de los comentarios (§69.4), en la campana y en las demás pantallas. Sigue ahí hasta que abra la tarea, aunque recargue o entre otro día. El mensaje queda en el mismo comentario de la aprobación.
+* **«A la primera»** solo sale si la tarea nunca se devolvió. Si se devolvió, dice «Paola aprobó «X»» y nada más: no recuerda los ajustes.
+* No pregunta si quien aprueba es la misma persona que la hizo.
+* Pasar la tarea a «Completada» desde una lista la aprueba sin preguntar.
+
+### 66.3 Al cerrar el día
+
+* «Cerrar mi día» empieza con «Hoy terminaste 2 tareas» y sus nombres. Si no terminó ninguna, no sale: no dice «0 tareas».
+* Cuenta lo que entregó o terminó hoy. Una que le devolvieron ya no cuenta, y aprobar hoy algo entregado ayer no suma otra vez.
+* **El castor celebra una sola vez al día**, al terminar lo último de hoy. Si ya celebró, al cerrar el día solo se despide.
+* La lista es de cada persona. No hay total por equipo ni la ve su líder.
+
+### 66.4 El cronómetro es de cada persona
+
+* Error del prototipo, corregido: había un solo cronómetro para todos, y al cambiar de usuario en el Simulador QA la otra persona veía «Guardar tiempo» de una tarea ajena. Ahora cada quien ve y guarda solo el suyo. En producción debe ser igual: un cronómetro activo por usuario.
+
+**Backend:** en el comentario de aprobación, `approval: { first, praise }`. `first` lo calcula el servidor: la tarea no tiene retrabajos ni entregas con «ajustes pedidos». `PATCH` de ese comentario con `praise` actualiza el mismo aviso y lo deja sin leer; solo puede hacerlo quien aprobó. Lo demás se calcula con datos que ya existen.
+
+**Aceptación**
+
+1. Entregar con el cronómetro andando: primero guardar el tiempo, después un solo aviso.
+2. Aprobar una tarea devuelta una vez no dice «a la primera».
+3. Mandar un mensaje al aprobar deja un comentario y un aviso, no dos.
+4. Cerrar la pregunta sin escribir: la tarea sigue aprobada y a la persona le llega la aprobación.
+5. Entregar la última del día, reabrirla y volver a entregarla: el castor celebra solo la primera vez.
+6. Con «Sonido» apagado no suena nada.
+7. Paola deja el cronómetro andando y entra Esmeralda: Esmeralda no ve ese tiempo. Al volver, Paola lo encuentra y siguió contando.
+8. Recargar antes de abrir la tarea no la quita de «Novedades».
+
+Prototipo: `tasks/taskWin.ts` (reglas y su prueba), `tasks/PraiseStrip.tsx`, `EcoNotice.tsx`, `schedule/nextUp.ts`, `time/DayCloseModal.tsx`, `MiDiaView.tsx`, `TaskDetailModal.tsx` y `TaskFlowPrototype.tsx`.
+
+---
+
+## 67. La notificación: la campana con su punto rojo (30 Dic 2026)
+
+**Notificación** es la campana con el punto rojo. Le llega **a quien le interesa el cambio, nunca a quien lo hizo**.
+
+### 67.1 Qué llega y a quién
+
+| Qué pasó | A quién | Qué dice |
+|---|---|---|
+| Entregó y pasó a revisión | Quien revisa y el líder | «Laura Isabel entregó «X»» |
+| La aprobaron | Quien la hizo | «Paola aprobó «X» a la primera» y el mensaje (§66.2) |
+| Se completó sin revisión, o alguien la pasó a «Completada» | Quien la hizo y el líder | «Paola completó «X»» |
+| Le asignaron la tarea | Quien la recibe | «Paola te asignó «X»», con cliente, proyecto, prioridad y entrega |
+| Cambió de colaborador | Quien la tenía | ««X» pasó a Juan Camilo» |
+| Lo quitaron sin poner a otra persona en su lugar | Quien estaba | «Ya no estás en «X»» |
+| Movió la tarea de día, o le cambió las fechas | Quien la hace | «Paola movió «X» para hoy», «Paola cambió las fechas de «X»» |
+| Terminó lo que esperaba | Quien sigue | «Ya puedes empezar «Y»» |
+| Comentario | Quien participa en la tarea | «Paola comentó en «X»» |
+
+* **Nunca a quien hizo el cambio.** Si quien entrega también revisa, no le llega.
+* Avisa igual desde la tarea, la lista del proyecto o el formulario de editar.
+* Un solo aviso por cada cosa: aprobar no manda además «completó».
+
+### 67.2 Cómo se ve
+
+* **Punto rojo en la campana** mientras haya algo sin leer, con el sonido de siempre. Sigue ahí después de recargar.
+* El punto se quita al abrir la campana, o al abrir la tarea del aviso. Solo para esa persona: si le llegó a dos, la otra lo sigue viendo.
+* No sale una ventana en la pantalla. La excepción son los comentarios y las aprobaciones fuera de Mi Día, que ya existía (§47.2): una sola vez, 6 segundos.
+* **Quien hace el cambio** ve solo la confirmación de lo que hizo, por ejemplo ««X» pasó a hoy», con **«Deshacer» y «Ok»**. Se va sola a los 6 segundos. Si la tarea es de otra persona, agrega «A Juan Camilo ya le llegó la notificación.» Al deshacer, esa notificación se retira.
+
+**Backend:** la notificación se crea en el servidor al cambiar el estado, las fechas o las personas de la tarea, sin importar desde qué pantalla. Un registro por persona, con `read_at`. Llega en vivo (WebSocket o consulta periódica), sin recargar. Cambiar la fecha varias veces seguidas deja una sola sin leer.
+
+**Aceptación**
+
+1. Laura entrega: a Paola le sale el punto rojo con «Laura Isabel entregó «X»»; a Laura no.
+2. Paola pasa una tarea de Oscar a Juan Camilo: a los dos les sale el punto rojo; a Paola no.
+3. Paola mueve de día una tarea de Oscar: a Paola le sale la confirmación con «Deshacer» y «Ok»; a Oscar, el punto rojo.
+4. Paola mueve una tarea suya: no le llega a nadie.
+5. Paola cambia a «Completada» una tarea de Nayeliz desde la lista del proyecto: a Nayeliz le llega. Si estaba en revisión, le llega como aprobación, una sola vez.
+6. Recargar no borra el punto rojo.
+7. Dos revisores: que uno la lea no la marca leída para el otro.
+
+Prototipo: `alertPopup.ts` (regla y su prueba), `EcoNotice.tsx`, `TaskflowHeader.tsx` y `TaskFlowPrototype.tsx` (`announceStatus`, `handleUpdateTaskTeam`, `handleProjectTasksUpdate`).
+
+---
+
+## 68. Propuesta enviada: sale de Mi Día (30 Dic 2026)
+
+Pedido de Ana y Pao: un negocio ya cotizado, que espera respuesta del cliente, no debe salir en Mi Día. En producción se queda como «Cotizado» aunque la etapa ya cambió en HubSpot (#260). Completa §34.11, §35.13 y §37.7.
+
+### 68.1 El estado sale de las etapas de HubSpot
+
+Se mira la etapa de todos los servicios del negocio. Los perdidos no cuentan, salvo que lo estén todos.
+
+| Etapas de los servicios | Estado en ECO | ¿En Mi Día de Comercial y Dirección? |
+|---|---|---|
+| Alguno sin enviar («Elaboración de propuesta y cotización» o anterior, o sin negocio en HubSpot) | Cotizado | Sí: «Falta enviar la propuesta» |
+| Todos en «Presentación de propuesta y envío a cliente» o «Contrato o acuerdo enviado para firma» | **Propuesta enviada** | **No** |
+| Alguno en «Ajustes cotización o propuesta» | Cotizado | Sí: «El cliente pidió ajustes a la propuesta» |
+| Alguno en «Cierre ganado» o «Información enviada para facturación» | Ganado | No |
+| Todos en «Cierre perdido» | No ganado | No |
+
+* Vale igual si la etapa cambia en ECO, llega de HubSpot o se lee con «Sincronizar con HubSpot».
+* También hacia atrás: un negocio perdido que vuelve a una etapa abierta se reabre con su mismo alcance y su cotización. No se crea otro.
+* **Alcance abierto** (en alcance, o con un ajuste pedido): la etapa no cambia el estado. Si el alcance ya se ajustó y falta cotizar otra vez, solo un envío nuevo lo pasa a «Propuesta enviada».
+* **Convertido en proyecto o archivado:** no cambia.
+* El plazo del alcance dice «Alcance entregado», nunca vencido, con la propuesta enviada.
+
+### 68.2 Qué se ve en New Business
+
+**La pantalla no cambia:** es la de producción. La etapa se cambia en «Servicios», con el desplegable de cada uno, y la barra dice «¿El cliente respondió?» con «Ganado» y «No ganado». Solo cambian la etiqueta y la próxima acción de la lista:
+
+| Estado | Etiqueta | Próxima acción |
+|---|---|---|
+| Cotizado, sin enviar | Cotizado | Enviar la propuesta y avanzar la etapa en HubSpot |
+| Cotizado, con ajustes | Cotizado | Ajustar la propuesta y volver a enviarla |
+| Propuesta enviada | Propuesta enviada | Esperando respuesta del cliente |
+
+El negocio sigue en «Abiertos» hasta que se gane y se convierta, o se pierda. Mientras esté del lado del cliente, no sale en Mi Día ni como pendiente.
+
+El desplegable siempre está disponible al volver a abrir el negocio: «Sincronizado» es un aviso de unos segundos y no se guarda.
+
+**Quién cambia la etapa:** Comercial, Dirección, el administrador y cualquiera de los responsables comerciales del negocio, aunque sean varios. Son los mismos que ven «Ganado» y «No ganado».
+
+**Backend**
+
+* Recalcular el estado con una sola función cada vez que cambie la etapa de un servicio, desde cualquier origen.
+* **Corregir una vez los negocios actuales** que ya están en esas etapas y siguen como «Cotizado».
+
+**Aceptación**
+
+1. Ana pasa un negocio a «Presentación de propuesta»: sale de su Mi Día y sigue en «Abiertos» como «Propuesta enviada».
+2. El mismo cambio hecho en HubSpot da el mismo resultado, sin tocar ECO.
+3. Lo pasa a «Ajustes cotización o propuesta»: vuelve a Mi Día.
+4. Lo pasa a «Cierre perdido»: sale de Mi Día y de «Abiertos», y queda en «No ganados».
+5. Lo devuelve a una etapa abierta: es el mismo negocio, con su alcance y su cotización.
+6. Con dos servicios y uno solo enviado, sigue en Mi Día.
+
+⚠ **Por decidir con Catalina:** si Comercial usa «Pedir ajuste de alcance», ¿ECO pasa el negocio en HubSpot a «Ajustes cotización o propuesta»? Hoy no: la etapa se cambia a mano.
+
+Para probarlo, New Business trae un negocio ficticio ya cotizado, «Cliente de ejemplo · Tienda en línea» (`mockOpportunities.ts`). No va a producción.
+
+Prototipo: `newbusiness/hubspotStatus.ts` (la regla y su prueba), `NewBusinessView.tsx`, `scopeDeadline.ts`, `MiDiaView.tsx` y `TaskFlowPrototype.tsx` (`handleHubspotDealWebhook`).
+
+---
+
+## 69. Una sola forma de hacer cada cosa (30 Dic 2026)
+
+Pedido de Pao: que el producto no crezca en pantallas ni en palabras. Se revisó lo de estos días y se unieron cinco cosas que estaban repetidas. **No hay datos ni permisos nuevos**, salvo el de §69.5. Ya está en el prototipo; no se ha pedido a Indunova. Prevalece sobre lo que digan distinto §37, §47, §52 a §55, §61, §63, §65 y §66.
+
+### 69.1 Una palabra: «ajuste»
+
+* Lo que se devuelve para corregir se llama **ajuste**, en la tarea, en el Resumen del proyecto y en las alertas. Ya no se lee «retrabajo».
+* **«Ronda» queda solo para contar las del cliente:** «Rondas del cliente: 1 usada de 2». Lo interno no es ronda.
+* Los nombres técnicos (`reworks`, `rework_rounds`) no cambian.
+
+### 69.2 Una acción para el tiempo: «Cargar horas»
+
+* Guardar tiempo se llama siempre igual: al detener el cronómetro, a mano, en una reunión y en «Cerrar mi día». En los botones, «Cargar 18 min». Lo guardado son **horas cargadas**.
+* «Registrar» se queda para lo que no es tiempo, por ejemplo la aprobación del cliente.
+
+### 69.3 Una ventana: «Nueva tarea»
+
+Antes había tres: la general, la de «+ Tarea» en un entregable y un formulario corto en el proyecto. Cada una pedía cosas distintas. Ahora es una sola y se abre desde cualquier parte.
+
+| Se abre desde | Qué llega puesto |
+|---|---|
+| Tareas, el buscador o el menú | Nada: se eligen cliente, proyecto y entregable |
+| «+ Tarea» en un entregable | Cliente, proyecto, entregable y el mes que se está viendo. El entregable se puede cambiar |
+| Una reunión (§56.7) | El proyecto y el entregable de la reunión |
+
+* **Bolsa del rol** (§37.10): al elegir el rol se ve cuánto queda y si la tarea la pasa. Nunca bloquea. No sale en proyectos internos. En la lista van primero los roles con horas aprobadas.
+* **«¿Cómo se trabaja en el mes?»** (§37.13): solo en un proyecto que va por meses. «Todo el mes» pone la entrega en el último día hábil y no se edita; «Con fecha» la deja libre.
+* **Project Lead:** el líder del proyecto o, si no tiene, quien crea la tarea.
+* Siempre abre limpia: lo escrito en una tarea anterior no aparece en la siguiente.
+* Al pasar a «Reunión» y volver, se conservan el proyecto, el entregable y el mes.
+* «Crear tarea y cargar horas» (§45) sigue aparte: sirve para guardar tiempo ya trabajado.
+
+**Backend:** `POST /api/tasks` recibe `project_id` y `deliverable_id`, no nombres. Dos meses pueden tener un entregable con el mismo nombre: manda el del mes en que empieza la tarea.
+
+### 69.4 Mi Día: «Novedades» y sin «Siguiendo»
+
+* Las aprobaciones y los comentarios nuevos van en un solo grupo, **«Novedades»**, primero las aprobaciones. Cada una se quita al abrir su tarea. Sin novedades, el grupo no sale.
+* «Siguiendo» sale de Mi Día porque no es trabajo de hoy. Está en Tareas › «Siguiendo». Los avisos a quien sigue una tarea no cambian.
+
+### 69.5 Una puerta para las fechas: «Ajustar»
+
+Había dos botones: «Ajustar» arriba y «Cambiar fechas» en el Resumen. Queda **«Ajustar»**, arriba en el proyecto. Las alertas abren lo mismo con «Ajustar cronograma».
+
+| Proyecto | Qué abre |
+|---|---|
+| Único, ya iniciado | Nueva entrega, motivo y nota, con la lista de lo que se mueve (§52.4). El enlace «Cambiar el inicio, las semanas o las aprobaciones» abre el plan completo |
+| Único sin iniciar, fee o interno | El plan completo, como hoy |
+
+* **Quién puede:** los mismos que editan el proyecto. Se suma Comercial, que antes no veía «Cambiar fechas» (§39.4).
+* Mover una sola tarea no cambia: se arrastra o se cambia en la tarea (§48 y §52.6).
+
+**Aceptación**
+
+1. «+ Tarea» en «Campaña de Navidad al aire» abre «Nueva tarea» con ese entregable. Al cerrar y abrirla desde otro, llega el otro.
+2. Viendo enero, «+ Tarea» propone el inicio en enero, no hoy.
+3. En un fee, «Todo el mes» con inicio el 30 Dic pone la entrega el 31 Dic.
+4. En un proyecto único no se pregunta cómo se trabaja en el mes.
+5. «Ajustar» en un proyecto único iniciado pide la nueva entrega. En el Resumen no hay otro botón para las fechas.
+6. Una aprobación sale en «Novedades» de quien hizo la tarea.
+
+Prototipo: `NewTaskModal.tsx`, `tasks/RoleBagMeter.tsx`, `tasks/MonthSpreadField.tsx`, `projects/ProjectTasksTab.tsx`, `projects/AdjustScheduleModal.tsx`, `projects/ProjectOverviewTab.tsx`, `ProjectsView.tsx`, `MiDiaView.tsx` y `TaskFlowPrototype.tsx`.
+
+## 70. «Enviar al cliente»: la aprobación nuestra y la del cliente (30 Dic 2026)
+
+Pregunta de Pao. Una tarea aprobada por nosotros y enviada al cliente tenía dos salidas, y las dos malas: si se completa, se habilita la que depende de ella («Se habilita cuando termine…», §34.21) sin que el cliente haya aprobado; si se deja «En revisión», sale «Vencida» por algo que no depende del equipo. Ya está en el prototipo; no se ha pedido a Indunova. Completa §33.1, §64.2 y §65.
+
+### 70.1 Qué ve quien revisa
+
+| Momento | Botones |
+|---|---|
+| En revisión | «Devolver» · «Enviar al cliente» · «Aprobar y completar» |
+| Espera al cliente | «Pidió cambios» · «El cliente aprobó» |
+
+* **«Enviar al cliente»** pregunta una sola cosa: cuándo debe responder. Propone 3 días hábiles. **ECO no le escribe al cliente:** se marca cuando ya se le envió. La fecha se puede cambiar después.
+* Lo envía quien revisa. La respuesta del cliente la registra quien revisa o un responsable del proyecto.
+* No aparece en proyectos internos ni en tareas sin revisión.
+* **«Pidió cambios»** abre «Devolver» (§65) con «Cliente» ya elegido. Cuenta como ronda con las reglas de siempre.
+* **«El cliente aprobó»** completa la tarea y habilita la siguiente.
+
+### 70.2 Mientras espera al cliente
+
+* El estado se lee «Espera al cliente» en la tarea, Tareas, el proyecto y el buscador.
+* Nadie sale vencido: ni en Mi Día, ni en Tareas, ni en la salud del proyecto.
+* La que depende de ella sigue en espera: «En espera de: Diseño (el cliente)». La agenda la ubica desde el día hábil siguiente a la fecha en que el cliente debe responder.
+* A quien la espera se le dice con cuánto cuenta: «Si responde en la fecha, a Camilo le quedan 2 días», o que no alcanza y conviene mover la entrega.
+* No está en el día de nadie. **El día en que el cliente debía responder vuelve a Mi Día de quien la revisa,** para preguntarle.
+* Si se pasa esa fecha, el proyecto lo dice en «Por resolver»: «El cliente debe la respuesta de «…»».
+* Al terminar, el atraso es de quien más se demoró (§64.2). Si fue el cliente: «El cliente aprobó 3 días tarde».
+
+### 70.3 Backend
+
+* En la tarea: `client_review_sent_at`, `client_review_sent_by` y `client_review_expected_date`. **El estado guardado sigue siendo `in_review`**; «Espera al cliente» se calcula cuando esos campos existen y la tarea está en revisión.
+* Se borran al devolverla, al volver a entregarla, al reabrirla, al duplicarla y al crear la tarea del mes siguiente. Al completarla se conservan: así se sabe que la aprobó el cliente.
+* Quien hizo la tarea se entera al enviarla y cuando el cliente aprueba («El cliente aprobó «…»», en «Novedades» y en la campana).
+
+⚠ **Diego y Camilo Vélez:** ¿la siguiente persona siempre espera la respuesta del cliente o a veces adelanta? Hoy ECO avisa, pero deja iniciarla.
+
+**Aceptación**
+
+1. Una tarea en revisión con fecha de ayer: al enviarla al cliente deja de salir vencida y la que depende de ella sigue en espera.
+2. No está en Mi Día de quien la revisa hasta el día en que el cliente debía responder.
+3. «El cliente aprobó» la completa y a la siguiente persona le llega «Ya puedes empezar».
+4. «Pidió cambios» la devuelve con sus horas y cuenta como ronda. Al entregarla otra vez, vuelve a «En revisión», no a «Espera al cliente».
+5. En un proyecto interno no sale «Enviar al cliente».
+
+Prototipo: `tasks/clientWait.ts` (con pruebas), `tasks/ClientWaitForm.tsx`, `TaskDetailModal.tsx`, `tasks/taskDelay.ts`, `tasks/taskDependencies.ts` y `health/projectAlerts.ts`. Ejemplo: Tienda Online BattSaver › «Diseño del correo de compra».
+
+## 71. El 80 % es para planear, no es un tope: tres niveles de carga (30 Dic 2026)
+
+Decidido por Pao. En producción, a quien tiene más del 80 % de su mes ocupado le sale en Mi Día «No te cabe antes del 31/01 · Mover fecha o avisar», aunque le quepa en su jornada y aunque falte un mes. No puede resolverlo y la alerta pierde valor. Coincide con el acuerdo con Dirección: ECO planea al 80 %, pero no es un tope. Ya está en el prototipo; no se ha pedido a Indunova. **Prevalece sobre §34.20, §34.25 y §34.33** en lo que digan distinto.
+
+### 71.1 Los tres niveles
+
+Ejemplo con enero de 2027: 19 días hábiles de 8 h.
+
+| Carga | Horas | Cómo se ve | Alerta |
+|---|---|---|---|
+| Hasta el 80 % | Hasta 121,6 h | «Con espacio» | Ninguna |
+| Entre 80 % y 100 % | Hasta 152 h | «Lleno» en Capacidad | **Ninguna, para nadie.** El líder lo ve y le hace seguimiento |
+| Más del 100 % | Desde 152 h | «X de más» y «no le alcanza» | **Solo al líder directo.** Al colaborador no |
+
+* **El 80 % no cambia** (`PLANNING_RATIO`): con él se planea, se sugiere a otra persona y se dice cuánto hay «libre».
+* El mínimo de tiempo por registrar tampoco cambia: 80 % de la jornada, el de la racha.
+
+### 71.2 Cómo se llena la agenda
+
+1. Primero se ubican todas las tareas al 80 % de cada día, en el orden de siempre (§58.2).
+2. Lo que no cupo usa lo que queda de la jornada, hasta el 100 %, en los días de esa misma tarea. En «Todo el mes» se reparte parejo. No le quita espacio a lo que ya se había ubicado.
+3. Solo lo que pasa de ahí es «no cabe». Queda en el día de entrega y dice cuántas horas faltan **para la jornada completa**.
+4. Lo vencido sigue avisando siempre.
+
+### 71.3 Dónde se nota
+
+* **Mi Día:** «1 h no caben» sale solo si el día pasa de la jornada completa. «Si alcanzas» (§62) sigue midiendo con el 80 %: no sugiere más trabajo a quien ya está lleno.
+* **Al asignar:** si cabe pero pasa del 80 %, una línea en gris: «Le cabe. Alejandro queda con más del 80 % de su jornada en esos días». Si no cabe ni completa, el aviso de siempre, con sugerencias.
+* **«Carga del equipo» y Capacidad › Organización:** «necesita ayuda» solo desde el 100 %, por algo vencido o por algo que no alcanza.
+* **«Iniciar proyecto» no cambia:** calcula las fechas al 80 %.
+
+### 71.4 Seguimiento
+
+No hay pantalla nueva. Al cierre de enero se revisa, de quienes estuvieron «Llenos», cuántas tareas entregaron tarde y si usaron las horas planeadas. Sirve para la revisión del 80 % en marzo (§38).
+
+**Aceptación** (19 días hábiles de 8 h)
+
+1. 120 h en el mes: ningún día pasa de 6 h 24 min y no hay alertas.
+2. 140 h: «Lleno», ningún día pasa de 8 h y **nadie** ve una alerta, con fechas o con «Todo el mes».
+3. 182 h: faltan 30 h. Lo ve su líder directo; la persona no.
+4. Una tarea de 8 h con 6 h cargadas hoy, que se entrega hoy: no avisa. Una de 10 h con 6 h cargadas: faltan 2 h.
+
+Prototipo: `schedule/personalAgenda.ts` (con pruebas), `schedule/teamLoadAdvisor.ts`, `CapacityAssignWarning.tsx` y `MiDiaView.tsx`.
+
+---
+
+## 72. Fees y festivos, igual que producción (30 Dic 2026)
+
+Indunova respondió el 30 Dic en los tickets #243 y #260. Aquí queda el prototipo alineado con lo que dicen que ya está en producción. **No se pide de nuevo.** Falta probarlo allá.
+
+### 72.1 Iniciar un fee no mueve las fechas
+
+* Las tareas que ya tienen fecha **conservan fecha, persona y horas**. La ventana dice cuántas: «6 tareas conservan la fecha que ya tenían».
+* Solo las que no tienen fecha toman la que propone ECO.
+* Si una tarea va más allá del primer mes, queda solo la parte de ese mes; la de cada mes siguiente es otra tarea.
+* **El mes es el del contrato, aunque empiece un festivo:** si empieza el 1 de enero, va del 1 al 31. No se corre al 4.
+
+**En qué se diferencian.** En producción, el día 1 ECO copia **todas** las tareas del primer mes, también las terminadas. En el prototipo, quien lidera elige cuáles se repiten con «Preparar febrero» (§56.6) y, si nadie lo hace, ECO crea solo las marcadas. Esa mejora no se ha pedido.
+
+### 72.2 Festivos por proyecto
+
+* «Editar proyecto» › «Horas y fechas» › «Calendario de festivos»: El de cada persona, Calendario Colombia o Calendario México.
+* Las horas de cada tarea se planean con el calendario **de su proyecto**; si no tiene, con el de la persona. Cambiarlo no mueve las fechas de las tareas.
+* Una persona puede tener las dos cosas el mismo día. En un festivo de Colombia solo recibe horas de clientes con calendario de México, y Capacidad lo dice: «Festivo, solo {cliente}». Ese día no cuenta como tiempo libre.
+* El cronograma de un proyecto único y la salud del proyecto siguen usando los festivos de Colombia en el prototipo.
+
+| Día | Proyecto con México | Los demás |
+|---|---|---|
+| Lunes 11 de enero de 2027 | Se trabaja | Festivo |
+| Lunes 1 de febrero de 2027 | Festivo: las horas pasan a otro día hábil | Se trabaja |
+
+**Aceptación**
+
+1. Fee sin iniciar con una tarea del 15 al 17: al prepararlo, sigue del 15 al 17.
+2. Tarea de 5 h el 11 de enero en un proyecto con México y otra de 5 h en uno de Colombia, de la misma persona: el 11 queda solo la primera; la otra pasa al 12.
+3. Tarea de 6 h del 1 al 2 de febrero en un proyecto con México: las 6 h quedan el 2.
+
+Prototipo: `schedule/monthPlan.ts`, `schedule/personalAgenda.ts` y `health/projectHealthEngine.ts` (con pruebas), `auth/taskVisibility.ts` (`withProjectCalendar`) y `CapacityView.tsx`.

@@ -23,22 +23,28 @@ export const CapacityAssignWarning: React.FC<{
   priority?: string;
   /** Fee «Todo el mes» (§37.13): se reparte parejo en la ventana. */
   spread?: boolean;
+  /** Festivos del proyecto (§72.2). */
+  calendar?: 'CO' | 'MX';
   tasks: TaskItem[];
   users: UserItem[];
   absences?: TeamAbsenceEvent[];
   /** La tarea que se está editando (no se cuenta dos veces). */
   excludeTaskId?: string;
   onPick: (user: UserItem) => void;
-}> = ({ personName, role, start, due, hours, priority, spread, tasks, users, absences, excludeTaskId, onPick }) => {
+}> = ({ personName, role, start, due, hours, priority, spread, calendar, tasks, users, absences, excludeTaskId, onPick }) => {
   const check = useMemo(() => {
     // Sin fecha de entrega no hay contra qué medir: no se avisa todavía
     if (!personName || personName === '-' || !(hours > 0) || !/^\d{4}-\d{2}-\d{2}/.test(due || '')) return null;
     const ctx = buildLoadContext({ allTasks: tasks, users, absences, excludeTaskIds: excludeTaskId ? new Set([excludeTaskId]) : undefined });
-    return checkAssignment(ctx, { users, personName, role, start: (start || '').slice(0, 10), due: (due || '').slice(0, 10), hours, priority, spread });
-  }, [personName, role, start, due, hours, priority, spread, tasks, users, absences, excludeTaskId]);
+    return checkAssignment(ctx, { users, personName, role, start: (start || '').slice(0, 10), due: (due || '').slice(0, 10), hours, priority, spread, calendar });
+  }, [personName, role, start, due, hours, priority, spread, calendar, tasks, users, absences, excludeTaskId]);
 
-  if (!check || (check.fits && check.displaced.length === 0 && !check.absent)) return null;
+  if (!check) return null;
   const first = personName!.replace(/\s*\(.*?\)/, '').split(' ')[0];
+  if (check.fits && check.displaced.length === 0 && !check.absent) {
+    // Entre el 80 % y el 100 % no es una alerta: se dice, y quien asigna decide (§71)
+    return check.fillsUp ? <p className="mt-1.5 text-xs text-[#475569]" role="status">Le cabe. {first} queda con más del {Math.round(BUSY_DAY_RATIO * 100)} % de su jornada en esos días.</p> : null;
+  }
   const dueTxt = due ? short(due.slice(0, 10)) : 'la entrega';
   const headline = check.absent
     ? `${first} no está disponible esos días`
@@ -48,7 +54,7 @@ export const CapacityAssignWarning: React.FC<{
   const detail = check.absent
     ? `${first} no está disponible ningún día entre el inicio y la entrega.`
     : !check.fits
-      ? `Le faltan ${check.missingHours} h para terminarla antes del ${dueTxt}, contando todo lo que ya tiene en todos sus proyectos (cada día se planea hasta el ${Math.round(BUSY_DAY_RATIO * 100)} % de su jornada).`
+      ? `Le faltan ${check.missingHours} h para terminarla antes del ${dueTxt}, contando todo lo que ya tiene en todos sus proyectos (con su jornada completa).`
       : `Esta tarea va primero (por su prioridad o porque se entrega antes) y ${check.displaced.slice(0, 2).map((d) => `«${d.title}» ya no alcanza antes del ${short(d.due)}`).join(' y ')}.`;
 
   return (

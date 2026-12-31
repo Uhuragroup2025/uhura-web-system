@@ -329,7 +329,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
       badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
       headline: 'En concentración total 🎧',
       speech: `Construyendo con ritmo constante en "${taskName}...". ¡Cada minuto suma a la colonia!`,
-      description: 'Sesión activa de cronometraje para registrar con exactitud cada avance.',
+      description: 'Sesión activa de cronometraje para cargar tus horas con exactitud.',
       isAlert: false,
       soundType: 'focus'
     };
@@ -343,7 +343,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
     const logged = ctx.loggedHoursWeek ?? 0;
     const pct = Math.round((logged / target) * 100);
     const lines = [
-      `Se cierra la semana y le faltan horas por registrar 🥺 Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h. ¿Lo cargamos en un minuto?`,
+      `Se cierra la semana y le faltan horas por cargar 🥺 Llevas ${logged.toFixed(1)} h de ${target.toFixed(1)} h. ¿Lo cargamos en un minuto?`,
       `Psst… a tu semana le faltan horas 🥺 Vas en ${pct} % de la referencia. Cárgalas ahora y me devuelves la sonrisa.`,
       `Mi cola no se mueve hasta que la semana quede registrada 🦫💜 Llevas ${logged.toFixed(1)} h. ¿Me ayudas?`
     ];
@@ -357,7 +357,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
       badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
       headline: 'Tu semana está a medio cargar 🥺',
       speech: lines[new Date().getDate() % lines.length],
-      description: `Registro de la semana: ${logged.toFixed(1)} h de ${target.toFixed(1)} h (80 % de tu capacidad neta).`,
+      description: `Horas de la semana: ${logged.toFixed(1)} h de ${target.toFixed(1)} h (80 % de tu capacidad neta).`,
       isAlert: true,
       cta: { label: 'Cargar mis horas', actionType: 'log_time' },
       soundType: 'alert'
@@ -514,7 +514,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
       headline: '¿Qué adelantamos? 🤔',
       speech: ctx.nextTaskTitle
         ? `Hoy no tienes nada agendado. Podrías adelantar «${ctx.nextTaskTitle.slice(0, 40)}».`
-        : 'Hoy no tienes nada agendado. Buen momento para registrar soporte o revisar el backlog.',
+        : 'Hoy no tienes nada agendado. Buen momento para cargar horas de soporte o revisar el backlog.',
       description: 'No hay tareas propias en el cronograma de hoy.',
       isAlert: false,
       soundType: 'happy'
@@ -555,7 +555,7 @@ export function resolveBuckyState(ctx: BuckyContext): BuckyResolvedState {
     badgeColor: 'bg-[#f5f3ff] text-[#501f92] border-[#ddd6fe]',
     headline: 'Todo tranquilo por aquí 🦫',
     speech: '¡Hola! Todo en orden. Buen día, revisemos qué requiere atención.',
-    description: `Llevas ${logged} de tiempo registrado, de ${assigned}h asignadas. Capacidad disponible: ${available}h.`,
+    description: `Llevas ${logged} cargadas, de ${assigned}h asignadas. Capacidad disponible: ${available}h.`,
     isAlert: false,
     soundType: 'happy'
   };

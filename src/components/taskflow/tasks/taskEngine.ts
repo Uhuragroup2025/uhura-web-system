@@ -7,6 +7,7 @@ import {
   TaskAssigneeAllocation
 } from '../types';
 import { todayLocalIso } from '../schedule/scheduleEngine';
+import { isWithClient } from './clientWait';
 
 /**
  * Normaliza cualquier estado de tarea al estándar canónico:
@@ -101,15 +102,62 @@ export function teamLoggedHours(task: Pick<TaskItem, 'consumedSeconds' | 'timeLo
   return Math.max(0, (task.consumedSeconds || 0) - support) / 3600;
 }
 
+type WorkFields = Pick<TaskItem, 'budgetedHours' | 'consumedSeconds' | 'timeLogs' | 'adjustment' | 'adjustmentReserveHours' | 'reworks'>;
+
+/** Lo mínimo que queda para hacer la tarea al apartar horas de ajustes. */
+export const MIN_MAKE_HOURS = 0.25;
+
+/** Horas apartadas para ajustes (§64.1). Nunca son todas: siempre queda algo para hacerla. */
+export const reserveHours = (task: Pick<TaskItem, 'budgetedHours' | 'adjustmentReserveHours'>): number =>
+  Math.max(0, Math.min(task.adjustmentReserveHours || 0, (task.budgetedHours || 0) - MIN_MAKE_HOURS));
+
+/** Horas para hacerla: las de la tarea menos las apartadas. */
+export const makeHours = (task: Pick<TaskItem, 'budgetedHours' | 'adjustmentReserveHours'>): number => (task.budgetedHours || 0) - reserveHours(task);
+
+/** Lo que ya gastaron los ajustes: lo trabajado desde la primera devolución (§65.2). */
+const adjustmentSpent = (task: WorkFields): number => {
+  const from = task.reworks?.find((r) => r.loggedBefore !== undefined)?.loggedBefore ?? task.adjustment?.loggedBefore;
+  return from === undefined ? 0 : Math.max(0, teamLoggedHours(task) - from);
+};
+
+/** Lo que queda apartado para otro ajuste. Si hacerla costó más de lo previsto, eso también lo baja. */
+export const reserveLeft = (task: WorkFields): number =>
+  Math.max(0, Math.min(reserveHours(task) - adjustmentSpent(task), (task.budgetedHours || 0) - teamLoggedHours(task)));
+
+/** Empieza un ajuste con sus horas. */
+export const startAdjustment = (task: WorkFields, hours: number): Pick<TaskItem, 'adjustment'> => ({ adjustment: { hours, loggedBefore: teamLoggedHours(task) } });
+
+/** Se volvió a entregar: el ajuste quedó hecho. */
+export const closeAdjustment = (): Pick<TaskItem, 'adjustment'> => ({ adjustment: undefined });
+
+/** Si cambian las horas de la tarea sin decir nada de lo apartado, se conserva la misma proporción. */
+export const scaleReserve = (task: Pick<TaskItem, 'budgetedHours' | 'adjustmentReserveHours'>, newHours: number): number | undefined => {
+  const kept = reserveHours(task);
+  return kept > 0 && task.budgetedHours > 0 ? Math.round((kept * newHours / task.budgetedHours) * 4) / 4 || undefined : undefined;
+};
+
+/** Cambiar las horas de una tarea: lo repartido entre personas sube o baja igual. `reserve` = horas apartadas, si se cambian a la vez. */
+export const withTaskHours = (task: TaskItem, hours: number, reserve?: number): Partial<TaskItem> => {
+  const shares = task.assigneeAllocations;
+  const sum = (shares || []).reduce((s, a) => s + (a.estimatedHours || 0), 0);
+  return {
+    budgetedHours: hours,
+    ...(task.estimatedHours !== undefined ? { estimatedHours: hours } : {}),
+    ...(shares?.length ? { assigneeAllocations: shares.map((a) => ({ ...a, estimatedHours: Math.round((sum > 0 ? (a.estimatedHours * hours) / sum : hours / shares.length) * 100) / 100 })) } : {}),
+    adjustmentReserveHours: reserve === undefined ? scaleReserve(task, hours) : reserve || undefined
+  };
+};
+
 /**
- * Lo que la agenda debe ubicar (§48.4): las horas de la tarea y las ya trabajadas. Con un ajuste en curso son las
- * del ajuste: la tarea ya se había entregado, así que ni lo que sobró ni lo que se gastó antes cuenta.
+ * Lo que la agenda debe ubicar (§48.4): las horas para hacerla y las ya trabajadas, sin lo apartado para ajustes
+ * (§64.1). Con un ajuste en curso son las del ajuste: la tarea ya se había entregado, así que ni lo que sobró ni lo
+ * que se gastó antes cuenta.
  */
-export function agendaWork(task: Pick<TaskItem, 'budgetedHours' | 'consumedSeconds' | 'timeLogs' | 'adjustment'>): { hours: number; logged: number } {
+export function agendaWork(task: WorkFields): { hours: number; logged: number } {
   const logged = teamLoggedHours(task);
   return task.adjustment
     ? { hours: task.adjustment.hours, logged: Math.max(0, logged - task.adjustment.loggedBefore) }
-    : { hours: task.budgetedHours || 0, logged };
+    : { hours: makeHours(task), logged };
 }
 
 export interface RoleBudgetWarningResult {
@@ -213,7 +261,8 @@ export function getTaskRiskAnalysis(task: TaskItem, referenceDate?: string): Tas
 
   const today = referenceDate || todayLocalIso();
   const targetDate = task.targetDate || task.dueDate;
-  const isOverdue = !isCompleted && !!targetDate && targetDate < today;
+  const withClient = isWithClient(task); // espera al cliente: no vence (§70)
+  const isOverdue = !isCompleted && !withClient && !!targetDate && targetDate < today;
 
   const burnRatio = estimatedHours > 0 ? consumedHours / estimatedHours : 0;
   const isOverconsumed = estimatedHours > 0 && consumedHours > estimatedHours;
@@ -243,7 +292,7 @@ export function getTaskRiskAnalysis(task: TaskItem, referenceDate?: string): Tas
     riskLevel = 'attention';
     message = 'Ya usó el 80 % de las horas cotizadas';
     badgeClass = 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]';
-  } else if (targetDate === today && !isCompleted) {
+  } else if (targetDate === today && !isCompleted && !withClient) {
     riskLevel = 'attention';
     message = 'Vence hoy';
     badgeClass = 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]';

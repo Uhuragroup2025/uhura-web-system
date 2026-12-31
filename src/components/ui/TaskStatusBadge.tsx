@@ -43,6 +43,14 @@ const STATUS_CONFIG: Record<
     borderClass: 'border-[#e9d5ff]',
     dotClass: 'bg-[#9333ea]'
   },
+  // Solo en pantalla: aprobada por nosotros y enviada al cliente (§70)
+  'Client': {
+    label: 'Espera al cliente',
+    bgClass: 'bg-[#e0f2fe]',
+    textClass: 'text-[#075985]',
+    borderClass: 'border-[#bae6fd]',
+    dotClass: 'bg-[#0ea5e9]'
+  },
   'Done': {
     label: 'Completada',
     bgClass: 'bg-[#ecfdf5]',

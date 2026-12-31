@@ -294,3 +294,17 @@ export function absencesByUserFrom(events: { userId: string; status: string; sta
   }
   return map;
 }
+
+const CELEBRATED_KEY = 'eco-day-celebrated';
+/** El castor celebra una sola vez al día por persona (§66.3). Devuelve true la primera vez y deja apuntado el día. */
+export function claimDayCelebration(userId: string | undefined, iso: string): boolean {
+  const key = userId || 'anon';
+  try {
+    const all: Record<string, string> = JSON.parse(localStorage.getItem(CELEBRATED_KEY) || '{}');
+    if (all[key] === iso) return false;
+    localStorage.setItem(CELEBRATED_KEY, JSON.stringify({ ...all, [key]: iso }));
+  } catch {
+    /* sin almacenamiento */
+  }
+  return true;
+}

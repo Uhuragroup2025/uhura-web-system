@@ -53,8 +53,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     {
       title: 'Operación',
       items: [
-        ...(can('proyectos') ? [{ view: 'proyectos' as OrbitView, label: 'Proyectos', icon: Folder }] : []),
-        ...(can('capacidad') ? [{ view: 'capacidad' as OrbitView, label: 'Capacidad', icon: TrendingUp }] : [])
+        ...(can('capacidad') ? [{ view: 'capacidad' as OrbitView, label: 'Capacidad', icon: TrendingUp }] : []),
+        ...(can('proyectos') ? [{ view: 'proyectos' as OrbitView, label: 'Proyectos', icon: Folder }] : [])
       ]
     },
     {

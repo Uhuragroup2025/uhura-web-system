@@ -26,7 +26,7 @@ export function workedOn(iso: string, logs: WorkLog[], allTasks: TaskItem[]): We
     const task = allTasks.find((t) => t.id === l.taskId) || (l.taskId ? undefined : allTasks.find((t) => t.title.toLowerCase() === l.title.toLowerCase()));
     const id = task?.id || l.taskId || l.title;
     const prev = out.get(id);
-    out.set(id, { id, title: task?.title || l.title || 'Registro de tiempo', hours: (prev?.hours || 0) + l.hours, done: true, task });
+    out.set(id, { id, title: task?.title || l.title || 'Horas cargadas', hours: (prev?.hours || 0) + l.hours, done: true, task });
   });
   return Array.from(out.values());
 }

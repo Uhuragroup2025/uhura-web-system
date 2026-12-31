@@ -2,8 +2,9 @@
  * Comentarios nuevos (§47.2): a quién le llega un comentario de una tarea y qué ve en Mi Día.
  * Primero existe en ECO; Google Chat solo recibe una copia con el enlace.
  */
-import type { TaskComment, TaskItem, UserItem } from '../types';
+import type { OperationalAlert, TaskApproval, TaskComment, TaskItem, UserItem } from '../types';
 import { isTaskOwner, makePersonMatcher, taskReviewers } from '../auth/taskVisibility';
+import { approvalTitle } from './taskWin';
 
 /** Un comentario que una persona no ha leído. Se lee al abrir la tarea. */
 export interface UnreadComment {
@@ -12,6 +13,7 @@ export interface UnreadComment {
   userId: string;
   author: string;
   text: string;
+  approval?: TaskApproval;
 }
 
 /**
@@ -49,6 +51,23 @@ export function commentSnippet(content: string, max = 90): string {
   if (!one) return 'Envió un archivo';
   return one.length > max ? `${one.slice(0, max).trimEnd()}…` : one;
 }
+
+/** El mismo comentario en la campana. Uno por persona: leerlo una no lo marca leído para las demás. */
+export const commentAlert = (c: UnreadComment, task: Pick<TaskItem, 'id' | 'title' | 'clientName'>): OperationalAlert => ({
+  id: `alt-com-${c.id}-${c.userId}`,
+  type: 'COMENTARIO',
+  title: c.approval ? approvalTitle(c.author, task.title, c.approval.first, c.approval.byClient) : `${c.author.split(' ')[0]} comentó en «${task.title}»`,
+  client: task.clientName || 'ECO',
+  description: c.approval ? c.approval.praise || '' : c.text,
+  impactLevel: 'medio',
+  severity: 'info',
+  read: false,
+  timeAgo: 'Ahora',
+  date: 'Hoy',
+  recipientUserIds: [c.userId],
+  taskId: task.id,
+  approval: c.approval ? true : undefined
+});
 
 export interface CommentThread { taskId: string; last: UnreadComment; count: number }
 

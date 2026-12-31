@@ -105,6 +105,7 @@ export const TaskBlock: React.FC<{
       >
         <span className={`${small ? 'text-xs' : 'text-sm'} font-semibold leading-snug text-[#0f172a] break-words`}>{x.title}</span>
         {project && <span className="text-xs text-[#475569] break-words">{project}</span>}
+        {task?.spreadEvenly && !x.done && <span className="text-xs font-semibold text-[#475569]">{iso ? 'Un poco cada día, todo el mes' : 'Todo el mes'}</span>}
         {notes.map((n) => <span key={n.text} className={`text-xs font-semibold break-words ${n.late ? 'text-[#b91c1c]' : n.plain ? 'text-[#475569]' : 'text-[#92400e]'}`}>{n.text}</span>)}
       </div>
     </div>

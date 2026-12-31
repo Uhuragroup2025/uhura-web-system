@@ -62,8 +62,8 @@ export const PROJECT_QUOTED_RATE: Record<string, { currency: 'USD' | 'MXN'; rate
 /** Valor vendido (sin IVA) de los proyectos de ejemplo; en producción viene del proyecto. */
 export const PROJECT_SOLD_VALUE: Record<string, { sold: number; monthlyFee?: number; feeSince?: string }> = {
   'prj-battsaver-1': { sold: 45000000 },
-  // Contrato de 3 meses (sep–nov 2026). Diciembre solo cuenta si se renueva el contrato.
-  'prj-yam-fee': { sold: 9500000 * 3, monthlyFee: 9500000, feeSince: '2026-09-01' }
+  // Contrato de 6 meses (sep 2026 – feb 2027)
+  'prj-yam-fee': { sold: 9500000 * 6, monthlyFee: 9500000, feeSince: '2026-09-01' }
 };
 
 const INVOICES: AlegraInvoice[] = [
@@ -91,7 +91,10 @@ export const BILLING_MILESTONES: BillingMilestone[] = [
   { projectId: 'prj-battsaver-1', label: 'Tienda publicada · 30 %', date: '2026-12-18', amount: 13500000 },
   { projectId: 'prj-yam-fee', label: 'Fee de septiembre', date: '2026-09-01', amount: 9500000, invoiceNumber: 'FE-1201' },
   { projectId: 'prj-yam-fee', label: 'Fee de octubre', date: '2026-10-01', amount: 9500000, invoiceNumber: 'FE-1245' },
-  { projectId: 'prj-yam-fee', label: 'Fee de noviembre', date: '2026-11-01', amount: 9500000, invoiceNumber: 'FE-1290' }
+  { projectId: 'prj-yam-fee', label: 'Fee de noviembre', date: '2026-11-01', amount: 9500000, invoiceNumber: 'FE-1290' },
+  { projectId: 'prj-yam-fee', label: 'Fee de diciembre', date: '2026-12-01', amount: 9500000 },
+  { projectId: 'prj-yam-fee', label: 'Fee de enero', date: '2027-01-01', amount: 9500000 },
+  { projectId: 'prj-yam-fee', label: 'Fee de febrero', date: '2027-02-01', amount: 9500000 }
 ];
 
 /**
@@ -178,6 +181,42 @@ export const invoicesForClient = (clients: ClientProfile[], clientId: string, s:
 
 export const invoicesForProject = (projectId: string, s: AlegraState = state) =>
   allInvoices(s).filter((inv) => inv.projectCode === projectId);
+
+/** Facturas de un cliente repartidas por proyecto (§34.35). Cada factura queda en un solo grupo. */
+export interface InvoiceGroup {
+  key: string;
+  /** project: con proyecto · other: de un proyecto que la persona no ve · unassigned: falta asignarla · before_eco: anterior a ECO */
+  kind: 'project' | 'other' | 'unassigned' | 'before_eco';
+  projectName?: string;
+  invoices: AlegraInvoice[];
+  invoiced: number;
+  receivable: number;
+}
+const GROUP_ORDER: InvoiceGroup['kind'][] = ['project', 'other', 'unassigned', 'before_eco'];
+
+export const invoicesByProject = (invoices: AlegraInvoice[], projectNameById: Record<string, string>): InvoiceGroup[] => {
+  const groups = new Map<string, InvoiceGroup>();
+  [...invoices].sort((a, b) => b.issueDate.localeCompare(a.issueDate)).forEach((inv) => {
+    const name = inv.projectCode ? projectNameById[inv.projectCode] : undefined;
+    const kind = name ? 'project' : inv.projectCode ? 'other' : inv.issueDate >= ECO_BILLING_LIVE_FROM ? 'unassigned' : 'before_eco';
+    const key = kind === 'project' ? inv.projectCode! : kind;
+    const group = groups.get(key) || { key, kind, projectName: name, invoices: [], invoiced: 0, receivable: 0 };
+    group.invoices.push(inv);
+    group.invoiced += invoicedCop(inv);
+    group.receivable += receivableCop(inv);
+    groups.set(key, group);
+  });
+  // Entre proyectos, primero el de la factura más reciente (orden de llegada)
+  return Array.from(groups.values()).sort((a, b) => GROUP_ORDER.indexOf(a.kind) - GROUP_ORDER.indexOf(b.kind));
+};
+
+/** Cartera del cliente: lo que falta por pagar de facturas ya vencidas, frente a todo lo facturado. Los dos con IVA (§59.2). */
+export const overdueShare = (invoices: AlegraInvoice[], todayIso: string): { count: number; overdue: number; pct: number } => {
+  const counted = invoices.filter((i) => i.status !== 'void');
+  const total = sumCop(counted, (i) => (i.subtotal ? invoicedCop(i) * (i.total / i.subtotal) : 0));
+  const overdue = sumCop(counted.filter((i) => i.dueDate < todayIso), receivableCop);
+  return { count: counted.length, overdue, pct: total > 0 ? Math.round((overdue / total) * 100) : 0 };
+};
 
 /** Lo que queda por conciliar: NIT sin cliente en ECO y facturas desde que ECO está en uso sin proyecto. */
 export const pendingReconciliation = (clients: ClientProfile[], s: AlegraState = state) => {

@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import type { UserItem } from '../types';
 import { PageHeader } from '../PageHeader';
+import { DoneCheck } from '../EcoNotice';
+import { playDoneSound } from '../notificationSound';
 import { TrainingPlayer } from './TrainingPlayer';
 import { TopicEditor, VideoEditor } from './TrainingEditors';
 import {
@@ -28,11 +30,13 @@ interface TrainingViewProps {
   onChangeTopics: (topics: TrainingTopic[]) => void;
   /** Abre Equipo & Accesos para ver quién terminó. */
   onOpenTeam?: () => void;
+  /** Video con el que abre, por ejemplo desde Mi Día (§62). */
+  startVideoId?: string | null;
 }
 
 const Bar: React.FC<{ value: number; label: string; className?: string }> = ({ value, label, className = '' }) => (
   <div role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100} aria-label={label} className={`h-2 rounded-full bg-[#ede9fe] overflow-hidden ${className}`}>
-    <div className="h-full rounded-full bg-[#501f92] transition-[width] duration-300" style={{ width: `${value}%` }} />
+    <div className={`h-full rounded-full transition-[width] duration-300 ${value === 100 ? 'bg-[#16a34a]' : 'bg-[#501f92]'}`} style={{ width: `${value}%` }} />
   </div>
 );
 const videosLabel = (n: number) => `${n} ${n === 1 ? 'video' : 'videos'}`;
@@ -48,10 +52,19 @@ type Editor =
   | null;
 
 export const TrainingView: React.FC<TrainingViewProps> = ({
-  user, people, topics, progress, enrollment, canManage, onSaveProgress, onChangeTopics, onOpenTeam
+  user, people, topics, progress, enrollment, canManage, onSaveProgress, onChangeTopics, onOpenTeam, startVideoId
 }) => {
-  const [open, setOpen] = useState<{ topicId: string; videoId?: string } | null>(null);
+  const [open, setOpen] = useState<{ topicId: string; videoId?: string } | null>(() => {
+    const start = startVideoId && topics.find((t) => t.videos.some((v) => v.id === startVideoId));
+    return start ? { topicId: start.id, videoId: startVideoId } : null;
+  });
   const [editor, setEditor] = useState<Editor>(null);
+  /** El video que acaba de terminar: su aviso felicita. Si lo vuelve a abrir después, solo dice que ya lo terminó. */
+  const [justDone, setJustDone] = useState<string | null>(null);
+  const save = (videoId: string, p: VideoProgress) => {
+    if (isWatched(p) && !isWatched(progress[videoId])) { setJustDone(videoId); playDoneSound(); }
+    onSaveProgress(videoId, p);
+  };
   const mine = topicsFor(topics, user);
   const visible = canManage ? topics : publishedTopics(mine);
   const status = trainingStatus(mine, progress, enrollment);
@@ -152,21 +165,32 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             <div className="space-y-4 min-w-0">
               <TrainingPlayer
                 key={`${video.id}-${video.source.kind}-${video.source.kind === 'sample' ? '' : video.source.url}`}
-                video={video} progress={progress[video.id]} onSave={(p) => onSaveProgress(video.id, p)}
+                video={video} progress={progress[video.id]} onSave={(p) => save(video.id, p)}
               />
+              {seen && (
+                <div role="status" className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#f0fdf4] border border-[#bbf7d0]">
+                  <DoneCheck className="w-9 h-9 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#166534]">
+                      {justDone !== video.id ? 'Ya terminaste este video' : tp.complete ? `¡Terminaste el tema «${topic.title}»!` : '¡Listo! Terminaste este video'}
+                    </p>
+                    <p className="text-xs text-[#475569]">{tp.complete ? (tp.total === 1 ? 'Era el único video del tema.' : `Viste los ${tp.total} videos del tema.`) : `Llevas ${tp.done} de ${videosLabel(tp.total)} del tema.`}</p>
+                  </div>
+                </div>
+              )}
               <div className="bg-white rounded-2xl border border-[#e2e8f0] p-5 space-y-4">
                 <div>
                   <p className="text-xs text-[#64748b]">Video {index + 1} de {topic.videos.length} · {formatLength(video.durationSeconds)}</p>
                   <h2 className="text-lg font-bold text-[#0f172a] mt-0.5">{video.title}</h2>
                   {video.description && <p className="text-sm text-[#475569] mt-1">{video.description}</p>}
                 </div>
-                <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+                <div className="flex flex-wrap items-center gap-2">
                   {seen ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#15803d] mr-auto"><CheckCircle2 className="w-4 h-4" />{tp.complete ? 'Terminaste este tema' : 'Visto'}</span>
+                    <span className="mr-auto" />
                   ) : video.source.kind === 'link' && embedUrl(video.source.url) ? (
                     <button
                       type="button" className={`${primary} mr-auto`}
-                      onClick={() => onSaveProgress(video.id, { furthestSeconds: video.durationSeconds, lastPosition: 0, completedAt: new Date().toISOString() })}
+                      onClick={() => save(video.id, { furthestSeconds: video.durationSeconds, lastPosition: 0, completedAt: new Date().toISOString() })}
                     >
                       <Check className="w-4 h-4" />Ya lo vi
                     </button>
@@ -185,7 +209,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
             <aside className="bg-white rounded-2xl border border-[#e2e8f0] overflow-hidden">
               <div className="p-4 border-b border-[#f1f5f9] space-y-2">
-                <p className="text-xs font-semibold text-[#334155]">{tp.done} de {videosLabel(tp.total)}</p>
+                {tp.complete
+                  ? <p className="flex items-center gap-1.5 text-xs font-bold text-[#15803d]"><CheckCircle2 className="w-4 h-4" />Tema terminado</p>
+                  : <p className="text-xs font-semibold text-[#334155]">{tp.done} de {videosLabel(tp.total)}</p>}
                 <Bar value={Math.round((tp.done / tp.total) * 100)} label={`Avance de ${topic.title}`} />
               </div>
               <ol className="divide-y divide-[#f1f5f9]">
@@ -195,12 +221,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   return (
                     <li key={v.id} className={current ? 'bg-[#f5f3ff]' : ''}>
                       <button type="button" onClick={() => setOpen({ topicId: topic.id, videoId: v.id })} aria-current={current ? 'true' : undefined} className="w-full flex items-start gap-3 px-4 py-3 text-left hover:bg-[#faf8ff] cursor-pointer">
-                        <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${done ? 'bg-[#dcfce7] text-[#15803d]' : current ? 'bg-[#501f92] text-white' : 'bg-[#f1f5f9] text-[#475569]'}`}>
-                          {done ? <Check className="w-3.5 h-3.5" aria-label="Visto" /> : i + 1}
+                        <span className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${done ? 'bg-[#16a34a] text-white' : current ? 'bg-[#501f92] text-white' : 'bg-[#f1f5f9] text-[#475569]'}`}>
+                          {done ? <Check className="w-4 h-4" strokeWidth={3} aria-hidden="true" /> : i + 1}
                         </span>
                         <span className="min-w-0">
                           <span className={`block text-sm ${current ? 'font-bold text-[#501f92]' : 'font-medium text-[#0f172a]'}`}>{v.title}</span>
-                          <span className="block text-xs text-[#64748b]">{formatLength(v.durationSeconds)}</span>
+                          <span className="block text-xs text-[#64748b]">{formatLength(v.durationSeconds)}{done && <span className="font-semibold text-[#15803d]"> · Terminado</span>}</span>
                         </span>
                       </button>
                       {canManage && current && (
@@ -286,7 +312,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       <span className="text-[#475569] truncate" title={t.roles!.join(', ')}>{!canManage ? 'Para tu rol' : t.roles!.length === 1 ? t.roles![0] : `${t.roles!.length} roles`}</span>
                     )}
                     {!t.published && <span className="px-2 py-0.5 rounded-full bg-[#fffbeb] text-[#92400e]">Borrador</span>}
-                    {tp.complete && <span className="ml-auto inline-flex items-center gap-1 text-[#15803d]"><CheckCircle2 className="w-3.5 h-3.5" />Terminado</span>}
+                    {tp.complete && (
+                      <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold text-[#15803d]">
+                        <span className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center"><Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" /></span>Terminado
+                      </span>
+                    )}
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-[#0f172a]">{t.title}</h3>
