@@ -46,13 +46,15 @@ export const INITIAL_MEETINGS: TeamMeeting[] = [
     durationMinutes: 30,
     repeat: 'biweekly'
   },
-  // Del calendario (§63): el proyecto ya lo eligió quien la organiza
+  // Del calendario (§63): el proyecto y el entregable ya los eligió quien la organiza
   {
     id: 'cal-yamaha',
     title: 'Yamaha: seguimiento interno',
     projectId: 'prj-yam-fee',
     projectName: 'Fee mensual Contenido y Social · Yamaha',
     clientName: 'INCOLMOTOS YAMAHA S.A.',
+    deliverableId: 'del-yam-parrilla',
+    deliverableName: 'Parrilla del mes publicada',
     forClient: true,
     fromCalendar: true,
     organizerId: 'u-14',
@@ -70,6 +72,8 @@ export const INITIAL_MEETINGS: TeamMeeting[] = [
     projectId: 'prj-yam-fee',
     projectName: 'Fee mensual Contenido y Social · Yamaha',
     clientName: 'INCOLMOTOS YAMAHA S.A.',
+    deliverableId: 'del-yam-parrilla',
+    deliverableName: 'Parrilla del mes publicada',
     forClient: true,
     fromCalendar: true,
     organizerId: 'u-14',

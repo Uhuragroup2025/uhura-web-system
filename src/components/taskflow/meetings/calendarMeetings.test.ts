@@ -62,6 +62,10 @@ assert.ok(!needsProject({ ...open, isPrivate: true }) && !needsProject(withProje
 const project = { id: 'p2', name: 'Tienda Online BattSaver', clientName: 'Rock and Ride S.A.S.', projectType: 'fixed_project' } as ProjectSummaryItem;
 const set = withProject(open, project);
 assert.ok(set.projectId === 'p2' && set.forClient && !needsProject(set));
+assert.equal(withProject(open, project, { id: 'd1', name: 'Tienda' }).deliverableId, 'd1');
+const extra = withProject({ ...set, deliverableId: 'dic' }, project, { id: 'ene', name: 'Enero' });
+assert.deepEqual([extra.deliverableId, extra.otherDeliverableIds], ['dic', ['ene']]);
+assert.equal(withProject({ ...open, projectId: 'otro', deliverableId: 'viejo' }, project).deliverableId, undefined);
 assert.equal(withProject(open, { ...project, projectType: 'internal_non_billable' } as ProjectSummaryItem).forClient, false);
 
 // Propuesta por el nombre: solo si hay uno claro

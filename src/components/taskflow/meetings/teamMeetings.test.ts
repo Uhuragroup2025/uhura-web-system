@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildMeetingLog, canSeeMeeting, changeFrom, hasMeetingLog, holidayShifts, lastMeetingDate, logTitle, meetingDates, meetingProblem, meetingWhen, moveOnce, myMeetingsOn, nextMeetingDate, nextPlannedDay, oneWithEach, repeatOptions, stopFrom, type TeamMeeting, meetingDeliverableId, meetingDeliverableName, meetingTasks, meetingsShownIn, googleCalendarUrl } from './teamMeetings';
+import { buildMeetingLog, canSeeMeeting, changeFrom, hasMeetingLog, holidayShifts, lastMeetingDate, logTitle, meetingDates, meetingProblem, meetingWhen, moveOnce, myMeetingsOn, nextMeetingDate, nextPlannedDay, oneWithEach, repeatOptions, stopFrom, type TeamMeeting, meetingDeliverableId, meetingDeliverableName, meetingPlaces, withDeliverable, meetingTasks, meetingsShownIn, googleCalendarUrl } from './teamMeetings';
 
 const base: TeamMeeting = {
   id: 'm1', title: 'Weekly', projectId: 'p', projectName: 'Rituales', clientName: 'UHURA', participantIds: ['a', 'b'],
@@ -115,6 +115,17 @@ assert.equal(meetingDeliverableId({ deliverableId: 'd3', deliverableName: 'Conte
 assert.equal(meetingDeliverableId({}, [feb], [jan, feb], '2027-02'), 'd2');
 assert.equal(meetingDeliverableId({}, [content], [content], '2027-02'), '');
 assert.equal(meetingDeliverableId({ deliverableId: 'viejo', deliverableName: 'contenido' }, [content], [content], '2027-02'), 'd3');
+
+// Al elegir otro entregable, los meses que ya pasaron conservan el suyo
+const moved2 = withDeliverable({ ...base, deliverableId: 'd3', deliverableName: 'Contenido' }, { id: 'd9', name: 'Campaña' });
+assert.deepEqual([moved2.deliverableId, moved2.otherDeliverableIds], ['d9', ['d3']]);
+assert.equal(meetingDeliverableId(moved2, [content], [content], '2026-12'), 'd3');
+assert.equal(meetingDeliverableId(moved2, [content, { id: 'd9', name: 'Campaña' }], [content], '2027-01'), 'd9');
+assert.equal(withDeliverable(moved2, { id: 'd3', name: 'Contenido' }).otherDeliverableIds?.join(), 'd9');
+// Dónde puede ir: uno por mes no se elige; varios, sí
+const places = (p: any, day: string) => { const x = meetingPlaces(p, [], day); return [x.monthName, x.deliverables.map((d) => d.name).join()]; };
+assert.deepEqual(places({ id: 'p', projectType: 'fixed_project', deliverables: [jan, content] }, '2027-01-05'), ['', 'Enero 2027,Contenido']);
+assert.deepEqual(places({ id: 'p', projectType: 'fee_monthly', contractStartDate: '2027-01-04', isKickedOff: true, deliverables: [{ ...jan, monthKey: '2027-01' }, { ...feb, monthKey: '2027-02' }] }, '2027-02-10'), ['Febrero 2027', 'Febrero 2027']);
 
 // «Crear tarea» desde la reunión propone ese mismo entregable (§56.7)
 const single = { id: 'p', projectType: 'fixed_project', deliverables: [jan, content] } as any;

@@ -4654,7 +4654,9 @@ Complementa §45: no cambian lo que encuentra, los permisos ni la ventana «Nuev
 
 * La elección es lo primero en «Nueva tarea», para todos los proyectos. También sale en «+ Tarea» de cada entregable, que ya queda elegido.
 * En un proyecto por meses, la reunión que se repite va cada mes en el entregable de ese mes. En los demás proyectos se queda en el entregable elegido.
-* En Proyecto › Tareas, la reunión sale **dentro de su entregable**, con sus participantes y lo registrado. Solo hay una lista aparte para las que no tienen entregable.
+* En Proyecto › Tareas, la reunión sale **dentro de su entregable**, con sus participantes y lo registrado, también las que vienen de Google Calendar (§63.4). Nunca sale una lista de reuniones arriba de las tareas.
+* **Si ese mes no tiene su entregable**, la reunión sale debajo, en «Reuniones sin entregable», con «Elegir entregable» para quien puede crear tareas o la organiza. Lo elegido vale para los meses en que falte el suyo; en los demás se queda donde estaba.
+* En el tablero y la lista, las reuniones van juntas debajo de las tareas.
 * **Horas en un proyecto de cliente:** el tiempo registrado gasta las horas vendidas, y ECO lo dice al crearla: «16 personas por 1 h son 16 h cada vez». Suma en lo ejecutado del proyecto, del entregable y del cliente. En un proyecto interno cuenta como gestión (§38).
 * **También cuenta para las alertas de horas vendidas** al 80 % y al 100 % (§41.10, §57) y para la salud del proyecto y del cliente. Decidido por Pao el 30 Dic 2026: es tiempo real dedicado al cliente. En un fee gastan la bolsa del mes en que se registran, y el saldo que pasa al mes siguiente ya las descuenta.
 * **Quién la ve:** en un proyecto de cliente, quien ve el proyecto, aunque sean solo dos personas. La regla de «solo la ven esas dos» es para los 1 a 1 de los proyectos internos (§56.7).
@@ -4825,10 +4827,12 @@ ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan p
 * Vale igual en Mi Día, Capacidad (Hoy, Semana y Mes), «Carga del equipo» y las sugerencias de persona.
 * En Capacidad salen como bloques blancos con su hora, primero que las tareas. No se arrastran: se cambian en Google.
 
-### 63.4 De qué proyecto es
+### 63.4 De qué proyecto y entregable es
 
-* **Lo elige una sola vez quien la organiza**, y vale para toda la serie y para todos los invitados.
-* Si aún no tiene proyecto, la fila dice **«Elegir proyecto»**. Abre la lista, con uno ya puesto si el nombre de la reunión coincide con un solo proyecto abierto. También se puede responder «No es de un proyecto». Si pulsa «Cargar» sin haberlo elegido, ECO se lo pide y luego carga el tiempo.
+* **Los elige una sola vez quien la organiza**, y vale para toda la serie y para todos los invitados.
+* Si aún no tiene proyecto, la fila dice **«Elegir proyecto»**. Abre «¿Dónde va esta reunión?», con el proyecto ya puesto si el nombre de la reunión coincide con uno solo de los abiertos.
+* **El entregable es obligatorio, como en una tarea.** Si el proyecto tiene uno solo, o uno por mes («Enero 2027»), ECO lo pone y lo dice; si tiene varios, se elige.
+* También se puede responder «No es de un proyecto». Si pulsa «Cargar» sin haberlo elegido, ECO se lo pide y luego carga el tiempo.
 * Los participantes son los invitados que aceptaron.
 * Sin proyecto ocupa el día, pero no se registra.
 * En Capacidad, quien no está invitado ve el nombre si la reunión ya tiene proyecto; un 1 a 1 sale como «Reunión». Si no tiene proyecto, ve «Ocupado».
@@ -4854,7 +4858,7 @@ ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan p
 * Indunova registra ECO una vez en Google Cloud de Uhura. Después cada persona solo entra con su cuenta de Uhura y pulsa «Permitir». ECO nunca pide ni ve la contraseña.
 * Permiso de Google por persona, solo lectura de eventos (`calendar.events.readonly`). El permiso se guarda cifrado y se borra al desconectar. Es aparte del calendario de ausencias (§20).
 * Por evento: identificador, serie (`recurringEventId`), nombre, inicio, fin, organizador, invitados y su respuesta (`responseStatus`: solo cuenta `accepted`), enlace de Meet y si es privado. De un privado se guardan solo la hora y la duración.
-* El proyecto se guarda por serie, no por fecha.
+* El proyecto y el entregable (`deliverable_id`) se guardan por serie, no por fecha. Aparte, los entregables elegidos para los meses que no tienen el suyo (`other_deliverable_ids`, §60.4).
 * Los avisos de cambios de Google vencen y no son del todo seguros: además, ECO relee cada cierto tiempo. Indunova propone cada cuánto.
 * Una reunión creada en ECO y agregada a Google (§60.4) no debe salir dos veces.
 

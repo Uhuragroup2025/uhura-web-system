@@ -7,9 +7,9 @@
  * - Quien organiza dice una vez de qué proyecto es y vale para toda la serie. ECO lo propone por el nombre.
  * - En Mi Día van por hora; no se vencen ni se completan. Al terminar se registra el tiempo.
  */
-import type { ProjectSummaryItem, TimeLog, UserItem } from '../types';
+import type { ProjectDeliverable, ProjectSummaryItem, TimeLog, UserItem } from '../types';
 import { isInternalProject } from '../types';
-import { attends, isOneOnOne, isParticipant, meetingDates, type TeamMeeting } from './teamMeetings';
+import { attends, isOneOnOne, isParticipant, meetingDates, withDeliverable, withOtherDeliverable, type TeamMeeting } from './teamMeetings';
 
 export type DayMeetings = Map<string, TeamMeeting[]>;
 const keyOf = (userId: string, iso: string) => `${userId}|${iso}`;
@@ -80,10 +80,13 @@ export function meetingLabel(m: TeamMeeting, viewerId?: string): string {
   return isOneOnOne(m) ? 'Reunión' : m.title;
 }
 
-/** Quien organiza eligió el proyecto: vale para toda la serie y para todos los invitados. */
-export const withProject = (m: TeamMeeting, project: ProjectSummaryItem | null): TeamMeeting =>
-  project
-    ? { ...m, projectId: project.id, projectName: project.name, clientName: project.clientName, forClient: !isInternalProject(project), noProject: undefined }
+/** Quien organiza eligió el proyecto y el entregable: vale para toda la serie y para todos los invitados. */
+export const withProject = (m: TeamMeeting, project: ProjectSummaryItem | null, deliverable?: Pick<ProjectDeliverable, 'id' | 'name'>): TeamMeeting =>
+  // Ya tenía uno y ese mes no existe: el elegido vale para los meses en que falte, sin mover los demás
+  project && deliverable && m.projectId === project.id && m.deliverableId
+    ? withOtherDeliverable(m, deliverable)
+    : project
+    ? { ...withDeliverable(m.projectId === project.id ? m : { ...m, deliverableId: undefined, deliverableName: undefined, otherDeliverableIds: undefined }, deliverable), projectId: project.id, projectName: project.name, clientName: project.clientName, forClient: !isInternalProject(project), noProject: undefined }
     : { ...m, noProject: true };
 
 const words = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
