@@ -57,13 +57,14 @@ export const EcoNotice: React.FC<{
     const el = box.current;
     const p = words.current;
     if (!el || !p) return;
+    const lines = detail ? 2 : 1; // un texto corto cabe en su renglón: no está apretado
     const fit = () => {
       const narrow = (el.parentElement?.clientWidth || el.clientWidth) < NARROW_PX;
       el.dataset.layout = 'stacked';
       if (narrow && primary && secondary) return;
       const below = el.offsetHeight;
       el.dataset.layout = 'row';
-      if ((primary || secondary) && (narrow ? p.offsetHeight > 3 * LINE_PX + 8 : el.offsetHeight > below || p.offsetWidth < MIN_TEXT_PX)) el.dataset.layout = 'stacked';
+      if ((primary || secondary) && (narrow ? p.offsetHeight > 3 * LINE_PX + 8 : el.offsetHeight > below || (p.offsetWidth < MIN_TEXT_PX && p.offsetHeight > lines * LINE_PX + 8))) el.dataset.layout = 'stacked';
     };
     fit();
     document.fonts?.ready.then(fit);
@@ -112,7 +113,7 @@ export const EcoNotice: React.FC<{
         {detail && <span className="block text-[#475569]">{detail}</span>}
       </p>
       {(secondary || primary) && (
-        <div className="shrink-0 flex items-center gap-1 group-data-[layout=stacked]/notice:gap-2 group-data-[layout=stacked]/notice:w-full sm:group-data-[layout=stacked]/notice:w-auto">
+        <div className={`shrink-0 flex items-center gap-1 group-data-[layout=stacked]/notice:gap-2 group-data-[layout=stacked]/notice:w-full ${done ? 'justify-end' : 'sm:group-data-[layout=stacked]/notice:w-auto'}`}>
           {secondary && (
             <button type="button" onClick={secondary.onClick} className="h-11 sm:h-10 px-3 rounded-xl text-sm font-semibold whitespace-nowrap text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer max-sm:group-data-[layout=stacked]/notice:flex-1 max-sm:group-data-[layout=stacked]/notice:bg-[#f5f3ff]">
               {secondary.label}

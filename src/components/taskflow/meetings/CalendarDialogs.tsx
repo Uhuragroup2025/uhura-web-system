@@ -45,7 +45,7 @@ export const ConnectCalendarDialog: React.FC<{ connected: boolean; onConnect: ()
 );
 
 /** «¿De qué proyecto es?» (§63.4): se responde una vez y vale para toda la serie. */
-export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: ProjectSummaryItem[]; suggested: ProjectSummaryItem | null; onSave: (project: ProjectSummaryItem | null) => void; onClose: () => void }> = ({ meeting, projects, suggested, onSave, onClose }) => {
+export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: ProjectSummaryItem[]; suggested: ProjectSummaryItem | null; /** Viene de «Cargar»: el botón lo dice. */ saveLabel?: string; onSave: (project: ProjectSummaryItem | null) => void; onClose: () => void }> = ({ meeting, projects, suggested, saveLabel, onSave, onClose }) => {
   const [id, setId] = useState(suggested?.id || '');
   const clients = Array.from(new Set(projects.map((p) => p.clientName))).sort((a, b) => a.localeCompare(b, 'es'));
   return (
@@ -65,7 +65,7 @@ export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: Pr
         </label>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" onClick={() => onSave(null)} className={`${plain} -ml-4 mr-auto`}>No es de un proyecto</button>
-          <button type="submit" disabled={!id} className={primary}>Guardar</button>
+          <button type="submit" disabled={!id} className={primary}>{saveLabel || 'Guardar'}</button>
         </div>
       </form>
     </Dialog>

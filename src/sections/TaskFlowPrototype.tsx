@@ -78,7 +78,7 @@ import { MeetingFormModal } from '../components/taskflow/meetings/MeetingFormMod
 import { autoPrepareMonth, monthDeliverableName, runsByMonth } from '../components/taskflow/schedule/monthPlan';
 import { monthStartDate, taskCycleKey } from '../components/taskflow/schedule/feeCycles';
 import { MeetingModal } from '../components/taskflow/meetings/MeetingModal';
-import { buildMeetingLog, canSeeMeeting, hasMeetingLog, isOneOnOne, meetingDeliverableName, meetingTasks, myMeetingsOn, stopFrom, timeLabel, type TeamMeeting } from '../components/taskflow/meetings/teamMeetings';
+import { buildMeetingLog, canSeeMeeting, hasMeetingLog, isOneOnOne, meetingDeliverableName, meetingTasks, durationLabel, myMeetingsOn, stopFrom, timeLabel, type TeamMeeting } from '../components/taskflow/meetings/teamMeetings';
 import { DayCloseModal } from '../components/taskflow/time/DayCloseModal';
 import { hoursByDay, computeStreak, isDayClosed, markDayClosed, reopenDay, isOwnLog, logIsoDate, toIsoLocal, DAY_CLOSED_EVENT, streakLabel } from '../components/taskflow/time/dayStreak';
 import { makePersonMatcher, isTaskOwner, getTaskRelation, isScheduledForDay, makeTaskProjectResolver, withProjectCalendar, taskReviewers, isCoveredNow } from '../components/taskflow/auth/taskVisibility';
@@ -509,11 +509,15 @@ export const TaskFlowPrototype: React.FC = () => {
     document.addEventListener('visibilitychange', check);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
   }, []);
-  /** «Unirse» y «No fui», por persona, reunión y día (§63.8). */
+  /** «Unirse» y «No asistí», por persona, reunión y día (§63.8). */
   const [meetingMarks, setMeetingMarks] = useState<Record<string, MeetingMark>>({});
   /** «Unirse» pausó el cronómetro de esta tarea. */
   const [pausedByMeeting, setPausedByMeeting] = useState<{ taskId: string; title: string; userId: string } | null>(null);
   const [missedNotice, setMissedNotice] = useState<{ key: string; title: string } | null>(null);
+  /** Se cargó el tiempo de una reunión: el aviso dice dónde quedó (§63.2). */
+  const [loadedNotice, setLoadedNotice] = useState<{ logId: string; time: string; projectName: string } | null>(null);
+  /** Pulsó «Cargar» en una reunión sin proyecto: al elegirlo, se carga. */
+  const [logAfterProject, setLogAfterProject] = useState(false);
   const markKey = (userId: string | undefined, meetingId: string, iso: string) => `${userId}|${meetingId}|${iso}`;
   const isMissed = (userId: string | undefined, meetingId: string, iso: string) => Boolean(meetingMarks[markKey(userId, meetingId, iso)]?.missed);
   const dayMeetings = useMemo(() => {
@@ -1098,6 +1102,7 @@ export const TaskFlowPrototype: React.FC = () => {
         prev ? { ...prev, consumedSeconds: prev.consumedSeconds + data.durationSeconds } : null
       );
     }
+    return newLog.id;
   };
 
   // Open Manual Time Log Modal with predefined task
@@ -4120,6 +4125,17 @@ export const TaskFlowPrototype: React.FC = () => {
   const projectForMeeting = meetings.find((m) => m.id === projectForMeetingId);
   const chooseMeetingProject = (id: string, project: ProjectSummaryItem | null) => setMeetings((prev) => prev.map((m) => (m.id === id ? withProject(m, project) : m)));
   const myMeetingsToday = meetingsOfDay(dayMeetings, currentUser?.id, todayIsoKey);
+  /** «Cargar» en Mi Día: guarda la duración prevista y dice en qué proyecto quedó. Sin proyecto, primero lo pide. */
+  const logMeetingToday = (m: TeamMeeting) => {
+    if (!m.projectId) {
+      setLogAfterProject(true);
+      setProjectForMeetingId(m.id);
+      return;
+    }
+    const logId = handleSaveManualLog(buildMeetingLog(m, currentUser, m.durationMinutes * 60, todayIsoKey));
+    setMissedNotice(null);
+    setLoadedNotice({ logId, time: durationLabel(m.durationMinutes), projectName: m.projectName });
+  };
   const markToday = (m: TeamMeeting) => meetingMarks[markKey(currentUser?.id, m.id, todayIsoKey)];
   const joinMeeting = (m: TeamMeeting) => {
     const now = new Date();
@@ -4141,6 +4157,7 @@ export const TaskFlowPrototype: React.FC = () => {
   const missMeeting = (m: TeamMeeting) => {
     const key = markKey(currentUser?.id, m.id, todayIsoKey);
     setMeetingMarks((prev) => ({ ...prev, [key]: { missed: true } }));
+    setLoadedNotice(null);
     setMissedNotice({ key, title: m.title });
   };
   const { ringing, stop: stopBell } = useMeetingBell(myMeetingsToday.filter((m) => !markToday(m)?.joinedAt && !hasMeetingLog(timeLogs, m.id, currentUser?.id, todayIsoKey, logIsoDate)), currentUser?.id || '');
@@ -4437,15 +4454,13 @@ export const TaskFlowPrototype: React.FC = () => {
                       connected: isCalendarOn(currentUser?.id || ''),
                       meetings: myMeetingsToday,
                       isLogged: (m) => hasMeetingLog(timeLogs, m.id, currentUser?.id, todayIsoKey, logIsoDate),
-                      suggestionOf: (m) => suggestProject(m.title, meetingProjects),
                       onConnect: () => setCalendarOpen(true),
                       onDismissConnect: calendars[currentUser?.id || ''] ? undefined : () => setCalendar(currentUser.id, 'later'),
                       onOpen: (m) => setOpenMeetingId(m.id),
-                      onLog: (m) => handleSaveManualLog(buildMeetingLog(m, currentUser, m.durationMinutes * 60, todayIsoKey)),
+                      onLog: logMeetingToday,
                       markOf: markToday,
                       onJoin: joinMeeting,
                       onMissed: missMeeting,
-                      onPickProject: (m, project) => chooseMeetingProject(m.id, project),
                       onChooseProject: (m) => setProjectForMeetingId(m.id)
                     }}
                     commentThreads={commentThreads}
@@ -5009,7 +5024,7 @@ export const TaskFlowPrototype: React.FC = () => {
       </main>
 
       {/* En celular van arriba: abajo los taparían el cronómetro, el menú y la mascota */}
-      {(createdTaskNotice || askStillOn || popup || nextUp || missedNotice || pausedNotice || (ringing && currentView !== 'mi-dia')) && (
+      {(createdTaskNotice || askStillOn || popup || nextUp || missedNotice || loadedNotice || pausedNotice || (ringing && currentView !== 'mi-dia')) && (
         <div className="fixed z-40 top-20 lg:top-auto lg:bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(680px,calc(100vw-2rem))] sm:pointer-events-none sm:[&>*]:pointer-events-auto space-y-2">
           {/* En Mi Día no sale: ahí ya late la fila de la reunión (§63.8) */}
           {ringing && currentView !== 'mi-dia' && (
@@ -5030,11 +5045,22 @@ export const TaskFlowPrototype: React.FC = () => {
               primary={{ label: 'Reanudar', onClick: () => { handlePauseResumeTimer(); setPausedByMeeting(null); } }}
             />
           )}
+          {loadedNotice && (
+            <EcoNotice
+              key={loadedNotice.logId}
+              testId="meeting-loaded"
+              done
+              title={`Cargaste ${loadedNotice.time}`}
+              detail={`Quedó en «${loadedNotice.projectName}».`}
+              onClose={() => setLoadedNotice(null)}
+              primary={{ label: 'Deshacer', onClick: () => { setTimeLogs((prev) => prev.filter((l) => l.id !== loadedNotice.logId)); setLoadedNotice(null); } }}
+            />
+          )}
           {missedNotice && (
             <EcoNotice
               key={missedNotice.key}
               testId="meeting-missed"
-              title={`No fuiste a «${missedNotice.title}»`}
+              title={`No asististe a «${missedNotice.title}»`}
               detail="No se cargaron horas."
               onClose={() => setMissedNotice(null)}
               primary={{ label: 'Deshacer', onClick: () => { setMeetingMarks(({ [missedNotice.key]: _, ...rest }) => rest); setMissedNotice(null); } }}
@@ -5297,8 +5323,14 @@ export const TaskFlowPrototype: React.FC = () => {
           meeting={projectForMeeting}
           projects={meetingProjects}
           suggested={suggestProject(projectForMeeting.title, meetingProjects)}
-          onSave={(project) => { chooseMeetingProject(projectForMeeting.id, project); setProjectForMeetingId(null); }}
-          onClose={() => setProjectForMeetingId(null)}
+          saveLabel={logAfterProject ? `Cargar ${durationLabel(projectForMeeting.durationMinutes)}` : undefined}
+          onSave={(project) => {
+            chooseMeetingProject(projectForMeeting.id, project);
+            if (logAfterProject && project) logMeetingToday(withProject(projectForMeeting, project));
+            setLogAfterProject(false);
+            setProjectForMeetingId(null);
+          }}
+          onClose={() => { setLogAfterProject(false); setProjectForMeetingId(null); }}
         />
       )}
 

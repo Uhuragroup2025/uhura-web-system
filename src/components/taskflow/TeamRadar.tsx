@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Award, Cake, Calendar, CalendarOff, Hand, type LucideIcon } from 'lucide-react';
 import { UserAvatar } from './UserAvatar';
 import { UserItem } from './types';
@@ -16,8 +16,8 @@ export interface RadarItem {
 }
 
 const KIND_ICON: Record<RadarKind, LucideIcon> = { arrival: Hand, holiday: Calendar, absence: CalendarOff, birthday: Cake, anniversary: Award };
-/** Dos filas de cuatro; el resto se abre con «+N». */
-const VISIBLE = 8;
+/** Computador: dos filas de cinco y el resto se abre con «+N». En celular y tablet se deslizan todas. */
+const VISIBLE = 10;
 
 const shortDay = (days: number) => {
   if (days <= 0) return 'Hoy';
@@ -40,7 +40,21 @@ export const TeamRadar: React.FC<{
   const [chosen, setChosen] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const current = items.find((i) => i.key === chosen) || items[0];
-  const shown = showAll || items.length <= VISIBLE ? items : items.slice(0, VISIBLE - 1);
+  const hidden = showAll || items.length <= VISIBLE ? 0 : items.length - (VISIBLE - 1);
+  // Celular y tablet: si quedan caras a la derecha, el borde se difumina para que se note que se desliza
+  const strip = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState(false);
+  const checkMore = () => {
+    const el = strip.current;
+    if (el) setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  };
+  useEffect(() => {
+    checkMore();
+    if (!strip.current) return;
+    const seen = new ResizeObserver(checkMore);
+    seen.observe(strip.current);
+    return () => seen.disconnect();
+  }, [items.length]);
 
   const face = (item: RadarItem, big: boolean) => {
     const Icon = KIND_ICON[item.kind];
@@ -59,13 +73,14 @@ export const TeamRadar: React.FC<{
   };
 
   return (
-    <section aria-labelledby="radar-title" className="bg-white rounded-2xl border border-[#e2e8f0] p-4">
+    <section aria-labelledby="radar-title" className="@container bg-white rounded-2xl border border-[#e2e8f0] p-4">
       <h2 id="radar-title" className="text-base font-semibold text-[#0f172a]">Radar del equipo</h2>
       {!current ? (
         <p className="py-3 text-sm text-[#475569]">Sin ausencias ni fechas especiales por ahora.</p>
       ) : (
-        <>
-          <div aria-live="polite" className="mt-3 flex items-center gap-3 min-h-16">
+        /* Según el ancho de la tarjeta, no de la pantalla: si es ancha, la elegida va a la izquierda y las caras al lado */
+        <div className="@[610px]:mt-3 @[610px]:flex @[610px]:items-center @[610px]:gap-6">
+          <div aria-live="polite" className="mt-3 flex items-center gap-3 min-h-16 @[610px]:mt-0 @[610px]:w-64 @[610px]:shrink-0">
             {face(current, true)}
             <div className="min-w-0">
               <p className="text-sm font-semibold text-[#0f172a]">{current.title}</p>
@@ -78,29 +93,33 @@ export const TeamRadar: React.FC<{
             </div>
           </div>
           {items.length > 1 && (
-            <ul className="mt-3 pt-3 border-t border-[#e2e8f0] grid grid-cols-4 gap-y-2">
-              {shown.map((item) => {
+            <ul
+              ref={strip}
+              onScroll={checkMore}
+              className={`mt-3 pt-3 border-t border-[#e2e8f0] flex gap-x-2 gap-y-2 @[610px]:mt-0 @[610px]:pt-0 @[610px]:border-t-0 @[610px]:border-l @[610px]:pl-6 @[610px]:flex-1 @[610px]:min-w-0 @2xl:gap-x-4 xl:flex-wrap max-xl:overflow-x-auto max-xl:overscroll-x-contain max-xl:snap-x max-xl:scroll-px-1 max-xl:-mr-4 max-xl:pr-4 max-xl:-ml-1 max-xl:pl-1 max-xl:@[610px]:ml-0 max-xl:@[610px]:pl-6 max-xl:pb-1 max-xl:@[610px]:pt-1 max-xl:[scrollbar-width:none] max-xl:[&::-webkit-scrollbar]:hidden ${more ? 'max-xl:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]' : ''}`}
+            >
+              {items.map((item, i) => {
                 const on = item.key === current.key;
                 return (
-                  <li key={item.key} className="flex justify-center">
-                    <button type="button" aria-pressed={on} aria-label={`${item.title}. ${item.when}`} title={item.title} onClick={() => setChosen(item.key)} className="flex flex-col items-center gap-1 cursor-pointer group">
+                  <li key={item.key} className={`flex justify-center shrink-0 snap-start ${hidden && i >= VISIBLE - 1 ? 'xl:hidden' : ''}`}>
+                    <button type="button" aria-pressed={on} aria-label={`${item.title}. ${item.when}`} title={item.title} onClick={(e) => { setChosen(item.key); e.currentTarget.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); }} className="flex flex-col items-center gap-1 cursor-pointer group">
                       <span className={`p-0.5 rounded-full ring-2 transition-shadow ${on ? 'ring-[#501f92]' : 'ring-transparent group-hover:ring-[#c4b5fd]'}`}>{face(item, false)}</span>
                       <span className={`text-xs ${on ? 'font-semibold text-[#501f92]' : 'text-[#475569]'}`}>{item.kind === 'arrival' ? 'Llegó' : shortDay(item.days)}</span>
                     </button>
                   </li>
                 );
               })}
-              {shown.length < items.length && (
-                <li className="flex justify-center">
-                  <button type="button" onClick={() => setShowAll(true)} aria-label={`Ver ${items.length - shown.length} más`} className="flex flex-col items-center gap-1 cursor-pointer">
-                    <span className="p-0.5"><span className="w-12 h-12 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] text-sm font-semibold text-[#475569] flex items-center justify-center">+{items.length - shown.length}</span></span>
+              {hidden > 0 && (
+                <li className="hidden xl:flex justify-center">
+                  <button type="button" onClick={() => setShowAll(true)} aria-label={`Ver ${hidden} más`} className="flex flex-col items-center gap-1 cursor-pointer">
+                    <span className="p-0.5"><span className="w-12 h-12 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] text-sm font-semibold text-[#475569] flex items-center justify-center">+{hidden}</span></span>
                     <span className="text-xs text-[#475569]">Más</span>
                   </button>
                 </li>
               )}
             </ul>
           )}
-        </>
+        </div>
       )}
       {onOpenColonia && (
         <button type="button" onClick={onOpenColonia} className="mt-2 -mb-2 min-h-11 inline-flex items-center gap-1.5 text-sm font-medium text-[#501f92] hover:underline cursor-pointer">
