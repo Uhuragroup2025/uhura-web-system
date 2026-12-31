@@ -34,7 +34,7 @@ interface Props {
   /** Reuniones de hoy sin tiempo registrado (§56.7): no están en Mi Día, así que se registran aquí. */
   meetings?: TeamMeeting[];
   onLogMeeting?: (m: TeamMeeting) => void;
-  /** «No fui»: sale de su día (§63.8). */
+  /** «No asistí»: sale de su día (§63.8). */
   onMissedMeeting?: (m: TeamMeeting) => void;
   /** Duró otra cosa: abre «Cargar horas» con la reunión elegida. */
   onAdjustMeeting?: (m: TeamMeeting) => void;
@@ -216,7 +216,7 @@ export const DayCloseModal: React.FC<Props> = ({
                     <span className="flex flex-wrap items-center gap-1.5">
                       {onMissedMeeting && (
                         <button type="button" onClick={() => onMissedMeeting(m)} className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-[#475569] hover:bg-white cursor-pointer">
-                          No fui
+                          No asistí
                         </button>
                       )}
                       {onAdjustMeeting && (

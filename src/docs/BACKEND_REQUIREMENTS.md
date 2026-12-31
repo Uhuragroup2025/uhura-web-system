@@ -4603,8 +4603,9 @@ Complementa §45: no cambian lo que encuentra, los permisos ni la ventana «Nuev
 
 ### 60.3 Radar del equipo
 
-* Muestra **caras** en vez de una lista larga. Arriba se lee una sola: la más cercana. Abajo están las demás, cada una con su foto, un ícono (ausencia, cumpleaños, aniversario o llegada) y su fecha. Al tocar una, se lee arriba, con «Ver su ficha».
-* Los festivos muestran el número del día. Si hay más de ocho, el último lugar dice cuántas faltan y las abre.
+* Muestra **caras** en vez de una lista larga. Arriba se lee una sola: la más cercana. Abajo están las demás, cada una con su foto, un ícono (ausencia, cumpleaños, aniversario o llegada) y su fecha. Al tocar una, se lee arriba, con «Ver su ficha», que abre la ficha de **esa** persona (corregido el 30 Dic: abría la propia). Solo se edita la propia.
+* Las caras van seguidas. **En celular y tablet se deslizan con el dedo hacia la derecha, como las historias** (pedido de Pao, 30 Dic): van todas en una fila y, si quedan más, el borde se difumina. Si caben, no se mueven. En computador van cinco por fila. Si la tarjeta es ancha (tablet), la elegida va a la izquierda y las caras al lado.
+* Los festivos muestran el número del día. En computador, si hay más de diez, el último lugar dice cuántas faltan y las abre.
 * Los datos son los mismos (§44.4). **Backend:** nada nuevo.
 
 ### 60.4 «Tarea» o «Reunión» en cualquier proyecto
@@ -4765,7 +4766,7 @@ El equipo se reúne por Google Meet y agenda en Google Calendar. Hoy esas horas 
 
 * «Reuniones» va arriba de «Ahora», por hora: hora, nombre, duración, proyecto y **«Unirse»**, que abre Google Meet. Las tareas siguen por prioridad.
 * «Unirse» resalta desde 10 minutos antes y hasta que termina.
-* Cuando termina, «Unirse» cambia por **«Cargar»** (§69.2), que guarda la duración prevista en su proyecto. Si duró otra cosa, se toca el nombre y se cambia. «Cerrar mi día» lo recuerda.
+* Cuando termina, «Unirse» cambia por **«Cargar 30 min»** (§69.2), que guarda la duración prevista en el proyecto que dice la fila. Al hacerlo, un aviso confirma dónde quedó: «Cargaste 30 min. Quedó en «Rituales del equipo»», con «Deshacer». Al lado, una **X** («No asistí») la saca del día sin cargar horas (pedido de Pao, 30 Dic: menos palabras en la fila). Si duró otra cosa, se toca el nombre y se cambia. «Cerrar mi día» lo recuerda.
 * **No se registra solo:** la persona pudo no entrar, o la reunión durar otra cosa. El registro queda en el proyecto de la reunión, a nombre de la persona y con esa fecha. Suma en sus horas del día y en lo ejecutado del proyecto y del cliente. En un proyecto interno cuenta como gestión (§38).
 * Al registrarla sale de la lista. No queda vencida ni pide «Completar».
 * **Solo salen las reuniones que la persona aceptó en Google Calendar**, y las que ella organiza. Sin responder, «Quizás» o «No», la reunión no sale, no ocupa su día y no se propone registrarla. Si la acepta después, aparece; si cambia la respuesta, desaparece. Aceptar una serie vale para todas sus fechas. (Pedido de Pao, 30 Dic: muchas invitaciones son opcionales.)
@@ -4792,7 +4793,7 @@ ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan p
 ### 63.4 De qué proyecto es
 
 * **Lo elige una sola vez quien la organiza**, y vale para toda la serie y para todos los invitados.
-* ECO propone uno si el nombre de la reunión coincide con un solo proyecto abierto: «¿Es de Tienda Online BattSaver?», con «Sí» y «Elegir otro». Si hay duda, pregunta «¿De qué proyecto es?». También se puede responder «No es de un proyecto».
+* Si aún no tiene proyecto, la fila dice **«Elegir proyecto»**. Abre la lista, con uno ya puesto si el nombre de la reunión coincide con un solo proyecto abierto. También se puede responder «No es de un proyecto». Si pulsa «Cargar» sin haberlo elegido, ECO se lo pide y luego carga el tiempo.
 * Los participantes son los invitados que aceptaron.
 * Sin proyecto ocupa el día, pero no se registra.
 * En Capacidad, quien no está invitado ve el nombre si la reunión ya tiene proyecto; un 1 a 1 sale como «Reunión». Si no tiene proyecto, ve «Ocupado».
@@ -4833,7 +4834,7 @@ Pedido de Pao: que se note en ECO y que ayude a registrar el tiempo, **sin pedir
 * En otra pantalla de ECO sale un aviso corto con «Unirse» (§50.5). En Mi Día no: ya está la fila. Lo privado lo avisa Google.
 * **«Unirse» guarda la hora:** «Te uniste a las 3:02 p. m.». Al terminar, el botón es «Cargar 1 h».
 * **«Unirse» pausa el cronómetro** (decidido por Pao, 30 Dic): si siguiera en la tarea, ese tiempo contaría dos veces. ECO lo dice: «Pausé «X»», con «Reanudar». No se reanuda solo, porque ECO no sabe cuándo salió. Lo contado hasta ahí no se pierde.
-* **Si no se unió desde ECO**, al terminar salen «Cargar» y «No fui». «No fui» la saca de su día y no registra tiempo; se puede deshacer. No cambia nada en Google ni para los demás. También está en «Cerrar mi día».
+* **Si no se unió desde ECO**, al terminar salen «Cargar 1 h» y una X («No asistí»). La X la saca de su día y no registra tiempo; se puede deshacer. No cambia nada en Google ni para los demás. También está en «Cerrar mi día».
 * **«Cerrar mi día» solo trae las reuniones que ya pasaron**, las que no tienen hora o a las que la persona se unió. Una de más tarde no se ofrece.
 * Si dos reuniones empiezan a la misma hora, ECO avisa las dos, una detrás de la otra.
 * **No se registra solo.** ECO sabe que la persona pulsó «Unirse», no si se quedó; y puede entrar desde Calendar o el celular. Un toque confirma.
@@ -4841,7 +4842,7 @@ Pedido de Pao: que se note en ECO y que ayude a registrar el tiempo, **sin pedir
 
 **Backend:** solo dos datos por persona, reunión y fecha: `joined_at` y `missed`. Para el cronómetro se usa la pausa que ya existe. El aviso, el sonido y la pestaña los calcula la pantalla con la hora que ya tiene.
 
-Prototipo: `meetings/useMeetingBell.ts`, `meetings/calendarMeetings.ts` (`startsIn`, `meetingToRing`), `meetings/DayMeetings.tsx` y `time/DayCloseModal.tsx`. «Unirse» y «No fui» se pierden al recargar.
+Prototipo: `meetings/useMeetingBell.ts`, `meetings/calendarMeetings.ts` (`startsIn`, `meetingToRing`), `meetings/DayMeetings.tsx` y `time/DayCloseModal.tsx`. «Unirse» y «No asistí» se pierden al recargar.
 
 ---
 

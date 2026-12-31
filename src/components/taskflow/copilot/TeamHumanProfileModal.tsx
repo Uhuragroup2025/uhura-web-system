@@ -23,6 +23,7 @@ import { UserItem } from '../types';
 import { UserAvatar } from '../UserAvatar';
 import { userRoleLabel } from '../userRoleLabel';
 import { isOnVacationOn } from './teamLifeEngine';
+import { callName } from '../../../utils/formatters';
 
 interface TeamHumanProfileModalProps {
   isOpen: boolean;
@@ -162,7 +163,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
   const [activeFilter, setActiveFilter] = useState<'all' | 'birthdays' | 'anniversaries'>('all');
   const [timeScope, setTimeScope] = useState<'all' | 'upcoming' | 'this_month'>('all');
   const [activeUserId, setActiveUserId] = useState<string>(
-    singleUserMode ? (currentUser?.id || users[0]?.id || 'u-8') : (selectedUserId || currentUser?.id || users[0]?.id || 'u-8')
+    selectedUserId || currentUser?.id || users[0]?.id || 'u-8'
   );
 
   // Modo edición de perfil
@@ -174,14 +175,12 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
 
   // Sincronizar selección cuando cambia externamente
   useEffect(() => {
-    if (singleUserMode && currentUser?.id) {
-      setActiveUserId(currentUser.id);
-      setIsEditing(false);
-    } else if (selectedUserId) {
-      setActiveUserId(selectedUserId);
+    const id = selectedUserId || currentUser?.id;
+    if (id) {
+      setActiveUserId(id);
       setIsEditing(false);
     }
-  }, [selectedUserId, singleUserMode, currentUser?.id, isOpen]);
+  }, [selectedUserId, currentUser?.id, isOpen]);
 
   const activeUser = useMemo(() => {
     return users.find((u) => u.id === activeUserId) || users[0];
@@ -339,15 +338,17 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-bold">
-                  {singleUserMode ? 'Mi Perfil' : 'La Colonia Uhureña'}
+                  {!singleUserMode ? 'La Colonia Uhureña' : isSelf ? 'Mi Perfil' : `Ficha de ${callName(activeUser?.name || '', users)}`}
                 </h3>
                 <span className="text-[10px] font-bold uppercase tracking-wider bg-white/20 text-white px-2 py-0.5 rounded-full">
                   Cultura Uhura
                 </span>
               </div>
               <p className="text-xs text-white/80 mt-0.5">
-                {singleUserMode
+                {singleUserMode && isSelf
                   ? 'Edita tus pasatiempos, tu propósito y tus mascotas, y consulta tus vacaciones sincronizadas con Calendar.'
+                  : singleUserMode
+                  ? 'Sus pasatiempos, fechas y propósito.'
                   : 'Conoce la dimensión humana de la colonia: pasatiempos, fechas y aspiraciones.'}
               </p>
             </div>
@@ -831,7 +832,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                           </span>
                           <p className="text-sm font-black text-[#0f172a]">
                             {activeUser.anniversaryYears
-                              ? `Celebra ${activeUser.anniversaryYears} años con nosotros`
+                              ? `Celebra ${activeUser.anniversaryYears} ${activeUser.anniversaryYears === 1 ? 'año' : 'años'} con nosotros`
                               : 'Miembro del equipo'}
                           </p>
                           <span className="text-[11px] text-[#64748b] block">
@@ -873,7 +874,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                         </div>
                         <div className="flex-1">
                           <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider">
-                            Mi propósito y/o sueño es…
+                            {isSelf ? 'Mi propósito y/o sueño es…' : 'Su propósito y/o sueño'}
                           </h4>
                           {activeUser.personalDream ? (
                             <p className="text-xs text-[#334155] leading-relaxed mt-1 font-medium italic">
@@ -881,7 +882,7 @@ export const TeamHumanProfileModal: React.FC<TeamHumanProfileModalProps> = ({
                             </p>
                           ) : (
                             <p className="text-xs text-[#94a3b8] leading-relaxed mt-1 italic">
-                              Aún no registrado — Cuéntanos qué te mueve 💜
+                              {isSelf ? 'Aún no registrado — Cuéntanos qué te mueve 💜' : 'Aún no lo ha contado'}
                             </p>
                           )}
                         </div>

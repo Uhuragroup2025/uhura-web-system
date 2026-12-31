@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Lock, Video, X } from 'lucide-react';
-import type { ProjectSummaryItem } from '../types';
 import { RowAction } from '../TaskLook';
 import { formatWorkedTime } from '../../../utils/formatters';
 import { asksProject, isLoggable, meetingLabel, meetingMoment, startsIn, type MeetingMark } from './calendarMeetings';
@@ -21,24 +20,23 @@ export interface DayMeetingsProps {
   /** Las de hoy, por hora. */
   meetings: TeamMeeting[];
   isLogged: (m: TeamMeeting) => boolean;
-  suggestionOf: (m: TeamMeeting) => ProjectSummaryItem | null;
   onConnect: () => void;
   /** «Ahora no»: no se vuelve a ofrecer en Mi Día. */
   onDismissConnect?: () => void;
   onOpen: (m: TeamMeeting) => void;
+  /** Guarda el tiempo previsto en su proyecto; si aún no tiene, primero lo pide. */
   onLog: (m: TeamMeeting) => void;
-  /** Pulsó «Unirse», o dijo «No fui» (§63.8). */
+  /** Pulsó «Unirse», o dijo «No asistí» (§63.8). */
   markOf: (m: TeamMeeting) => MeetingMark | undefined;
   onJoin: (m: TeamMeeting) => void;
   onMissed: (m: TeamMeeting) => void;
-  onPickProject: (m: TeamMeeting, project: ProjectSummaryItem) => void;
   onChooseProject: (m: TeamMeeting) => void;
 }
 
 const ask = 'relative font-medium text-[#501f92] hover:underline cursor-pointer before:absolute before:-inset-x-1.5 before:-inset-y-3';
 
 /** Reuniones de hoy en Mi Día (§63.2): por hora, en renglones cortos. Las que ya se registraron salen de la lista. */
-export const DayMeetings: React.FC<DayMeetingsProps & { currentUserId?: string }> = ({ connected, meetings, isLogged, suggestionOf, onConnect, onDismissConnect, onOpen, onLog, markOf, onJoin, onMissed, onPickProject, onChooseProject, currentUserId }) => {
+export const DayMeetings: React.FC<DayMeetingsProps & { currentUserId?: string }> = ({ connected, meetings, isLogged, onConnect, onDismissConnect, onOpen, onLog, markOf, onJoin, onMissed, onChooseProject, currentUserId }) => {
   const now = useMinute();
   if (!connected) {
     return onDismissConnect ? (
@@ -63,36 +61,36 @@ export const DayMeetings: React.FC<DayMeetingsProps & { currentUserId?: string }
       <ul className="rounded-2xl border border-[#e2e8f0] bg-white divide-y divide-[#f1f5f9]">
         {rows.map(({ m, moment }) => {
           const asks = asksProject(m, currentUserId);
-          const guess = asks ? suggestionOf(m) : null;
           const opens = Boolean(m.projectId);
           const joinedAt = markOf(m)?.joinedAt;
           const soon = joinedAt || m.isPrivate ? '' : startsIn(m, now);
           const started = soon !== '' && !soon.startsWith('Empieza en');
-          const canLog = moment === 'past' && isLoggable(m);
+          const canLog = moment === 'past' && (isLoggable(m) || asks);
           const title = meetingLabel(m, currentUserId);
           const name = <span className={`block text-[15px] leading-5 font-medium ${moment === 'past' || m.isPrivate ? 'text-[#475569]' : 'text-[#0f172a]'} ${opens ? 'group-hover:text-[#501f92]' : ''}`}>{title}</span>;
           return (
             <li key={m.id} data-meeting={m.id} data-moment={moment} className={`flex items-center gap-3 pl-4 pr-2 sm:pl-5 py-1.5 min-h-14 first:rounded-t-2xl last:rounded-b-2xl ${started ? 'bg-[#f5f3ff] eco-meeting-now' : ''}`}>
-              <span className={`w-[78px] shrink-0 text-sm tabular-nums ${moment === 'now' ? 'font-semibold text-[#501f92]' : 'text-[#475569]'}`}>{m.time ? timeLabel(m.time) : 'Hoy'}</span>
+              {/* Celular: la hora va arriba del nombre, para que el texto no se apriete */}
+              <div className="flex-1 min-w-0 sm:flex sm:items-center sm:gap-3">
+              <span className={`block sm:w-[78px] shrink-0 text-[13px] sm:text-sm tabular-nums ${moment === 'now' ? 'font-semibold text-[#501f92]' : 'text-[#475569]'}`}>{m.time ? timeLabel(m.time) : 'Hoy'}</span>
               <div className="flex-1 min-w-0">
                 {opens ? <button type="button" onClick={() => onOpen(m)} className="relative block w-full text-left cursor-pointer group before:absolute before:inset-x-0 before:-inset-y-2">{name}</button> : name}
                 <p className="text-[13px] leading-[18px] text-[#5b6779] mt-0.5">
                   {soon && <><span className="font-semibold text-[#501f92]">{soon}</span> · </>}
                   {durationLabel(m.durationMinutes)}
-                  {asks && (guess ? (
-                    <> · ¿Es de {guess.name}? <span className="inline-flex gap-4 ml-1 whitespace-nowrap"><button type="button" onClick={() => onPickProject(m, guess)} className={ask}>Sí</button><button type="button" onClick={() => onChooseProject(m)} className={ask}>Elegir otro</button></span></>
-                  ) : (
-                    <> · <button type="button" onClick={() => onChooseProject(m)} className={ask}>¿De qué proyecto es?</button></>
-                  ))}
+                  {asks && <> · <button type="button" onClick={() => onChooseProject(m)} className={ask}>Elegir proyecto</button></>}
                   {!asks && m.projectId && ` · ${m.projectName}`}
                   {joinedAt && ` · Te uniste a las ${timeLabel(joinedAt)}`}
-                  {canLog && !joinedAt && <> · <button type="button" onClick={() => onMissed(m)} aria-label={`No fui a ${title}`} className={ask}>No fui</button></>}
                 </p>
+              </div>
               </div>
               {moment === 'past'
                 ? canLog && (joinedAt
                   ? <button type="button" onClick={() => onLog(m)} aria-label={`Cargar ${durationLabel(m.durationMinutes)} de ${title}`} className="relative shrink-0 h-9 px-3.5 mr-2 sm:mr-3 rounded-xl text-sm font-medium bg-[#501f92] hover:bg-[#3f1873] text-white cursor-pointer before:absolute before:inset-x-0 before:-inset-y-1">Cargar {durationLabel(m.durationMinutes)}</button>
-                  : <RowAction onClick={() => onLog(m)} label={`Cargar ${durationLabel(m.durationMinutes)} de ${title}`}>Cargar</RowAction>)
+                  : <span className="flex items-center shrink-0">
+                      <RowAction onClick={() => onLog(m)} label={`Cargar ${durationLabel(m.durationMinutes)} de ${title}`}>Cargar<span className="hidden sm:inline">{durationLabel(m.durationMinutes)}</span></RowAction>
+                      <button type="button" onClick={() => onMissed(m)} aria-label={`No asistí a ${title}`} title="No asistí" className="w-11 h-11 -ml-2 shrink-0 inline-flex items-center justify-center rounded-xl text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer"><X className="w-4 h-4" aria-hidden="true" /></button>
+                    </span>)
                 : m.meetUrl
                 ? <a href={m.meetUrl} target="_blank" rel="noopener noreferrer" onClick={() => onJoin(m)} aria-label={`Unirse a ${title}`} className={`relative shrink-0 inline-flex items-center gap-1.5 text-sm font-medium before:absolute before:inset-x-0 before:-inset-y-1 ${moment === 'now' && !joinedAt ? 'h-9 px-3.5 mr-2 sm:mr-3 rounded-xl bg-[#501f92] hover:bg-[#3f1873] text-white' : 'h-9 px-3 rounded-xl text-[#501f92] hover:bg-[#f5f3ff]'}`}><Video className="w-4 h-4" aria-hidden="true" /> Unirse</a>
                 : m.isPrivate && <Lock className="w-4 h-4 mr-3 shrink-0 text-[#94a3b8]" aria-label="Privado" />}
