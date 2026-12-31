@@ -4260,7 +4260,7 @@ Pedidas a producción. En el prototipo están la §56.6 y la §56.7.
 
 * Además del calendario de vacaciones, se conecta el de permisos, licencias y citas de Administración.
 * **Si el evento tiene hora**, descuenta solo esas horas de la jornada. **Si es de todo el día**, 8 h. Reemplaza las 8 h fijas de «Permiso» en §20.2.
-* El equipo ve «No disponible», nunca el motivo (§48.2). Las vacaciones sí se nombran. En Capacidad, Mi Día y el Radar no salen el título ni el tipo de ausencia, sin importar quién mire; el evento original solo se ve en Integraciones. **Esto va antes de conectar el calendario de permisos:** hoy producción muestra el título (dicho por Indunova en #286).
+* El equipo ve «No disponible», nunca el motivo (§48.2). Las vacaciones sí se nombran. En Capacidad, Mi Día y el Radar no salen el título ni el tipo de ausencia, sin importar quién mire; el evento original solo se ve en Integraciones. **Producción ya lo hace así desde el 31 Dic 2026 (#286);** falta conectar el calendario de permisos.
 
 ### 56.2 Horas por rol de un proyecto en curso
 
@@ -5301,7 +5301,7 @@ Prototipo: `tasks/clientWait.ts` (con pruebas), `tasks/ClientWaitForm.tsx`, `Tas
 
 ## 71. El 80 % es para planear, no es un tope: tres niveles de carga (30 Dic 2026)
 
-Decidido por Pao. En producción, a quien tiene más del 80 % de su mes ocupado le sale en Mi Día «No te cabe antes del 31/01 · Mover fecha o avisar», aunque le quepa en su jornada y aunque falte un mes. No puede resolverlo y la alerta pierde valor. Coincide con el acuerdo con Dirección: ECO planea al 80 %, pero no es un tope. Ya está en el prototipo; no se ha pedido a Indunova. **Prevalece sobre §34.20, §34.25 y §34.33** en lo que digan distinto.
+Decidido por Pao. En producción, a quien tiene más del 80 % de su mes ocupado le sale en Mi Día «No te cabe antes del 31/01 · Mover fecha o avisar», aunque le quepa en su jornada y aunque falte un mes. No puede resolverlo y la alerta pierde valor. Coincide con el acuerdo con Dirección: ECO planea al 80 %, pero no es un tope. **Indunova lo entregó en producción el 31 Dic 2026 (#260).** **Prevalece sobre §34.20, §34.25 y §34.33** en lo que digan distinto.
 
 ### 71.1 Los tres niveles
 
