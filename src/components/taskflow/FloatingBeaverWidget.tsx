@@ -39,10 +39,8 @@ import { processTeamLifeEvents, resolveBuckyTeamLifeSpeech } from './copilot/tea
 import { TeamLifeEventsModal } from './copilot/TeamLifeEventsModal';
 import { ActiveBreakModal } from './copilot/ActiveBreakModal';
 import { initialUsers, initialAbsenceEvents } from './mockData';
-import { Snowfall } from './seasonal/christmasMode';
-import { useMascotSkin, setMascotSkin, setSnowEnabled, mascotImage, EcoEmotion, MascotSkin, MASCOT_SKIN_LABEL, ambientMoodsFor, EcoAmbientMoodDef } from './mascot/ecoMascot';
+import { mascotImage, EcoEmotion, ECO_AMBIENT_MOODS, EcoAmbientMoodDef } from './mascot/ecoMascot';
 import { isScheduledForDay, makeTaskComparator, taskScheduleDate } from './auth/taskVisibility';
-import { getUserAccessLevel } from './auth/permissions';
 import { isBusinessDay } from './health/projectHealthEngine';
 import { makePersonMatcher, isTaskOwner } from './auth/taskVisibility';
 
@@ -55,6 +53,10 @@ const EXPRESSION_MS: Partial<Record<EcoEmotion, number>> = {
   thinking: 15_000,
   coffee: 20_000
 };
+/** Un aviso con la cara normal se recoge solo, igual que los demás. */
+const ALERT_MS = 45_000;
+/** Al entrar, ECO sale siempre con su cara normal; las reacciones empiezan después. */
+const ARRIVAL_MS = 20_000;
 /** Si el motivo de un aviso sigue vigente, ECO lo vuelve a recordar cada 30 minutos. */
 const ALERT_RENUDGE_MS = 30 * 60 * 1000;
 
@@ -397,10 +399,6 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
 
   // Apagar la mascota: lo maneja el contenedor (FloatingBeaverWidget) para no romper el orden de hooks.
   const handleToggleBuckyPower = () => onPowerOff();
-  // Apariencia de la mascota: la define system_admin para toda la organización (por defecto, Navidad).
-  const { skin, snow } = useMascotSkin();
-  const christmas = skin === 'christmas';
-  const isSystemAdmin = currentUser ? getUserAccessLevel(currentUser) === 'system_admin' : false;
 
   // Procesar eventos de equipo para el copiloto humano/operativo
   const effectiveUsers = users && users.length > 0 ? users : initialUsers;
@@ -534,7 +532,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   useEffect(() => {
     setIsExpressing(true);
     setIsAlertDismissed(false); // un aviso cerrado no tapa el siguiente
-    const ms = EXPRESSION_MS[buckyState.emotion];
+    const ms = EXPRESSION_MS[buckyState.emotion] ?? (buckyState.isAlert ? ALERT_MS : undefined);
     if (!ms) return;
     const t = setTimeout(() => setIsExpressing(false), ms);
     return () => clearTimeout(t);
@@ -544,7 +542,12 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
     const i = setInterval(() => setNudgeTick((n) => n + 1), ALERT_RENUDGE_MS);
     return () => clearInterval(i);
   }, [buckyState.internalKey, buckyState.isAlert]);
-  const restingEmotion: EcoEmotion = isExpressing ? buckyState.emotion : 'ok';
+  const [justArrived, setJustArrived] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setJustArrived(false), ARRIVAL_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const restingEmotion: EcoEmotion = isExpressing && !justArrived ? buckyState.emotion : 'ok';
 
   const isWarningActive = Boolean(buckyState.isAlert) && isExpressing;
 
@@ -555,23 +558,9 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   const showAlertBubble = !isOpen && isWarningActive && !isAlertDismissed;
   const showSpeechBubble = !isOpen && !isBreakModalOpen && !showAlertBubble && Boolean(speechBubbleText);
 
-  // ECO visible size scaling:
-  // Normal state: ~115–130px visible height.
-  // Expressive/warning/wave/celebrate states: ~125–140px visible height.
-  const isExpandedPose =
-    currentAction === 'wave' ||
-    currentAction === 'celebrate' ||
-    currentAction === 'jump' ||
-    currentAction === 'alert' ||
-    currentAction === 'motivate' ||
-    isWarningActive;
-
-  const getBeaverSizeClass = () => {
-    if (isExpandedPose) {
-      return 'h-[144px] sm:h-[160px]';
-    }
-    return 'h-[132px] sm:h-[150px]';
-  };
+  // Un solo tamaño para todas las expresiones: misma altura y misma caja, alineada a la izquierda
+  // (donde van la cola y los pies), para que al cambiar de una a otra ECO no crezca ni se corra.
+  const BEAVER_SIZE_CLASS = 'h-[132px] sm:h-[150px] aspect-[437/520] object-contain object-left-bottom';
 
   /**
    * ⚠️ MECANISMOS TEMPORALES DE DESARROLLO / PROTOTIPADO:
@@ -875,7 +864,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
       next = setTimeout(fire, first ? minutes(2, 6) : minutes(6, 18));
     };
     const fire = () => {
-      const options = ambientMoodsFor(skin).filter((m) => m.id !== lastAmbientRef.current);
+      const options = ECO_AMBIENT_MOODS.filter((m) => m.id !== lastAmbientRef.current);
       if (ambientAllowedRef.current && options.length > 0) {
         const mood = options[Math.floor(Math.random() * options.length)];
         lastAmbientRef.current = mood.id;
@@ -894,7 +883,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
       clearTimeout(next);
       clearTimeout(hide);
     };
-  }, [skin]);
+  }, []);
   // Si algo más importante aparece (aviso, ventana, cronómetro), el mood se retira enseguida.
   useEffect(() => {
     if (ambientMood && (isOpen || isWarningActive || activeTimer || isBreakModalOpen || isDragging)) setAmbientMood(null);
@@ -1171,12 +1160,12 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
     point: 'focus', focus: 'focus'
   };
   const getCurrentBeaverImage = () => {
-    if (isDragging) return mascotImage('celebrating', skin);
-    if (isWalking) return mascotImage('ok', skin);
+    if (isDragging) return mascotImage('celebrating');
+    if (isWalking) return mascotImage('ok');
     const transient = currentAction !== 'idle' ? ACTION_EMOTION[currentAction] : undefined;
-    if (transient) return mascotImage(transient, skin);
-    if (ambientMood?.image[skin]) return ambientMood.image[skin] as string;
-    return mascotImage(restingEmotion, skin);
+    if (transient) return mascotImage(transient);
+    if (ambientMood) return ambientMood.image;
+    return mascotImage(restingEmotion);
   };
 
   // Animation class based on current lifelike action
@@ -1269,22 +1258,8 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleChangeSkin = (next: MascotSkin) => {
-    if (!isSystemAdmin || next === skin) return;
-    setMascotSkin(next);
-    setIsOpen(false);
-    setCurrentAction(next === 'christmas' ? 'celebrate' : 'wave');
-    setSpeechBubbleText(next === 'christmas' ? '¡Jo, jo, jo! 🎄 ¡Felices fiestas, equipo!' : 'Guardamos las luces hasta el próximo diciembre ✨');
-    if (soundEnabled) playChime(next === 'christmas' ? 'celebrate' : 'wave');
-    setTimeout(() => {
-      setSpeechBubbleText(null);
-      setCurrentAction('idle');
-    }, 3500);
-  };
-
   return (
     <>
-      {christmas && snow && <Snowfall />}
       {/* 1. BUCKY CHARACTER & COMPACT BUBBLE (DRAGGABLE ONLY ON CHARACTER) */}
       <div
         className="fixed z-45 font-sans select-none pointer-events-auto"
@@ -1301,7 +1276,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5 text-[#f59e0b] font-bold text-[11px]">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{buckyState.internalKey === 'LOW_TIME_LOGGED' ? 'Un favorcito 🥺' : `Ojo, ${(currentUser?.name || '').split(' ')[0] || 'equipo'} 👀`}</span>
+                    <span>{buckyState.internalKey === 'LOW_TIME_LOGGED' ? 'Un favorcito 💜' : `Ojo, ${(currentUser?.name || '').split(' ')[0] || 'equipo'} 👀`}</span>
                   </div>
                   <p className="text-[#f1f5f9] text-[11px] leading-relaxed">
                     {buckyState.speech}
@@ -1399,9 +1374,9 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
                 title="Arrastra a ECO para moverlo • Clic para opciones"
               >
                 <img
-                  src={mascotImage('focus', skin)}
+                  src={mascotImage('focus')}
                   alt="ECO en foco"
-                  className={`w-auto ${getBeaverSizeClass()} object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.55)] select-none pointer-events-none transition-all duration-300`}
+                  className={`${BEAVER_SIZE_CLASS} drop-shadow-[0_12px_28px_rgba(0,0,0,0.55)] select-none pointer-events-none transition-all duration-300`}
                 />
                 <div className="absolute top-1 right-2 w-3.5 h-3.5 rounded-full bg-[#10b981] animate-ping" />
               </button>
@@ -1421,7 +1396,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
                 <img
                   src={getCurrentBeaverImage()}
                   alt="ECO, la mascota"
-                  className={`w-auto ${getBeaverSizeClass()} object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.55)] select-none pointer-events-none transition-all duration-300`}
+                  className={`${BEAVER_SIZE_CLASS} drop-shadow-[0_12px_28px_rgba(0,0,0,0.55)] select-none pointer-events-none transition-all duration-300`}
                 />
                 {isWarningActive && (
                   <span className="absolute top-1 right-2 w-3.5 h-3.5 rounded-full bg-[#f59e0b] border-2 border-[#0d0718] animate-ping" />
@@ -1512,49 +1487,6 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
             <Coffee className="w-3.5 h-3.5 text-[#d4ff4a]" />
             <span>Pausa activa · 3 min</span>
           </button>
-
-          {/* Apariencia (system_admin, para toda la organización) y nieve (preferencia personal) */}
-          {(isSystemAdmin || christmas) && (
-            <div className="p-3 rounded-2xl bg-white/[0.07] border border-white/15 space-y-2.5">
-              {isSystemAdmin && (
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold text-white">Apariencia de ECO para todo el equipo</p>
-                  <div role="radiogroup" aria-label="Apariencia de la mascota" className="grid grid-cols-2 gap-1.5">
-                    {(['christmas', 'standard'] as MascotSkin[]).map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        role="radio"
-                        aria-checked={skin === opt}
-                        onClick={() => handleChangeSkin(opt)}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          skin === opt ? 'bg-[#d4ff4a] text-[#140b24] border-[#d4ff4a]' : 'bg-transparent text-white border-white/30 hover:bg-white/10'
-                        }`}
-                      >
-                        {opt === 'christmas' ? '🎄 ' : '💜 '}
-                        {MASCOT_SKIN_LABEL[opt].replace(' (buzo morado)', '')}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[10px] text-white/70">Solo administración del sistema puede cambiarla.</p>
-                </div>
-              )}
-              {christmas && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={snow}
-                  onClick={() => setSnowEnabled(!snow)}
-                  className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-white cursor-pointer"
-                >
-                  <span>❄️ Nieve en pantalla</span>
-                  <span className={`w-8 h-4 rounded-full relative transition-colors ${snow ? 'bg-[#22c55e]' : 'bg-white/30'}`}>
-                    <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${snow ? 'left-4' : 'left-0.5'}`} />
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
 
           {/* Si hay algo relevante: 1 cosa para revisar */}
           {criticalOvertimeTasks.length > 0 && (

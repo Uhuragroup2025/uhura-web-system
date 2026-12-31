@@ -1,7 +1,7 @@
 import { scopeTimeLeft, SCOPE_TONE_CLASS, useScopeClock } from './scopeDeadline';
 import { clientAskedChanges, statusFromStages } from './hubspotStatus';
 import { ScopeDeadlineChip } from './ScopeDeadlineChip';
-import { useMascotImage } from '../mascot/ecoMascot';
+import { mascotImage } from '../mascot/ecoMascot';
 import { formatDate } from '../../../utils/formatters';
 import { MoneyInput } from '../ui/MoneyInput';
 import { Tooltip } from '../../ui/Tooltip';
@@ -232,7 +232,7 @@ export const NewBusinessView: React.FC<NewBusinessViewProps> = ({
 }) => {
   // El plazo del alcance se recalcula solo cada 5 minutos («Quedan ~N h hábiles»)
   const scopeNow = useScopeClock();
-  const ecoCelebratingImg = useMascotImage('celebrating');
+  const ecoCelebratingImg = mascotImage('celebrating');
   const users = teamUsers.filter((user) => user.status === 'Active');
 
   // Leaders, Commercial, Executives, and System Admins can create and manage opportunities

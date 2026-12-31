@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { X, Flame, Plus, CheckCircle2 } from 'lucide-react';
 import { durationLabel, type TeamMeeting } from '../meetings/teamMeetings';
 import type { TaskItem, TimeLog } from '../types';
-import { useMascotImage } from '../mascot/ecoMascot';
+import { mascotImage } from '../mascot/ecoMascot';
 import { formatWorkedTime } from '../../../utils/formatters';
 import { formatFriendlyDuration } from './StopTimerRegisterModal';
 import { STREAK_MIN_RATIO, streakLabel } from './dayStreak';
@@ -62,7 +62,7 @@ export const DayCloseModal: React.FC<Props> = ({
   onConfirm
 }) => {
   const ratio = targetDayHours > 0 ? loggedHours / targetDayHours : 0;
-  const ecoImg = useMascotImage(!todayIsWorkday ? 'coffee' : ratio >= 1 ? 'celebrating' : ratio >= STREAK_MIN_RATIO ? 'ok' : 'sad');
+  const ecoImg = mascotImage(!todayIsWorkday ? 'coffee' : ratio >= 1 ? 'celebrating' : ratio >= STREAK_MIN_RATIO ? 'ok' : 'sad');
 
   useEffect(() => {
     if (!isOpen) return;

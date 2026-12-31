@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useMascotSkin } from './mascot/ecoMascot';
 import { OrbitView, UserItem } from './types';
 import { canAccessModule } from './auth/permissions';
 import {
@@ -70,7 +69,6 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
       /* sin almacenamiento */
     }
   };
-  const christmas = useMascotSkin().skin === 'christmas';
   const themeToggleLabel = sidebarTheme === 'dark' ? 'Cambiar menú a modo claro' : 'Cambiar menú a modo oscuro';
 
   // La guía de bienvenida (§36) abre todas las secciones para poder mostrar cada módulo.
@@ -157,7 +155,6 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-extrabold text-base tracking-tight text-white">ECO</span>
-                  {christmas && <span className="text-sm" title="Modo navideño">🎄</span>}
                 </div>
                 <span className="text-[11px] text-[#c9b7ff]/80 font-medium tracking-wide uppercase block truncate">
                   UHURA GROUP

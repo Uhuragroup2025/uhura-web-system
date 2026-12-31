@@ -16,6 +16,8 @@ export interface DayBlocksCardProps {
   toneOf: (task: TaskItem) => Tone;
   /** «No alcanza para el viernes…» de cada tarea (agenda). */
   lateNoteOf: (taskId: string) => string | null;
+  /** «Antes de la reunión de las 12:00 p. m.», si la puso ahí (§48.9). */
+  placeNoteOf?: (taskId: string) => string | null;
   /** «Textos» se entregó 2 días tarde. Te quedan 3 días (§64.2). */
   inheritedOf?: (task: TaskItem) => string | null;
   onStartTimer: (task: TaskItem) => void;
@@ -137,12 +139,14 @@ export const DeliveredList: React.FC<{ tasks: TaskItem[]; onOpenTask: (taskId: s
   );
 };
 
-export const DayBlocksCard: React.FC<DayBlocksCardProps> = ({ blocks, todayIso, activeTimer, toneOf, lateNoteOf, inheritedOf, onStartTimer, onPauseResumeTimer, onStopTimer, onOpenTask, justDelivered, currentUserId, onClockVisible }) => {
+export const DayBlocksCard: React.FC<DayBlocksCardProps> = ({ blocks, todayIso, activeTimer, toneOf, lateNoteOf, placeNoteOf, inheritedOf, onStartTimer, onPauseResumeTimer, onStopTimer, onOpenTask, justDelivered, currentUserId, onClockVisible }) => {
   const { now, next, soon, ahead, freeHours } = blocks;
 
   /** «Si alcanzas»: el día en que le tocaba, si no es el de la entrega. Así se entiende por qué va de primera. */
   const dayFact = (b: DayBlock): Fact[] =>
     b.day && b.day > todayIso && b.day !== taskScheduleDate(b.task) ? [{ text: `Te toca ${/^el /.test(formatNearDate(b.day, todayIso)) ? '' : 'el '}${formatNearDate(b.day, todayIso)}` }] : [];
+
+  const placeFact = (b: DayBlock): Fact[] => { const text = placeNoteOf?.(b.task.id); return text ? [{ text }] : []; };
 
   const row = (b: DayBlock) => {
     const hours = b.hours || (b.kind === 'hacer' ? pendingHours(b.task) : 0);
@@ -151,7 +155,7 @@ export const DayBlocksCard: React.FC<DayBlocksCardProps> = ({ blocks, todayIso, 
         key={b.task.id}
         tile={<TaskTile task={b.task} tone={toneOf(b.task)} review={b.kind === 'revisar'} />}
         title={b.task.title}
-        meta={<Facts items={[{ text: projectOf(b.task) }, ...dayFact(b), ...factsOf(b, todayIso, lateNoteOf(b.task.id), currentUserId, inheritedOf?.(b.task))]} />}
+        meta={<Facts items={[{ text: projectOf(b.task) }, ...dayFact(b), ...placeFact(b), ...factsOf(b, todayIso, lateNoteOf(b.task.id), currentUserId, inheritedOf?.(b.task))]} />}
         duration={hours > 0 ? formatWorkedTime(hours) : undefined}
         onOpen={() => onOpenTask(b.task.id)}
         inlineAction={b.kind !== 'revisar'}
@@ -188,7 +192,7 @@ export const DayBlocksCard: React.FC<DayBlocksCardProps> = ({ blocks, todayIso, 
   const side = 'h-11 px-3 rounded-xl text-sm font-medium text-[#501f92] hover:bg-[#ede9fe] cursor-pointer';
   // Los mismos colores del cronómetro de arriba: amarillo pausa, verde continúa, rojo detiene
   const icon = 'relative w-9 h-9 rounded-xl text-white inline-flex items-center justify-center cursor-pointer before:absolute before:-inset-1';
-  const nowFacts = now ? factsOf(now, todayIso, lateNoteOf(now.task.id), currentUserId, inheritedOf?.(now.task)) : [];
+  const nowFacts = now ? [...(running ? [] : placeFact(now)), ...factsOf(now, todayIso, lateNoteOf(now.task.id), currentUserId, inheritedOf?.(now.task))] : [];
   /** En un solo renglón, para que la tarjeta mida lo mismo que las demás aunque lleve más botones: se recorta el nombre del proyecto, nunca la entrega. Un texto largo (la razón de un ajuste) sí baja de renglón. */
   const oneLine = nowFacts.reduce((n, f) => n + f.text.length, 0) <= 45;
   const nowMeta = now && (oneLine && projectOf(now.task) && nowFacts.length > 0

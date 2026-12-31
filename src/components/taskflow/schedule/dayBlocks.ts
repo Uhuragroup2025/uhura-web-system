@@ -10,6 +10,7 @@ import { makeTaskComparator, taskScheduleDate } from '../auth/taskVisibility';
 import { priorityRank } from './personalAgenda';
 import { agendaWork } from '../tasks/taskEngine';
 import { isWithClient } from '../tasks/clientWait';
+import { applyDayOrder, type DayOrder } from './dayOrder';
 
 export interface DayBlock {
   task: TaskItem;
@@ -75,6 +76,8 @@ export function planDayBlocks(
     roomHours?: number;
     /** Día en que la agenda pone la tarea, si no es hoy. */
     dayOf?: (t: TaskItem) => string | null | undefined;
+    /** El orden que se eligió a mano para hoy (§48.9). El cronómetro sigue mandando. */
+    order?: DayOrder;
   }
 ): DayBlocks {
   const toBlock = (task: TaskItem): DayBlock => {
@@ -83,7 +86,7 @@ export function planDayBlocks(
   };
 
   const delivered: TaskItem[] = [];
-  const must: DayBlock[] = [];
+  let must: DayBlock[] = [];
   const spare: DayBlock[] = [];
 
   today.forEach((t) => {
@@ -102,6 +105,7 @@ export function planDayBlocks(
     must.push(b);
   });
 
+  must = applyDayOrder(must, (b) => b.task.id, opts.order);
   const activeIndex = must.findIndex((b) => b.task.id === opts.activeTaskId);
   if (activeIndex > 0) must.unshift(...must.splice(activeIndex, 1));
 

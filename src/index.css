@@ -509,26 +509,12 @@ select option {
   color: #0f172a;
 }
 
+/* Un botón blanco que se vuelve oscuro al pasar el mouse necesita el texto claro: la regla de arriba lo dejaba negro (30 Dic 2026). */
+[class*="bg-white"][class~="hover:text-white"]:hover {
+  color: #ffffff !important;
+}
 
 
-/* ── ECO · Modo navideño (nieve) ─────────────────────────────────────────── */
-.eco-snowflake {
-  position: absolute;
-  top: -24px;
-  color: #ffffff;
-  text-shadow: 0 0 2px rgba(80, 31, 146, 0.35);
-  animation-name: eco-snow-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-@keyframes eco-snow-fall {
-  0% { transform: translate3d(0, -24px, 0); }
-  50% { transform: translate3d(12px, 50vh, 0); }
-  100% { transform: translate3d(-8px, 105vh, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .eco-snow { display: none; }
-}
 
 /* ── ECO · Sidebar en modo claro (sol) ───────────────────────────────────── */
 /* El sidebar se diseñó oscuro; en claro se remapea su paleta sin duplicar el componente. */

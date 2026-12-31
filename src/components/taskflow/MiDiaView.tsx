@@ -30,11 +30,14 @@ import { TeamHumanProfileModal } from './copilot/TeamHumanProfileModal';
 import { UserAvatar } from './UserAvatar';
 import { TeamRadar, type RadarItem } from './TeamRadar';
 import { getOperationalQuote } from './newbusiness/quoteRules';
+import { NewYearCard } from './seasonal/NewYearCard';
 import { FirstStepsCard, type FirstStepsCardProps } from './onboarding/FirstStepsCard';
 import { isNewArrival } from './onboarding/welcome';
 import { STREAK_MIN_RATIO } from './time/dayStreak';
 import type { CommentThread } from './tasks/taskComments';
 import { DayMeetings, type DayMeetingsProps } from './meetings/DayMeetings';
+import { timeLabel } from './meetings/teamMeetings';
+import type { DayOrder } from './schedule/dayOrder';
 import { DayBlocksCard, DeliveredList, UnsavedTimeCard, unsavedDelivery } from './DayBlocksCard';
 import { MIN_ROOM_HOURS, compareForDay, planDayBlocks } from './schedule/dayBlocks';
 import { myDayTasks } from './schedule/nextUp';
@@ -77,6 +80,8 @@ export interface MiDiaViewProps {
   onOpenDayClose?: () => void;
   /** Bienvenida, inducción y capacitación (§42.6), mientras le falte algo. */
   firstSteps?: FirstStepsCardProps | null;
+  /** La guía o la bienvenida está abierta encima de Mi Día. */
+  guideOpen?: boolean;
   /** Un video por ver, para cuando le queda tiempo y no hay más tareas (§62). */
   learn?: { title: string; detail: string; onOpen: () => void } | null;
   /** Comentarios sin leer de sus tareas (§47.2). */
@@ -87,15 +92,19 @@ export interface MiDiaViewProps {
   onClockVisible?: (visible: boolean) => void;
   /** Reuniones de su calendario (§63). */
   calendar?: DayMeetingsProps;
+  /** El orden de hoy, elegido en Capacidad (§48.9). */
+  dayOrder?: DayOrder;
 }
 
 export const MiDiaView: React.FC<MiDiaViewProps> = ({
   firstSteps,
+  guideOpen = false,
   learn,
   commentThreads = [],
   justDeliveredId = null,
   onClockVisible,
   calendar,
+  dayOrder,
   tasks,
   currentUser,
   users,
@@ -284,6 +293,13 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   /** Primer día, después de hoy, en que la agenda pone la tarea. */
   const agendaDayOf = (t: TaskItem) => [...(loadCtx.agendaOf(myKey).byTask.get(t.id)?.keys() || [])].filter((d) => d > todayIsoForTasks).sort()[0];
 
+  /** «Antes de la reunión de las 12:00 p. m.» (§48.9), mientras esa reunión no haya empezado. */
+  const placeNoteOf = (taskId: string) => {
+    const slot = dayOrder?.before[taskId];
+    const next = slot && calendar?.connected ? calendar.meetings.filter((m) => m.time && m.time >= slot).sort((a, b) => a.time!.localeCompare(b.time!))[0] : undefined;
+    return next && next.time! > new Date().toTimeString().slice(0, 5) ? `Antes de la reunión de las ${timeLabel(next.time!)}` : null;
+  };
+
   // Mi Día por bloques (§44)
   const dayBlocks = planDayBlocks(activeUserTasks, upcomingTasks, {
     relationOf: (t) => getTaskRelation(t, identity, matchesMe),
@@ -293,7 +309,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     tightOf: (t) => Boolean(lateNoteOf(t.id)),
     // Con el día cerrado ya no se le sugiere más trabajo
     roomHours: isDayClosedToday ? 0 : Math.max(0, roomToday - unsavedHours),
-    dayOf: agendaDayOf
+    dayOf: agendaDayOf,
+    order: dayOrder
   });
   const pendingToday = (dayBlocks.now ? 1 : 0) + dayBlocks.next.length;
   /** Lo que no me cabe se dice en la misma tarea si ya está en los bloques; en la atención queda lo demás. */
@@ -773,6 +790,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         {/* COLUMNA PRINCIPAL DE EJECUCIÓN (NIVELES 1, 2 Y 3) */}
         <div className="flex-1 min-w-0 space-y-9 w-full">
 
+          <NewYearCard key={currentUserId} userId={currentUserId} wait={guideOpen} />
+
           {firstSteps && <FirstStepsCard {...firstSteps} />}
 
           {newsBlock}
@@ -793,6 +812,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
                 activeTimer={activeTimer}
                 toneOf={toneOf}
                 lateNoteOf={lateNoteOf}
+                placeNoteOf={placeNoteOf}
                 inheritedOf={(t) => { const x = inheritedDelay(t, tasks, todayIsoForTasks); return x && inheritedDelayText(x).replace(/\.$/, ''); }}
                 onStartTimer={onStartTimer}
                 onPauseResumeTimer={onPauseResumeTimer}

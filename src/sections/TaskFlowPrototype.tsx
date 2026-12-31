@@ -103,6 +103,7 @@ import type { HardwareAsset, OperationalAlert, SoftwareLicense, TaskComment } fr
 import { EcoNotice } from '../components/taskflow/EcoNotice';
 import { loadAlerts, loadShown, markRead, nextPopup, saveAlerts, saveShown } from '../components/taskflow/alertPopup';
 import type { TaskMove } from '../components/taskflow/CapacityView';
+import { dayOrderKey, type DayOrder, type DayOrders } from '../components/taskflow/schedule/dayOrder';
 import { isUnassigned, reassign, withoutOwners } from '../components/taskflow/schedule/moveTask';
 import { pendingHours } from '../components/taskflow/schedule/dayBlocks';
 import { commentAlert, commentRecipients, commentSnippet, newlyWritten, unreadThreads, type UnreadComment } from '../components/taskflow/tasks/taskComments';
@@ -1407,7 +1408,15 @@ export const TaskFlowPrototype: React.FC = () => {
 
   /** Lo que había antes del último movimiento, para «Deshacer». */
   const lastMove = useRef<{ task: TaskItem; alertsBefore: Set<string>; others?: TaskItem[]; project?: ProjectSummaryItem } | null>(null);
-  const handlePlanMove = ({ taskId, day, fromId, toId, due, dayHours, also }: TaskMove) => {
+  /** El orden de cada día, elegido a mano (§48.9), y el que había antes del último movimiento. */
+  const [dayOrders, setDayOrders] = useState<DayOrders>({});
+  const ordersBefore = useRef<DayOrders | null>(null);
+  const handleOrderDay = ({ userId, iso, order }: { userId: string; iso: string; order: DayOrder }) => {
+    lastMove.current = null;
+    ordersBefore.current = dayOrders;
+    setDayOrders({ ...dayOrders, [dayOrderKey(userId, iso)]: order });
+  };
+  const handlePlanMove = ({ taskId, day, fromId, toId, due, dayHours, also, order }: TaskMove) => {
     const task = tasks.find((t) => t.id === taskId);
     const to = users.find((u) => u.id === toId);
     if (!task || !to) return;
@@ -1415,6 +1424,8 @@ export const TaskFlowPrototype: React.FC = () => {
     const handed = fromId !== toId;
     const split = also && tasks.find((t) => t.id === also.taskId);
     lastMove.current = { task, alertsBefore: new Set(activeAlerts.map((a) => a.id)), others: split ? [split] : undefined };
+    ordersBefore.current = dayOrders;
+    if (order && day) setDayOrders({ ...dayOrders, [dayOrderKey(toId, day)]: order });
     const today = toIsoLocal(new Date());
     // Sin día: es de «Todo el mes» y se reparte sola (§48.7)
     const when = !day ? 'todo el mes' : day === today ? 'hoy' : formatNearDate(day, today);
@@ -1458,6 +1469,7 @@ export const TaskFlowPrototype: React.FC = () => {
     if (due) askWhatFollows(task, day, due);
   };
   const handleUndoMove = () => {
+    if (ordersBefore.current) { setDayOrders(ordersBefore.current); ordersBefore.current = null; }
     const last = lastMove.current;
     if (!last) return;
     lastMove.current = null;
@@ -3651,8 +3663,8 @@ export const TaskFlowPrototype: React.FC = () => {
     const activeTaskId = activeTimer?.taskId;
     const agenda = buildLoadContext({ allTasks: tasks, users, absences: absenceEvents, timeLogs }).agendaOf(currentUser?.id || '');
     const { today, upcoming } = myDayTasks(tasks, { relationOf, activeTaskId, todayIso });
-    return nextUpNotice(done, planDayBlocks(today, upcoming, { relationOf, activeTaskId, todayIso, hoursTodayOf: (t) => agenda.byTask.get(t.id)?.get(todayIso) || 0 }), { tasks, activeTaskId, me: currentUser?.name, inMyDay: currentView === 'mi-dia' });
-  }, [followUpId, tasks, users, currentUser, absenceEvents, timeLogs, activeTimer?.taskId, currentView]);
+    return nextUpNotice(done, planDayBlocks(today, upcoming, { relationOf, activeTaskId, todayIso, hoursTodayOf: (t) => agenda.byTask.get(t.id)?.get(todayIso) || 0, order: dayOrders[dayOrderKey(currentUser?.id || '', todayIso)] }), { tasks, activeTaskId, me: currentUser?.name, inMyDay: currentView === 'mi-dia' });
+  }, [followUpId, tasks, users, currentUser, absenceEvents, timeLogs, activeTimer?.taskId, currentView, dayOrders]);
   // Suena una vez por entrega. Si era lo último de hoy, el castor celebra, una sola vez al día
   const celebrated = useRef<typeof followUp>(null);
   const nextUpShown = Boolean(nextUp);
@@ -4449,6 +4461,7 @@ export const TaskFlowPrototype: React.FC = () => {
                 {/* 0. MI DÍA & BUCKY EL CASTOR */}
                 {currentView === 'mi-dia' && (
                   <MiDiaView
+                    dayOrder={dayOrders[dayOrderKey(currentUser?.id || '', todayIsoKey)]}
                     onClockVisible={setDayClockVisible}
                     calendar={{
                       connected: isCalendarOn(currentUser?.id || ''),
@@ -4494,6 +4507,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     streakTodayCounts={myStreak.todayCounts}
                     isDayClosedToday={dayClosedToday}
                     onOpenDayClose={() => setIsDayCloseOpen(true)}
+                    guideOpen={tourOpen || welcomeOpen}
                     firstSteps={myFirstSteps}
                     learn={myLearn}
                     opportunities={opportunities}
@@ -4702,6 +4716,8 @@ export const TaskFlowPrototype: React.FC = () => {
                     openTeam={openTeam}
                     onMoveTask={handlePlanMove}
                     onUndoMove={handleUndoMove}
+                    dayOrders={dayOrders}
+                    onOrderDay={handleOrderDay}
                     canPlanTask={canPlanTask}
                     canReassignTask={canReassignTask}
                     onNavigateToMyDay={() => handleSelectView('mi-dia')}
