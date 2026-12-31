@@ -233,7 +233,7 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
   // Por meses, solo los de ese mes: «Enero 2027» no estorba al ver febrero (§56.6)
   const viewMonth = (project as { viewCycleKey?: string | null }).viewCycleKey;
   const selectableDeliverables = deliverablesInMonth(project, viewMonth, tasks);
-  // Cada reunión va dentro de su entregable. Las que no tienen uno en ese mes salen aparte, arriba
+  // Cada reunión va dentro de su entregable. Las que no tienen uno en ese mes salen debajo
   const placeOf = (m: TeamMeeting) => meetingDeliverableId(m, selectableDeliverables, deliverables, viewMonth || '');
   const shownMeetings = meetings ? meetingsShownIn(meetings.meetings, project.id, viewMonth, project.contractStartDate).filter((m) => canSeeMeeting(m, currentUser?.id)) : [];
   const looseMeetings = viewMode === 'deliverables' ? shownMeetings.filter((m) => !placeOf(m)) : shownMeetings;
@@ -393,11 +393,6 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
             {filterBlockedOnly ? 'Ver todas' : 'Filtrar bloqueadas'}
           </button>
         </div>
-      )}
-
-      {/* Solo las que no están dentro de un entregable. Un proyecto interno vacío la muestra para crear la primera */}
-      {meetings && (looseMeetings.length > 0 || (internalProject && selectableDeliverables.length === 0)) && (
-        <ProjectMeetings projectId={project.id} rows={looseMeetings} api={meetings} users={users} tasks={everyTask} canCreate={canCreateTasks} monthKey={viewMonth || undefined} />
       )}
 
       {/* 3. BARRA DE CONTROL, VISTAS Y BÚSQUEDA (16 Dic 2026, más limpia): búsqueda, vistas con íconos,
@@ -983,6 +978,22 @@ export const ProjectTasksTab: React.FC<ProjectTasksTabProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {/* 5a. Las reuniones van dentro de su entregable. Aquí, debajo, solo las que no tienen uno en ese mes, o todas en el
+          tablero y la lista. Un proyecto interno vacío la muestra para crear la primera (§60.4) */}
+      {meetings && (looseMeetings.length > 0 || (internalProject && selectableDeliverables.length === 0)) && (
+        <ProjectMeetings
+          projectId={project.id}
+          rows={looseMeetings}
+          api={meetings}
+          users={users}
+          tasks={everyTask}
+          canCreate={canCreateTasks}
+          unplaced={viewMode === 'deliverables' && looseMeetings.length > 0 && selectableDeliverables.length > 0}
+          canPlace={(m) => canCreateTasks || m.organizerId === currentUser?.id}
+          monthKey={viewMonth || undefined}
+        />
       )}
 
       {/* 5b. INSUMOS DEL CLIENTE: después de las tareas, para que no se confundan con ellas.

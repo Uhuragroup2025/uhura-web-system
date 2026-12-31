@@ -552,6 +552,8 @@ export const TaskFlowPrototype: React.FC = () => {
   const [activities, setActivities] = useState(initialActivities);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [projectForMeetingId, setProjectForMeetingId] = useState<string | null>(null);
+  /** El mes que se estaba viendo en el proyecto: de ahí salen los entregables que se ofrecen. */
+  const [placeMonth, setPlaceMonth] = useState<string | undefined>();
   const [openMeetingId, setOpenMeetingId] = useState<string | null>(null);
   useEffect(() => { setMeetingTaskId(null); }, [openMeetingId]);
   const [meetingForm, setMeetingForm] = useState<{ projectId?: string; deliverableId?: string; title?: string; meetingId?: string; monthKey?: string } | null>(null);
@@ -4135,7 +4137,7 @@ export const TaskFlowPrototype: React.FC = () => {
   /** Para decir de qué proyecto es: los abiertos que ve. */
   const meetingProjects = visibleProjects.filter(isOpenProject);
   const projectForMeeting = meetings.find((m) => m.id === projectForMeetingId);
-  const chooseMeetingProject = (id: string, project: ProjectSummaryItem | null) => setMeetings((prev) => prev.map((m) => (m.id === id ? withProject(m, project) : m)));
+  const chooseMeetingProject = (id: string, project: ProjectSummaryItem | null, deliverable?: ProjectDeliverable) => setMeetings((prev) => prev.map((m) => (m.id === id ? withProject(m, project, deliverable) : m)));
   const myMeetingsToday = meetingsOfDay(dayMeetings, currentUser?.id, todayIsoKey);
   /** «Cargar» en Mi Día: guarda la duración prevista y dice en qué proyecto quedó. Sin proyecto, primero lo pide. */
   const logMeetingToday = (m: TeamMeeting) => {
@@ -4651,6 +4653,7 @@ export const TaskFlowPrototype: React.FC = () => {
                       meetingHours,
                       onOpen: setOpenMeetingId,
                       onCreate: (projectId, title, monthKey, deliverableId) => setMeetingForm({ projectId, title, monthKey, deliverableId }),
+                      onChoosePlace: (id, monthKey) => { setPlaceMonth(monthKey); setProjectForMeetingId(id); },
                       onStop: (ids, fromDay) => setMeetings((prev) => prev.map((m) => (ids.includes(m.id) ? stopFrom(m, fromDay) : m)))
                     }}
                   />
@@ -5338,15 +5341,18 @@ export const TaskFlowPrototype: React.FC = () => {
           key={projectForMeeting.id}
           meeting={projectForMeeting}
           projects={meetingProjects}
+          tasks={tasks}
+          day={monthStartOf(projectForMeeting.projectId, placeMonth) || todayIsoKey}
           suggested={suggestProject(projectForMeeting.title, meetingProjects)}
           saveLabel={logAfterProject ? `Cargar ${durationLabel(projectForMeeting.durationMinutes)}` : undefined}
-          onSave={(project) => {
-            chooseMeetingProject(projectForMeeting.id, project);
-            if (logAfterProject && project) logMeetingToday(withProject(projectForMeeting, project));
+          onSave={(project, deliverable) => {
+            chooseMeetingProject(projectForMeeting.id, project, deliverable);
+            if (logAfterProject && project) logMeetingToday(withProject(projectForMeeting, project, deliverable));
             setLogAfterProject(false);
+            setPlaceMonth(undefined);
             setProjectForMeetingId(null);
           }}
-          onClose={() => { setLogAfterProject(false); setProjectForMeetingId(null); }}
+          onClose={() => { setLogAfterProject(false); setPlaceMonth(undefined); setProjectForMeetingId(null); }}
         />
       )}
 

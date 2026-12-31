@@ -37,6 +37,8 @@ export interface TeamMeeting extends MeetingRule {
   clientName: string;
   /** Entregable al que pertenece. Sin él, va en el del mes en que se hace («Enero 2027»). */
   deliverableId?: string;
+  /** Para los meses que no tienen el suyo: el que se eligió ahí, o el que tuvo antes. */
+  otherDeliverableIds?: string[];
   deliverableName?: string;
   /** Proyecto de un cliente: la ve quien ve el proyecto y su tiempo sale de las horas vendidas. */
   forClient?: boolean;
@@ -326,12 +328,31 @@ export function oneWithEach(m: TeamMeeting, me: Pick<UserItem, 'id' | 'name'>, p
  * En cuál de los entregables que se están viendo va la reunión: el suyo; si se repite y ya es otro mes, el que se llama
  * igual, o el de ese mes. Vacío si ese mes no lo tiene.
  */
-export function meetingDeliverableId(m: Pick<TeamMeeting, 'deliverableId' | 'deliverableName'>, shown: Pick<ProjectDeliverable, 'id' | 'name'>[], all: Pick<ProjectDeliverable, 'name'>[], monthKey: string): string {
+export function meetingDeliverableId(m: Pick<TeamMeeting, 'deliverableId' | 'deliverableName' | 'otherDeliverableIds'>, shown: Pick<ProjectDeliverable, 'id' | 'name'>[], all: Pick<ProjectDeliverable, 'name'>[], monthKey: string): string {
   const same = (a?: string, b?: string) => Boolean(a && b) && a!.trim().toLowerCase() === b!.trim().toLowerCase();
-  const own = shown.find((d) => d.id === m.deliverableId) || shown.find((d) => same(d.name, m.deliverableName));
+  const own = shown.find((d) => d.id === m.deliverableId) || shown.find((d) => same(d.name, m.deliverableName)) || shown.find((d) => m.otherDeliverableIds?.includes(d.id));
   if (own) return own.id;
   const month = monthKey && monthDeliverableName(all, monthKey);
   return (month && shown.find((d) => same(d.name, month))?.id) || '';
+}
+
+/** Dónde puede ir una reunión de ese día. `monthName`: el equipo lleva un entregable por mes («Enero 2027») y no hay que elegir. */
+export function meetingPlaces(project: ProjectSummaryItem, tasks: TaskItem[], day: string): { deliverables: ProjectDeliverable[]; monthName: string } {
+  const monthKey = runsByMonth(project) && day ? taskCycleKey({ scheduledDate: day }, project.contractStartDate) : '';
+  const deliverables = deliverablesInMonth(project, monthKey, tasks.filter((t) => t.projectId === project.id));
+  const name = monthKey ? monthDeliverableName(project.deliverables || [], monthKey) : '';
+  return { deliverables, monthName: name && deliverables.every((d) => d.name === name) ? name : '' };
+}
+
+/** El entregable de un mes que no tiene el suyo. En los demás meses la reunión se queda donde estaba. */
+export const withOtherDeliverable = (m: TeamMeeting, d: Pick<ProjectDeliverable, 'id'>): TeamMeeting =>
+  ({ ...m, otherDeliverableIds: Array.from(new Set([...(m.otherDeliverableIds || []), d.id])) });
+
+/** Cambia el entregable de la reunión. Un mes que no tiene el nuevo conserva el anterior. */
+export function withDeliverable(m: TeamMeeting, d?: Pick<ProjectDeliverable, 'id' | 'name'>): TeamMeeting {
+  if (m.deliverableId === d?.id) return m;
+  const earlier = [...(m.otherDeliverableIds || []), m.deliverableId].filter((id): id is string => Boolean(id) && id !== d?.id);
+  return { ...m, deliverableId: d?.id, deliverableName: d?.name, otherDeliverableIds: earlier.length ? Array.from(new Set(earlier)) : undefined };
 }
 
 /** El entregable de la reunión en ese día: es el que propone «Nueva tarea» cuando se crea desde ella (§56.7). */

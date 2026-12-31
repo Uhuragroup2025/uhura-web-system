@@ -18,6 +18,8 @@ export interface ProjectMeetingsApi {
   onOpen: (id: string) => void;
   /** `monthKey`: el mes que se está viendo, para proponer una fecha de ese mes. */
   onCreate: (projectId: string, title?: string, monthKey?: string, deliverableId?: string) => void;
+  /** Elegir el entregable de una que no lo tiene en el mes que se ve. */
+  onChoosePlace: (id: string, monthKey?: string) => void;
   /** Dejan de repetirse desde ese día. */
   onStop: (ids: string[], fromDay: string) => void;
 }
@@ -52,8 +54,8 @@ export const MeetingRow: React.FC<{ meeting: TeamMeeting; users: UserItem[]; tas
 };
 
 /**
- * Las reuniones que no se ven dentro de un entregable: porque ese mes todavía no lo tiene, o porque se está mirando
- * el tablero o la lista de tareas.
+ * Las reuniones que no se ven dentro de un entregable. Van debajo de las tareas: porque ese mes no tiene el suyo
+ * (se elige ahí mismo), o porque se está mirando el tablero o la lista.
  */
 export const ProjectMeetings: React.FC<{
   projectId: string;
@@ -62,12 +64,16 @@ export const ProjectMeetings: React.FC<{
   users: UserItem[];
   tasks: TaskItem[];
   canCreate: boolean;
+  /** Falta decir en qué entregable van. */
+  unplaced?: boolean;
+  /** ¿Puede elegirlo? */
+  canPlace?: (m: TeamMeeting) => boolean;
   monthKey?: string;
-}> = ({ projectId, rows, api, users, tasks, canCreate, monthKey }) => (
+}> = ({ projectId, rows, api, users, tasks, canCreate, unplaced, canPlace, monthKey }) => (
   <section className="bg-white rounded-2xl border border-[#e2e8f0] p-4 sm:p-5">
     <div className="flex items-center justify-between gap-3">
-      <h3 className="text-base font-bold text-[#0f172a]">Reuniones</h3>
-      {canCreate && (
+      <h3 className="text-base font-bold text-[#0f172a]">{unplaced ? 'Reuniones sin entregable' : 'Reuniones'}</h3>
+      {canCreate && !unplaced && (
         <button type="button" onClick={() => api.onCreate(projectId, undefined, monthKey)} className="min-h-10 px-3 inline-flex items-center gap-1.5 rounded-xl text-sm font-bold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">
           <Plus className="w-4 h-4" aria-hidden="true" /> Reunión
         </button>
@@ -77,7 +83,12 @@ export const ProjectMeetings: React.FC<{
       <p className="text-sm text-[#475569] mt-1">Aquí van las que se repiten, como el Weekly o los 1 a 1. Salen en Mi Día de quien conectó su calendario.</p>
     ) : (
       <ul className="mt-2 divide-y divide-[#e2e8f0]">
-        {rows.map((m) => <li key={m.id}><MeetingRow meeting={m} users={users} tasks={tasks} hours={api.meetingHours(m.id, monthKey)} onOpen={() => api.onOpen(m.id)} /></li>)}
+        {rows.map((m) => (
+          <li key={m.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3">
+            <MeetingRow meeting={m} users={users} tasks={tasks} hours={api.meetingHours(m.id, monthKey)} onOpen={() => api.onOpen(m.id)} />
+            {unplaced && canPlace?.(m) && <button type="button" onClick={() => api.onChoosePlace(m.id, monthKey)} className="min-h-10 px-3 mb-2 sm:mb-0 ml-5 sm:ml-0 shrink-0 rounded-xl text-sm font-bold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">Elegir entregable</button>}
+          </li>
+        ))}
       </ul>
     )}
   </section>

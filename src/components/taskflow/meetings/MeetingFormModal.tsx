@@ -7,9 +7,9 @@ import { UserAvatar } from '../UserAvatar';
 import { useDiscardGuard } from '../ui/useDiscardGuard';
 import { useSubmitOnce } from '../ui/useSubmitOnce';
 import { toBusinessDay, todayLocalIso } from '../schedule/scheduleEngine';
-import { deliverablesInMonth, monthDeliverableName, runsByMonth } from '../schedule/monthPlan';
-import { taskCycleKey } from '../schedule/feeCycles';
 import {
+  meetingPlaces,
+  withDeliverable,
   changeFrom, durationLabel, holidayShifts, isWeekendDay, longDay, meetingProblem, nextMeetingDate, nextPlannedDay, oneWithEach, repeatOptions,
   type MeetingDraft, type MeetingRepeat, type TeamMeeting
 } from './teamMeetings';
@@ -78,10 +78,8 @@ export const MeetingFormModal: React.FC<{
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b, 'es'));
   }, [projects]);
   // Entregables del mes en que empieza. Si el equipo lleva uno por mes («Enero 2027»), la que se repite cambia sola
-  const monthKey = project && runsByMonth(project) && draft.startDate ? taskCycleKey({ scheduledDate: draft.startDate }, project.contractStartDate) : '';
-  const deliverables = project ? deliverablesInMonth(project, monthKey, tasks.filter((t) => t.projectId === project.id)) : [];
-  const monthName = project && monthKey ? monthDeliverableName(project.deliverables || [], monthKey) : '';
-  const byMonth = Boolean(monthName) && deliverables.every((d) => d.name === monthName);
+  const { deliverables, monthName } = project ? meetingPlaces(project, tasks, draft.startDate) : { deliverables: [], monthName: '' };
+  const byMonth = Boolean(monthName);
   const deliverable = byMonth ? undefined : deliverables.length === 1 ? deliverables[0] : deliverables.find((d) => d.id === deliverableId);
   // 1 a 1 con varias personas: una reunión por persona, no una sola para todas
   const [apart, setApart] = useState(false);
@@ -96,6 +94,10 @@ export const MeetingFormModal: React.FC<{
   const all = draft.participantIds.length === people.length;
   const dayChanged = Boolean(meeting) && (draft.startDate !== initialDay || draft.repeat !== meeting!.repeat);
   const until = draft.repeat !== 'once' && draft.until ? draft.until : undefined;
+  // Los meses que ya pasaron conservan su entregable
+  const placed = meeting && meeting.projectId === project?.id
+    ? (({ deliverableId: id, deliverableName, otherDeliverableIds }) => ({ deliverableId: id, deliverableName, otherDeliverableIds }))(withDeliverable(meeting, deliverable))
+    : { deliverableId: deliverable?.id, deliverableName: deliverable?.name, otherDeliverableIds: undefined };
   const build = (): TeamMeeting => ({
     ...(meeting && (dayChanged
       ? changeFrom(meeting, nextMeetingDate(meeting, today), { startDate: draft.startDate, repeat: draft.repeat })
@@ -105,8 +107,7 @@ export const MeetingFormModal: React.FC<{
     projectId: project?.id || '',
     projectName: project?.name || '',
     clientName: project?.clientName || '',
-    deliverableId: deliverable?.id,
-    deliverableName: deliverable?.name,
+    ...placed,
     forClient: project && !internal ? true : undefined,
     participantIds: draft.participantIds,
     startDate: meeting && !dayChanged ? meeting.startDate : draft.startDate,

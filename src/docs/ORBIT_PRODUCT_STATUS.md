@@ -1391,7 +1391,7 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 
 *En qué se diferencia el prototipo:* en producción se copian todas las tareas del mes; aquí se elige cuáles («Preparar febrero», §56.6). Esa mejora no se ha pedido.
 
-*Abierto con Indunova:* la alerta de carga al pasar del 80 % (§71, #260), y los tickets #286 a #293.
+*Abierto con Indunova:* la alerta de carga al pasar del 80 % (§71, #260), y los tickets #286 a #295.
 
 **4. Lo que solo es del prototipo (no va a producción):** Simulador QA, botón «QA · Webhook HubSpot» de New Business, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
 
