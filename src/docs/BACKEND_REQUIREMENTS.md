@@ -3932,6 +3932,7 @@ Antes la fecha salía cuatro veces, los controles estaban en una caja aparte y �
 
 * Un número nunca va solo: debajo de «4 personas necesitan ayuda» sale **quién es y por qué**, en tarjetas pequeñas. Cada una lleva foto, nombre, el motivo («1 tarea vencida», «5 h 36 min de más») y la tarea que lo causa: «Publicación y comunidad» y 1 más. Primero las vencidas.
 * **Al tocar una tarjeta se abre su semana** debajo de las tarjetas, para mover tareas. Se abre una a la vez y se cierra con «Cerrar» o tocando la misma tarjeta. En «Hoy» se abre su día.
+* **La tarea que causa el aviso siempre se ve (31 Dic 2026, pedido de Pao).** Si la agenda la puso fuera de los días a la vista, sale aparte, encima de la semana: «**Esta tarea no sale en esta semana.** Pásala a un día, o ábrela y cambia la entrega.» Lleva sus horas, el día en que ECO la puso y el motivo. Se arrastra (en celular, «Mover») como cualquier otra, y al quedar a tiempo se quita el aviso. Si espera a otra tarea, dice a cuál: «Todavía no puede empezar: ábrela y cambia la entrega.»
 * Se puede soltar una tarea sobre una tarjeta: cae en el primer día con espacio de esa persona. Los avisos son los de §48.
 * Si nadie necesita ayuda, sale «El equipo va bien.» y no hay tarjetas. En «Mes» no van: el calendario ya pone a esas personas de primeras, con su motivo.
 * El número es el de tarjetas. No suma tareas sin responsable ni espacio.
@@ -4517,7 +4518,7 @@ Cada tarea ocupa los primeros días hábiles con espacio, desde hoy o su inicio,
 ### 58.4 Qué se avisa
 
 * **No alcanza:** lo que no cabe antes de la entrega queda en el último día y dice cuántas horas faltan. Es **un aviso por tarea**, aunque esté repartida en dos días.
-* **Se entrega en festivo o fin de semana y no hay un día hábil antes:** se planea el siguiente día hábil y también avisa que no alcanza.
+* **Se entrega en festivo o fin de semana y no hay un día hábil antes:** se planea el siguiente día hábil. **Actualizado el 31 Dic 2026:** no dice que falten horas, porque lo que falta es un día. Mi Día y la semana dicen «Se entrega el viernes 1, que es festivo» y la tarjeta de Organización, «1 tarea se entrega en festivo» (o «en fin de semana»).
 * **Entregada o terminada:** deja de ocupar desde ese momento, con o sin tiempo registrado. El tiempo registrado sí se ve en el día en que se trabajó.
 * **Por vencer (3 días hábiles) pero esperando a otra:** no ofrece «Iniciar». Dice «espera a «X»».
 
@@ -4550,14 +4551,25 @@ Persona con jornada de 8 h y sin nada registrado, salvo que se diga.
 | 3 | 8 h puestas a mano en hoy | Capacidad: «8 h, lleno». Mi Día no pide mover nada |
 | 4 | Tarea de 12 h que se entrega hoy a revisión, sin tiempo registrado | No ocupa hoy ni los días que siguen, en las dos pantallas |
 | 5 | Vencida de 6 h, con 3 h puestas mañana | El líder ve 1 tarea vencida, no 2 |
-| 6 | Tarea de 2 h que empieza y se entrega el 1 de enero | Queda el lunes 4 y avisa que faltan 2 h |
+| 6 | Tarea de 2 h que empieza y se entrega el 1 de enero | Queda el lunes 4 y avisa «Se entrega el viernes 1, que es festivo». En Organización sale aparte y se puede pasar al jueves 31 |
 | 7 | Tarea de 10 h, entrega el viernes de la otra semana, soltada un jueves lleno con el resto de la semana también lleno | Propone 8 h el viernes y 2 h el lunes, y eso queda guardado |
 | 8 | Se desactiva a una persona con 4 tareas por hacer | Las 4 salen en «Sin responsable». Al pasar una de 16 h, la persona nueva queda con 16 h, no con 8 |
 | 9 | Tarea de Ana y Leo; un líder la pasa al jueves | Les llega aviso a los dos |
 | 10 | Persona con 30 h vencidas | En el Alcance no aparece como libre |
 | 11 | «Iniciar» en Mi Día, en computador y celular | El otro cronómetro no aparece |
+| 12 | Hoy: reunión de 30 min y una tarea de 7 h 30 min que se entrega hoy | «8 h, lleno», sin alerta para nadie (§71) |
+| 13 | La misma tarea, con 5 h registradas hoy y sin entregar | Mañana hábil sale de primera, vencida, solo con las 2 h 30 min que faltan |
+| 14 | La misma tarea, sin tiempo registrado y sin entregar | Mañana hábil salen otra vez las 7 h 30 min: ECO no sabe cuánto avanzó |
 
 Prototipo: `schedule/personalAgenda.ts` (la agenda), `schedule/teamLoadAdvisor.ts` (carga y sugerencias), `schedule/moveTask.ts` (mover y repartir), `schedule/dayBlocks.ts` (bloques de Mi Día), con sus pruebas `*.test.ts`; `MiDiaView.tsx`, `DayBlocksCard.tsx`, `CapacityView.tsx` y `handlePlanMove` en `TaskFlowPrototype.tsx`.
+
+### 58.8 Lo que no se terminó hoy (31 Dic 2026)
+
+* La agenda se calcula de nuevo cada día con **horas de la tarea menos horas registradas**. Nadie tiene que mover nada.
+* Lo que falta sigue el siguiente día hábil, hasta que la persona entrega. Si la entrega ya pasó, sale como vencida y va de primera (§58.2).
+* Si aún no vence, sigue en su orden normal: prioridad y entrega.
+* Sin tiempo registrado, pasa completa. Por eso importa cargar las horas al cerrar el día.
+* Si ya se usaron todas las horas y no se entrega, la tarea sigue abierta, pero ECO no le aparta más tiempo: hay que subirle las horas.
 
 ## 59. Ficha del cliente más simple (30 Dic 2026) · EN EVALUACIÓN, NO CONSTRUIR TODAVÍA
 
@@ -4830,6 +4842,13 @@ ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan p
 ### 63.4 De qué proyecto y entregable es
 
 * **Los elige una sola vez quien la organiza**, y vale para toda la serie y para todos los invitados.
+* **Si quien la organiza no está en ECO** (la creó el cliente, o no conectó su calendario), los elige **cualquiera de Uhura que la aceptó**. El primero que lo hace la deja lista para todos. (Pao, 31 Dic 2026.)
+* **Si se eligió mal, se corrige** con «Cambiar proyecto», dentro de la reunión (Pao, 31 Dic 2026). Puede hacerlo quien lo eligió según las reglas de arriba, o quien puede editar ese proyecto. Cambia el proyecto, el entregable o los dos.
+  * Vale para toda la serie. **El tiempo que ya cargó cada persona pasa al nuevo proyecto**: sale de lo ejecutado del anterior y suma en el correcto. ECO lo avisa antes de guardar.
+  * Las tareas que salieron de la reunión se quedan donde están.
+  * Si se respondió «No es de un proyecto» por error, se toca la reunión y se elige. Con tiempo ya cargado, esa respuesta no se ofrece: las horas quedarían sin proyecto.
+  * Una reunión creada en ECO se corrige en «Editar», y su tiempo también pasa.
+* **No hay que esperar al día de la reunión.** En Mi Día salen las de hoy; las de otros días salen en Capacidad › Mi Capacidad, en su fecha, y ahí también dicen «Elegir proyecto». Los entregables que se ofrecen son los del mes de la reunión. Desde que se elige, sale dentro del entregable y ocupa ese día.
 * Si aún no tiene proyecto, la fila dice **«Elegir proyecto»**. Abre «¿Dónde va esta reunión?», con el proyecto ya puesto si el nombre de la reunión coincide con uno solo de los abiertos.
 * **El entregable es obligatorio, como en una tarea.** Si el proyecto tiene uno solo, o uno por mes («Enero 2027»), ECO lo pone y lo dice; si tiene varios, se elige.
 * También se puede responder «No es de un proyecto». Si pulsa «Cargar» sin haberlo elegido, ECO se lo pide y luego carga el tiempo.
@@ -4846,6 +4865,8 @@ ECO deja libre el 20 % de la jornada (1 h 36 min de 8 h). **Las reuniones usan p
 4. Otra persona, con cualquier permiso, ve «Ocupado» en un evento privado.
 5. Si alguien cambia la hora en Google, ECO la muestra sin que nadie haga nada.
 6. Una invitación sin responder no sale en Mi Día ni en Capacidad de esa persona. Al aceptarla en Google, aparece.
+7. Una reunión que creó el cliente para la otra semana sale en «Mi Capacidad» con «Elegir proyecto» a cada persona de Uhura que la aceptó. Cuando una lo elige, a las demás ya no se les pregunta.
+8. Una reunión con 30 min cargados en el proyecto equivocado se cambia al correcto: el anterior queda con 30 min menos y el nuevo con 30 min más.
 
 ### 63.6 Lo que decide Dirección
 

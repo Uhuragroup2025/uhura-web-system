@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CalendarDays, Lock, Video, X } from 'lucide-react';
 import { RowAction } from '../TaskLook';
 import { formatWorkedTime } from '../../../utils/formatters';
-import { asksProject, isLoggable, meetingLabel, meetingMoment, startsIn, type MeetingMark } from './calendarMeetings';
+import { asksProject, choosesProject, isLoggable, meetingLabel, meetingMoment, startsIn, type MeetingMark } from './calendarMeetings';
 import { durationLabel, timeLabel, type TeamMeeting } from './teamMeetings';
 
 /** La hora de ahora, al minuto: «Unirse» resalta cuando toca. */
@@ -79,6 +79,7 @@ export const DayMeetings: React.FC<DayMeetingsProps & { currentUserId?: string }
                   {soon && <><span className="font-semibold text-[#501f92]">{soon}</span> · </>}
                   {durationLabel(m.durationMinutes)}
                   {asks && <> · <button type="button" onClick={() => onChooseProject(m)} className={ask}>Elegir proyecto</button></>}
+                  {m.noProject && choosesProject(m, currentUserId) && <> · Sin proyecto · <button type="button" onClick={() => onChooseProject(m)} className={ask}>Cambiar</button></>}
                   {!asks && m.projectId && ` · ${m.projectName}`}
                   {joinedAt && ` · Te uniste a las ${timeLabel(joinedAt)}`}
                 </p>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import type { ProjectDeliverable, ProjectSummaryItem, TaskItem } from '../types';
+import { formatWorkedTime } from '../../../utils/formatters';
 import { meetingPlaces, meetingWhen, type TeamMeeting } from './teamMeetings';
 
 const Dialog: React.FC<{ id: string; title: string; onClose: () => void; children: React.ReactNode }> = ({ id, title, onClose, children }) => {
@@ -47,18 +48,19 @@ export const ConnectCalendarDialog: React.FC<{ connected: boolean; onConnect: ()
 );
 
 /** Dónde va la reunión (§63.4): proyecto y entregable, como una tarea. Se responde una vez y vale para toda la serie. */
-export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: ProjectSummaryItem[]; suggested: ProjectSummaryItem | null; tasks: TaskItem[]; /** Decide qué entregables hay ese mes. */ day: string; /** Viene de «Cargar»: el botón lo dice. */ saveLabel?: string; onSave: (project: ProjectSummaryItem | null, deliverable?: ProjectDeliverable) => void; onClose: () => void }> = ({ meeting, projects, suggested, tasks, day, saveLabel, onSave, onClose }) => {
+export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: ProjectSummaryItem[]; suggested: ProjectSummaryItem | null; tasks: TaskItem[]; /** Decide qué entregables hay ese mes. */ day: string; /** Viene de «Cargar»: el botón lo dice. */ saveLabel?: string; /** Ya tenía uno y se eligió mal. */ correcting?: boolean; /** Horas que ya se cargaron en ella. */ loggedHours?: number; onSave: (project: ProjectSummaryItem | null, deliverable?: ProjectDeliverable) => void; onClose: () => void }> = ({ meeting, projects, suggested, tasks, day, saveLabel, correcting, loggedHours = 0, onSave, onClose }) => {
   // Ya tiene proyecto: solo falta el entregable
-  const known = projects.find((p) => p.id === meeting.projectId);
-  const [id, setId] = useState(known?.id || suggested?.id || '');
-  const [deliverableId, setDeliverableId] = useState('');
+  const current = projects.find((p) => p.id === meeting.projectId);
+  const known = correcting ? undefined : current;
+  const [id, setId] = useState(current?.id || suggested?.id || '');
+  const [deliverableId, setDeliverableId] = useState((correcting && meeting.deliverableId) || '');
   const project = projects.find((p) => p.id === id);
   const { deliverables, monthName } = project ? meetingPlaces(project, tasks, day) : { deliverables: [], monthName: '' };
   const deliverable = monthName ? undefined : deliverables.length === 1 ? deliverables[0] : deliverables.find((d) => d.id === deliverableId);
   const mustChoose = !monthName && deliverables.length > 1;
   const clients = Array.from(new Set(projects.map((p) => p.clientName))).sort((a, b) => a.localeCompare(b, 'es'));
   return (
-    <Dialog id="meeting-project-title" title={known ? '¿En qué entregable va?' : '¿Dónde va esta reunión?'} onClose={onClose}>
+    <Dialog id="meeting-project-title" title={correcting ? 'Cambiar proyecto' : known ? '¿En qué entregable va?' : '¿Dónde va esta reunión?'} onClose={onClose}>
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (project && (!mustChoose || deliverable)) onSave(project, deliverable); }}>
         <div className="text-sm">
           <p className="font-medium">{meeting.title}</p>
@@ -81,9 +83,10 @@ export const MeetingProjectDialog: React.FC<{ meeting: TeamMeeting; projects: Pr
           </label>
         )}
         {project && (monthName || (deliverable && !mustChoose)) && <p className="text-sm text-[#475569]">Va en el entregable «{monthName || deliverable!.name}».</p>}
-        {!meeting.deliverableId && meeting.repeat !== 'once' && <p className="text-sm text-[#475569]">Vale para todas las de esta serie y para todos los invitados.</p>}
+        {correcting && loggedHours > 0 && <p className="text-sm text-[#475569]">El tiempo ya cargado ({formatWorkedTime(loggedHours)}) pasa al nuevo proyecto. Las tareas que salieron de la reunión se quedan donde están.</p>}
+        {(correcting || !meeting.deliverableId) && meeting.repeat !== 'once' && <p className="text-sm text-[#475569]">Vale para todas las de esta serie y para todos los invitados.</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {!known && <button type="button" onClick={() => onSave(null)} className={`${plain} -ml-4 mr-auto`}>No es de un proyecto</button>}
+          {!known && !loggedHours && <button type="button" onClick={() => onSave(null)} className={`${plain} -ml-4 mr-auto`}>No es de un proyecto</button>}
           <button type="submit" disabled={!project || (mustChoose && !deliverable)} className={primary}>{saveLabel || 'Guardar'}</button>
         </div>
       </form>

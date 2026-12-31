@@ -72,13 +72,13 @@ import { FloatingBeaverWidget } from '../components/taskflow/FloatingBeaverWidge
 import { isOpenProject } from '../components/taskflow/time/manualLogSearch';
 import { INITIAL_MEETINGS, NOT_CONNECTED } from '../components/taskflow/meetings/mockMeetings';
 import { ConnectCalendarDialog, MeetingProjectDialog } from '../components/taskflow/meetings/CalendarDialogs';
-import { asksProject, knownMeetings, meetingLabel, meetingLoggedHours, meetingMoment, meetingsByDay, meetingsOfDay, suggestProject, withMeetingTime, withProject, type MeetingMark } from '../components/taskflow/meetings/calendarMeetings';
+import { asksProject, choosesProject, correctProject, knownMeetings, meetingLabel, meetingLoggedHours, meetingMoment, meetingsByDay, meetingsOfDay, suggestProject, withMeetingTime, withProject, type MeetingMark } from '../components/taskflow/meetings/calendarMeetings';
 import { useMeetingBell } from '../components/taskflow/meetings/useMeetingBell';
 import { MeetingFormModal } from '../components/taskflow/meetings/MeetingFormModal';
 import { autoPrepareMonth, monthDeliverableName, runsByMonth } from '../components/taskflow/schedule/monthPlan';
 import { monthStartDate, taskCycleKey } from '../components/taskflow/schedule/feeCycles';
 import { MeetingModal } from '../components/taskflow/meetings/MeetingModal';
-import { buildMeetingLog, canSeeMeeting, hasMeetingLog, isOneOnOne, meetingDeliverableName, meetingTasks, durationLabel, myMeetingsOn, stopFrom, timeLabel, type TeamMeeting } from '../components/taskflow/meetings/teamMeetings';
+import { buildMeetingLog, canSeeMeeting, hasMeetingLog, isOneOnOne, meetingDeliverableName, meetingTasks, durationLabel, myMeetingsOn, nextMeetingDate, lastMeetingDate, moveMeetingLogs, stopFrom, timeLabel, type TeamMeeting } from '../components/taskflow/meetings/teamMeetings';
 import { DayCloseModal } from '../components/taskflow/time/DayCloseModal';
 import { hoursByDay, computeStreak, isDayClosed, markDayClosed, reopenDay, isOwnLog, logIsoDate, toIsoLocal, DAY_CLOSED_EVENT, streakLabel } from '../components/taskflow/time/dayStreak';
 import { makePersonMatcher, isTaskOwner, getTaskRelation, isScheduledForDay, makeTaskProjectResolver, withProjectCalendar, taskReviewers, isCoveredNow } from '../components/taskflow/auth/taskVisibility';
@@ -552,6 +552,8 @@ export const TaskFlowPrototype: React.FC = () => {
   const [activities, setActivities] = useState(initialActivities);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [projectForMeetingId, setProjectForMeetingId] = useState<string | null>(null);
+  /** Se está corrigiendo un proyecto mal elegido, no eligiéndolo por primera vez. */
+  const [correctingMeeting, setCorrectingMeeting] = useState(false);
   /** El mes que se estaba viendo en el proyecto: de ahí salen los entregables que se ofrecen. */
   const [placeMonth, setPlaceMonth] = useState<string | undefined>();
   const [openMeetingId, setOpenMeetingId] = useState<string | null>(null);
@@ -707,6 +709,7 @@ export const TaskFlowPrototype: React.FC = () => {
     setOpenMeetingId(null);
     setMeetingForm(null);
     setProjectForMeetingId(null);
+    setCorrectingMeeting(false);
     setCalendarOpen(false);
   }, [currentUser.id]);
 
@@ -4137,7 +4140,13 @@ export const TaskFlowPrototype: React.FC = () => {
   /** Para decir de qué proyecto es: los abiertos que ve. */
   const meetingProjects = visibleProjects.filter(isOpenProject);
   const projectForMeeting = meetings.find((m) => m.id === projectForMeetingId);
-  const chooseMeetingProject = (id: string, project: ProjectSummaryItem | null, deliverable?: ProjectDeliverable) => setMeetings((prev) => prev.map((m) => (m.id === id ? withProject(m, project, deliverable) : m)));
+  const chooseMeetingProject = (id: string, project: ProjectSummaryItem | null, deliverable?: ProjectDeliverable) => {
+    const before = allMeetings.find((m) => m.id === id);
+    if (!before) return;
+    const after = correctingMeeting ? correctProject(before, project, deliverable) : withProject(before, project, deliverable);
+    setMeetings((prev) => prev.map((m) => (m.id === id ? after : m)));
+    if (correctingMeeting) setTimeLogs((prev) => moveMeetingLogs(prev, [after]));
+  };
   const myMeetingsToday = meetingsOfDay(dayMeetings, currentUser?.id, todayIsoKey);
   /** «Cargar» en Mi Día: guarda la duración prevista y dice en qué proyecto quedó. Sin proyecto, primero lo pide. */
   const logMeetingToday = (m: TeamMeeting) => {
@@ -4700,7 +4709,7 @@ export const TaskFlowPrototype: React.FC = () => {
                     onOpenCalendar={() => setCalendarOpen(true)}
                     meetingsOn={(userId, iso) => meetingsOfDay(dayMeetings, userId, iso).map((m) => {
                       const logged = iso === todayIsoKey ? meetingLoggedHours(timeLogs, m.id, userId, iso, logIsoDate) : 0;
-                      return { id: m.id, title: meetingLabel(m, currentUser?.id), time: m.time, hours: logged || m.durationMinutes / 60, logged: logged > 0, open: m.projectId && canSeeMeeting(m, currentUser?.id) ? () => setOpenMeetingId(m.id) : asksProject(m, currentUser?.id) ? () => setProjectForMeetingId(m.id) : undefined };
+                      return { id: m.id, title: meetingLabel(m, currentUser?.id), time: m.time, hours: logged || m.durationMinutes / 60, logged: logged > 0, asks: asksProject(m, currentUser?.id), open: m.projectId && canSeeMeeting(m, currentUser?.id) ? () => setOpenMeetingId(m.id) : choosesProject(m, currentUser?.id) ? () => setProjectForMeetingId(m.id) : undefined };
                     })}
                     tasks={tasks}
                     timeLogs={timeLogs}
@@ -5295,7 +5304,7 @@ export const TaskFlowPrototype: React.FC = () => {
       />}
 
       {/* Mientras se crea una tarea de la reunión, espera; al terminar vuelve y la muestra */}
-      {openMeeting && !meetingForm && !isNewTaskModalOpen && (
+      {openMeeting && !meetingForm && !isNewTaskModalOpen && !projectForMeeting && (
         <MeetingModal
           key={openMeeting.id}
           meeting={openMeeting}
@@ -5320,6 +5329,7 @@ export const TaskFlowPrototype: React.FC = () => {
             setIsNewTaskModalOpen(true);
           }}
           onOpenTask={(t) => { setOpenMeetingId(null); handleOpenTaskDetail(t); }}
+          onChangeProject={choosesProject(openMeeting, currentUser?.id) || (openMeeting.fromCalendar && canCreateTasks && canManageProject(currentUser, projectsList.find((p) => p.id === openMeeting.projectId))) ? () => { setCorrectingMeeting(true); setProjectForMeetingId(openMeeting.id); } : undefined}
           onOpenTeamWeek={currentUser?.accessLevel === 'collaborator' ? undefined : () => { setOpenMeetingId(null); handleSelectView('capacidad', 'equipo'); }}
           onChange={(m) => setMeetings((prev) => prev.map((x) => (x.id === m.id ? m : x)))}
           onEdit={() => setMeetingForm({ projectId: openMeeting.projectId, meetingId: openMeeting.id })}
@@ -5342,7 +5352,9 @@ export const TaskFlowPrototype: React.FC = () => {
           meeting={projectForMeeting}
           projects={meetingProjects}
           tasks={tasks}
-          day={monthStartOf(projectForMeeting.projectId, placeMonth) || todayIsoKey}
+          day={monthStartOf(projectForMeeting.projectId, placeMonth) || nextMeetingDate(projectForMeeting, todayIsoKey) || lastMeetingDate(projectForMeeting, todayIsoKey) || todayIsoKey}
+          correcting={correctingMeeting}
+          loggedHours={meetingHours(projectForMeeting.id)}
           suggested={suggestProject(projectForMeeting.title, meetingProjects)}
           saveLabel={logAfterProject ? `Cargar ${durationLabel(projectForMeeting.durationMinutes)}` : undefined}
           onSave={(project, deliverable) => {
@@ -5350,9 +5362,11 @@ export const TaskFlowPrototype: React.FC = () => {
             if (logAfterProject && project) logMeetingToday(withProject(projectForMeeting, project, deliverable));
             setLogAfterProject(false);
             setPlaceMonth(undefined);
+            setCorrectingMeeting(false);
             setProjectForMeetingId(null);
+            if (!project) setOpenMeetingId(null);
           }}
-          onClose={() => { setLogAfterProject(false); setPlaceMonth(undefined); setProjectForMeetingId(null); }}
+          onClose={() => { setLogAfterProject(false); setPlaceMonth(undefined); setCorrectingMeeting(false); setProjectForMeetingId(null); }}
         />
       )}
 
@@ -5370,6 +5384,7 @@ export const TaskFlowPrototype: React.FC = () => {
           currentUserId={currentUser?.id}
           onSave={(list) => {
             setMeetings((prev) => [...prev.map((x) => list.find((m) => m.id === x.id) || x), ...list.filter((m) => !prev.some((x) => x.id === m.id))]);
+            setTimeLogs((prev) => moveMeetingLogs(prev, list));
             setMeetingForm(null);
             if (list.length === 1) setOpenMeetingId(list[0].id);
           }}

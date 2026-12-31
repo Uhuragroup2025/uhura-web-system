@@ -2,20 +2,31 @@
  * La semana del equipo, por necesidad (§50.1): primero quien necesita ayuda, después quien tiene trabajo y al
  * final quien no tiene tareas por hacer y puede recibir.
  */
-import type { AgendaResult } from './personalAgenda';
-import { formatWorkedTime } from '../../../utils/formatters';
+import type { AgendaLate, AgendaResult } from './personalAgenda';
+import { formatNearDate, formatWorkedTime } from '../../../utils/formatters';
 
 /** Lo que no alcanza a tiempo y se entrega en estos días. Una semana futura no repite lo de antes. */
 export const tightIn = (agenda: Pick<AgendaResult, 'late'>, firstIso: string, lastIso: string) =>
   agenda.late.filter((l) => !l.overdue && l.missingHours > 0 && l.due >= firstIso && l.due <= lastIso);
 
+const isWeekend = (iso: string) => [0, 6].includes(new Date(`${iso}T00:00:00Z`).getUTCDay());
+
+/** Por qué no alcanza una tarea: le faltan horas, o se entrega un día en que no se trabaja (§58.4). */
+export const lateText = (l: Pick<AgendaLate, 'due' | 'missingHours' | 'dayOff'>, todayIso: string): string =>
+  l.dayOff
+    ? `Se entrega ${formatNearDate(l.due, todayIso)}, que es ${isWeekend(l.due) ? 'fin de semana' : 'festivo'}`
+    : `No alcanza para ${formatNearDate(l.due, todayIso)}: faltan ${formatWorkedTime(l.missingHours)}`;
+
 /** Por qué necesita ayuda una persona en estos días. Vacío = va bien. */
 export function personNeeds(agenda: Pick<AgendaResult, 'late'>, opts: { firstIso: string; lastIso: string; overdue: number; over: number }): string[] {
   const { overdue } = opts;
-  const tight = tightIn(agenda, opts.firstIso, opts.lastIso).length;
+  const all = tightIn(agenda, opts.firstIso, opts.lastIso);
+  const off = all.filter((l) => l.dayOff);
+  const tight = all.length - off.length;
   return [
     overdue && `${overdue} ${overdue === 1 ? 'tarea vencida' : 'tareas vencidas'}`,
     tight && `${tight} ${tight === 1 ? 'tarea no le alcanza' : 'tareas no le alcanzan'}`,
+    off.length && `${off.length} ${off.length === 1 ? 'tarea se entrega' : 'tareas se entregan'} en ${off.every((l) => isWeekend(l.due)) ? 'fin de semana' : 'festivo'}`,
     opts.over > 0.05 && `${formatWorkedTime(opts.over)} de más`
   ].filter(Boolean) as string[];
 }

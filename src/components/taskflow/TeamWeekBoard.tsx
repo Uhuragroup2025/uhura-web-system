@@ -14,7 +14,8 @@ import { MeetingBlock, dayRows, dayStatus, type WeekDay } from './WeekCalendar';
 import { TeamMonthGrid } from './TeamMonthGrid';
 import { groupByNeed, namedTasks, teamPhrase } from './schedule/teamNeeds';
 import type { Tone } from './TaskLook';
-import { formatWorkedTime } from '../../utils/formatters';
+import type { WeekItem } from './schedule/weekPlan';
+import { formatNearDate, formatWorkedTime } from '../../utils/formatters';
 
 export interface BoardPerson {
   id: string;
@@ -30,6 +31,8 @@ export interface BoardPerson {
   needs: string[];
   /** Las tareas vencidas o que no le alcanzan, primero las vencidas. */
   needTasks: string[];
+  /** De esas, las que no salen en los días que se ven, con el día en que la agenda las puso. */
+  hidden: { item: WeekItem; iso: string; /** Espera a otra tarea: todavía no se puede pasar a un día. */ waits: boolean }[];
   busy: boolean;
   /** Horas libres desde hoy en estos días. */
   free: number;
@@ -91,6 +94,9 @@ export const TeamWeekBoard: React.FC<{
   const tapping = Boolean(move.moving?.tap);
   /** Al soltar una tarea sobre una tarjeta, cae en el primer día con espacio. */
   const dropTarget = (p: BoardPerson) => p.days.find((d) => d.iso >= todayIso && !d.absent && !d.full) || p.days.find((d) => d.iso >= todayIso);
+
+  /** Por qué pide ayuda: la agenda lo dice en el último día de la tarea. */
+  const hiddenNotes = (x: WeekItem, personId: string) => (x.task ? notesOf(x.task, 'last', personId) : []);
 
   const row = (p: BoardPerson) => (
     <div data-row={p.id} className="space-y-2">
@@ -171,6 +177,21 @@ export const TeamWeekBoard: React.FC<{
             <p className="text-sm text-[#475569]">{howTo}</p>
             <button type="button" onClick={() => onFocus(null)} className="shrink-0 min-h-11 md:min-h-9 px-2 inline-flex items-center gap-1 rounded-lg text-sm font-semibold text-[#501f92] hover:bg-[#ede9fe] cursor-pointer"><X className="w-4 h-4" aria-hidden="true" />Cerrar</button>
           </div>
+          {focused.hidden.length > 0 && (
+            <div data-testid="team-hidden" className="rounded-xl bg-[#fffbeb] p-2.5 space-y-2">
+              <p className="px-0.5 text-sm text-[#0f172a]">
+                <span className="font-semibold">{focused.hidden.length === 1 ? `Esta tarea no sale en ${oneDay ? 'el día de hoy' : 'esta semana'}.` : `Estas tareas no salen en ${oneDay ? 'el día de hoy' : 'esta semana'}.`}</span>{' '}
+                {focused.hidden.every((x) => x.waits)
+                  ? `Todavía no ${focused.hidden.length === 1 ? 'puede empezar: ábrela' : 'pueden empezar: ábrelas'} y cambia la entrega.`
+                  : `Pásala${focused.hidden.length === 1 ? '' : 's'} a un día, o ábrela${focused.hidden.length === 1 ? '' : 's'} y cambia la entrega.`}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {focused.hidden.map(({ item, iso }) => (
+                  <TaskBlock key={item.id} small item={item} tone={toneOf(item.task || {})} iso={iso} personId={focused.id} move={move} onOpen={onOpenTask} notes={[...(iso ? [{ text: `ECO la puso para ${formatNearDate(iso, todayIso)}`, plain: true }] : []), ...hiddenNotes(item, focused.id)]} />
+                ))}
+              </div>
+            </div>
+          )}
           {row(focused)}
         </section>
       )}

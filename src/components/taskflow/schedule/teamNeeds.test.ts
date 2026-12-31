@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { groupByNeed, namedTasks, personNeeds, teamPhrase } from './teamNeeds';
+import { groupByNeed, lateText, namedTasks, personNeeds, teamPhrase } from './teamNeeds';
 import { periodPhrase } from './periodPhrase';
 
 const late = (id: string, due: string, missingHours: number, overdue = false) => ({ id, due, missingHours, overdue });
@@ -11,6 +11,13 @@ assert.deepEqual(personNeeds({ late: [] }, { firstIso: '2026-12-29', lastIso: '2
 
 // Semana siguiente: lo que se entregaba antes no se repite
 assert.deepEqual(personNeeds({ late: [late('b', '2026-12-31', 1), late('c', '2027-01-06', 1)] as never }, { firstIso: '2027-01-04', lastIso: '2027-01-08', overdue: 0, over: 0 }), ['1 tarea no le alcanza']);
+
+// Se entrega en festivo o fin de semana: no le faltan horas, le falta un día (§58.4)
+const off = { ...late('f', '2027-01-01', 2), dayOff: true };
+assert.deepEqual(personNeeds({ late: [off, late('b', '2026-12-31', 1)] as never }, { firstIso: '2026-12-31', lastIso: '2027-01-01', overdue: 0, over: 0 }), ['1 tarea no le alcanza', '1 tarea se entrega en festivo']);
+assert.match(lateText(off, '2026-12-31'), /^Se entrega .*, que es festivo$/);
+assert.match(lateText({ ...off, due: '2027-01-09' }, '2026-12-31'), /que es fin de semana$/);
+assert.match(lateText(late('b', '2027-01-06', 1), '2026-12-31'), /^No alcanza para .*: faltan 1 h$/);
 
 const p = (name: string, over: Partial<Parameters<typeof groupByNeed>[0][number]> = {}) => ({ name, needs: [], busy: false, free: 10, away: false, ...over });
 const g = groupByNeed([p('Ana'), p('Beto', { away: true, free: 0 }), p('Caro', { busy: true, free: 8 }), p('Dani', { needs: ['x'], busy: true }), p('Eva', { busy: true, free: 2 }), p('Fer', { free: 30 }), p('Gabo', { needs: ['x', 'y'] })]);

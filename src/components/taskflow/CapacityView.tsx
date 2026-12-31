@@ -4,7 +4,7 @@ import { dayRoom, planPersonAgenda, AGENDA_FILL_RATIO, type AgendaResult } from 
 import { makeKeyOf, personWork } from './schedule/teamLoadAdvisor';
 import { STREAK_MIN_RATIO } from './time/dayStreak';
 import { CLIENT_STATUS_LABEL, isWithClient } from './tasks/clientWait';
-import { earliestStartAfterDependencies, waitingLabel } from './tasks/taskDependencies';
+import { earliestStartAfterDependencies, isWaitingOnDependencies, waitingLabel } from './tasks/taskDependencies';
 import { callName, formatDateRange, formatNearDate, formatDayMonth, formatWorkedTime } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
 import { isColombianHoliday, isHolidayIn } from './health/projectHealthEngine';
@@ -20,7 +20,7 @@ import { agendaWork, getTaskStatusLabel } from './tasks/taskEngine';
 import { planDay, workedOn } from './schedule/weekPlan';
 import { WeekCalendar, type DayMeeting, type WeekDay } from './WeekCalendar';
 import { TeamWeekBoard, type BoardPerson } from './TeamWeekBoard';
-import { personNeeds, tightIn } from './schedule/teamNeeds';
+import { lateText, personNeeds, tightIn } from './schedule/teamNeeds';
 import { periodPhrase } from './schedule/periodPhrase';
 import { monthOffsetOfWeek, monthWeekdaysOf, periodName, weekOffsetOfDay, weekOffsetOfMonth } from './schedule/capacityPeriod';
 import { PeriodBar, Tabs } from './PeriodBar';
@@ -647,12 +647,19 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       const today = loggedAt(todayIsoP);
       const overdueTasks = isFuture ? [] : m.tasks.filter((t) => isOverdue(t) && personWork(t, keyOf, m.id));
       const overdue = overdueTasks.length;
-      const tight = tightIn(m.agenda, boardFirst, boardLast).map((l) => m.tasks.find((t) => t.id === l.id)?.title);
+      const tightTasks = tightIn(m.agenda, boardFirst, boardLast).map((l) => m.tasks.find((t) => t.id === l.id)).filter(Boolean) as TaskItem[];
+      // Las que piden ayuda y no salen en los días que se ven: se muestran aparte, para poder moverlas (§50.8)
+      const shown = new Set(days.flatMap((d) => d.items.map((x) => x.id)));
+      const hidden = Array.from(new Map([...overdueTasks, ...tightTasks].map((t) => [t.id, t])).values()).filter((t) => !shown.has(t.id)).map((task) => {
+        const plan = m.agenda.pendingByTask.get(task.id);
+        return { waits: isWaitingOnDependencies(task, tasks), iso: Array.from(plan?.keys() || []).sort()[0] || '', item: { id: task.id, title: task.title, hours: Number(Array.from(plan?.values() || []).reduce((a, b) => a + b, 0).toFixed(1)), done: false, task } };
+      });
       return {
         id: m.id, name: m.name, initials: m.initials, avatarBg: m.avatarBg, avatarUrl: m.avatarUrl, days, working: Boolean(timer),
         live: timer ? `Ahora en «${timer}»` : today > 0 ? `Hoy lleva ${formatWorkedTime(today)}` : '',
         needs: personNeeds(m.agenda, { firstIso: boardFirst, lastIso: boardLast, overdue, over: m.over }),
-        needTasks: Array.from(new Set([...overdueTasks.map((t) => t.title), ...tight])).filter(Boolean) as string[],
+        needTasks: Array.from(new Set([...overdueTasks, ...tightTasks].map((t) => t.title))),
+        hidden,
         busy: m.pending > 0.05 || days.some((d) => d.items.length > 0),
         free: m.free,
         away: m.away
@@ -672,20 +679,21 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     // Lo mismo que dice Mi Día, en el último día en que la tarea tiene horas
     const l = agenda?.late.find((x) => x.id === taskId && !x.overdue && x.missingHours > 0);
     const last = Array.from(agenda?.byTask.get(taskId)?.keys() || []).sort().pop();
-    return l && last === iso ? `No alcanza para ${formatNearDate(l.due, todayIsoP)}: faltan ${formatWorkedTime(l.missingHours)}` : null;
+    return l && (last === iso || iso === 'last') ? lateText(l, todayIsoP) : null;
   };
+  /** `iso` = 'last': fuera del calendario, con todos sus motivos (§50.8). */
   const boardNotes = (t: TaskItem, iso: string, personId: string | null) => {
     const due = dueLabel(t, todayIsoP, (d) => formatNearDate(d, todayIsoP));
     const who = personId ? effectiveUsers.find((u) => u.id === personId) : undefined;
     const covers = Boolean(who && t.budgetedRole && roleFit(who, t.budgetedRole) === 'cover');
     const late = personId ? lateNoteFrom(teamMembersData.find((m) => m.id === personId)?.agenda, t.id, iso) : null;
     return [
-      ...(due && (personId ? due.tone === 'late' && iso === todayIsoP : true) ? [{ text: due.text, late: due.tone === 'late', plain: due.tone !== 'late' }] : []),
+      ...(due && (personId ? due.tone === 'late' && (iso === todayIsoP || iso === 'last') : true) ? [{ text: due.text, late: due.tone === 'late', plain: due.tone !== 'late' }] : []),
       ...(!personId && !isUnassigned(t) ? [{ text: `La tenía ${t.assignee?.name || 'alguien'}, que ya no está`, plain: true }] : []),
       ...(!personId && t.budgetedRole ? [{ text: `Rol: ${t.budgetedRole}`, plain: true }] : []),
       ...(t.adjustment || t.isRework ? [{ text: t.reworkRound ? `Ajuste, ronda ${t.reworkRound}` : 'Ajuste' }] : []),
       ...(covers ? [{ text: `Cubre ${t.budgetedRole}`, plain: true }] : []),
-      ...(late ? [{ text: late }] : [])
+      ...(late ? [{ text: iso === 'last' && isWaitingOnDependencies(t, tasks) ? `Espera a que termine: ${waitingLabel(t, tasks)}. Se entrega ${on((t.dueDate || '').slice(0, 10))}` : late }] : [])
     ];
   };
 
@@ -1167,7 +1175,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   {timeframe === 'month' && activeDayIso >= todayIsoP && (
                     <div className="pt-3">
                       <Group title={`Tareas del ${activeDayName}`} total={scheduled.length + dayMeets.length > 0 ? formatWorkedTime([...dayMeets, ...scheduled].reduce((a, x) => a + x.hours, 0)) : undefined}>
-                        {dayMeets.map((m) => <Row key={m.id} tile={<Tile icon={CalendarClock} />} title={m.title} meta={m.time ? timeLabel(m.time) : 'Reunión'} duration={formatWorkedTime(m.hours)} onOpen={m.open} muted={m.logged} />)}
+                        {dayMeets.map((m) => <Row key={m.id} tile={<Tile icon={CalendarClock} />} title={m.title} meta={`${m.time ? timeLabel(m.time) : 'Reunión'}${m.asks ? ' · Elegir proyecto' : ''}`} duration={formatWorkedTime(m.hours)} onOpen={m.open} muted={m.logged} />)}
                         {scheduled.length + dayMeets.length === 0 && <li className="p-4 text-sm text-[#64748b]">No tienes tareas ese día.</li>}
                         {scheduled.map((x) => x.task && (
                           <Row
