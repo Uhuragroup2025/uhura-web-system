@@ -1355,7 +1355,7 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 16. **Guía de cada módulo y burbuja nueva (12 Dic 2026, §36.2 y §36.7):** cada módulo (Proyectos, Tareas, Capacidad, New Business, Clientes, Servicios, Dirección y Finanzas, Equipo & Accesos, Licencias, Hardware y La Colonia) tiene su propia guía, con el mismo detalle que Mi Día, que se abre la primera vez que la persona entra, si ya terminó la guía de bienvenida (si la saltó, quedan en la foto). Se repite desde la foto › «Ver la guía de {módulo}». La burbuja es más limpia, lleva solo la cara de la mascota ECO, sin la apariencia de Navidad, y nunca tapa la parte resaltada.
 17. **Bienvenida a ECO (lanzamiento 18 Dic 2026, §36.6):** al entrar, después del cambio de contraseña, la mascota ECO da la bienvenida y pregunta gustos (obligatorio), propósito (obligatorio) y mascotas; muestra su Ficha humana como «Carnet de la Colonia» y «Conocer ECO» abre Mi Día con la guía. Diseño «Amanecer ECO»: un cielo con los fondos del design system (Deep Cosmic Glow, Violet Deep y Holographic Flow, con grano) que termina en amanecer, gustos como constelación y carnet holográfico. Lo respondido se ve en el perfil, la Ficha humana, Equipo & Accesos y La Colonia. Sale sola la primera vez que cada persona entra (`users.welcome_completed_at` vacío); el lanzamiento al equipo fue una sola vez y su botón se retira (28 Dic 2026, §42.6). Después, si tiene capacitación pendiente, «Tus primeros pasos» en Mi Día lleva a las guías y a la capacitación, y el Radar avisa «Llegó {persona}». QA de diseño (12 Dic 2026): contraste AA, áreas para tocar de 44 px, foco con teclado y lector de pantalla, colores de marca en los botones y salida suave hacia la guía. El propósito tiene ondas holográficas tipo «Wrapped». ECO se presenta en primera persona («Soy ECO y mi nombre viene de…»). También (§36.8): confeti al ver el carnet, «Guardar mi carnet» como imagen y ECO reacciona a los gustos. Se retiran «#N en llegar» y «La Colonia en vivo».
 
-**3g. Lo que Indunova respondió en los tickets (leído el 30 Dic 2026).** Los tickets se cierran; lo que aclaran de cómo funciona producción queda aquí. Es lo que ellos informan: no todo lo hemos probado. Con cada respuesta nueva se actualiza la fila, no se crea otro documento.
+**3g. Lo que Indunova respondió en los tickets (leído el 31 Dic 2026).** Los tickets se cierran; lo que aclaran de cómo funciona producción queda aquí. Es lo que ellos informan: no todo lo hemos probado. Con cada respuesta nueva se actualiza la fila, no se crea otro documento.
 
 | Tema | Cómo funciona en producción | Ticket |
 |---|---|---|
@@ -1379,7 +1379,18 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 | **Aviso al 80 % de las horas** | Campana y correo al Responsable de cliente y a los responsables. Uno por proyecto; en un fee, uno por mes. No cuentan las no facturables ni avisan los internos. | #203 |
 | **Correos** | De lunes a viernes, de 8:00 a. m. a 6:00 p. m., según los festivos de cada persona. Lo de fuera de hora sale al siguiente día hábil en un solo resumen. «Tu semana», el lunes. El recordatorio y el resumen de horas, al cierre de la semana, a las 4:00 p. m. | #209 |
 | **Avisos** | Nadie recibe avisos de lo que hizo. Todo aviso de una tarea la abre. | #260 |
-| **Avisos al cambiar el colaborador** | Hoy solo le llega a quien entra, y solo si el cambio se hace desde la tarea. Pedido: avisar también a quien sale, y desde «Carga del equipo». | #292 |
+| **Avisos al cambiar el colaborador** | Le llega a quien entra (campana y correo) y a quien sale (solo campana), desde la tarea y desde «Carga del equipo». A quien hace el cambio, no. | #292 |
+| **Carga y «No te cabe»** | Hasta el 100 % de la jornada no hay alerta; entre 80 % y 100 %, Capacidad dice «Lleno». Más del 100 %: alerta en el Mi Día del líder directo, el que la persona tiene en Equipo, no el del proyecto. Un colaborador nunca la ve; quien lidera o atiende clientes sí ve la suya. | #260 |
+| **Tarea en revisión** | Sale del día de quien la hizo y queda en el de quien la revisa. La carga del día cuenta solo lo que falta por hacer. | #260 |
+| **Revisor ausente** | Avisa solo si no está el día de la entrega. Nunca sugiere a quien hace la tarea. | #260 |
+| **Mi Día** | Por bloques, como el prototipo: «Ahora», «Después», «Requiere tu atención» y «Si alcanzas». Conserva «Siguiendo». No trae «Novedades», el aviso de tareas del equipo por vencer, el video sugerido ni «Mover una tarea», y el reloj de arriba no se oculta. | #295 |
+| **Buscador de arriba** | Tareas y proyectos, solo lo que cada quien puede ver. «Crear tarea» sale a quien puede crear. | #294 |
+| **«Cargar horas» en tareas ajenas** | Se puede en cualquier tarea que la persona ya ve. Queda a su nombre y no baja lo pendiente de quien la hace. El mes anterior de un fee sigue abierto hasta el fin del primer día hábil del mes siguiente. | #291 |
+| **Tarea para varias personas** | Cada una toma el rol principal de su persona. Sin rol en la ficha, avisa y queda sin rol. | #288 |
+| **Horas por rol de un proyecto** | Se cambian en «Editar», también en curso. En un fee, desde este mes o el próximo; los meses cerrados no cambian. | #286 |
+| **«Por conciliar»** | Facturas emitidas desde el 1 de enero de 2027. Lo ya facturado y la cartera no cambian. | #286 |
+| **Permisos y licencias** | Hay un segundo calendario en Integraciones; un permiso descuenta solo sus horas. El equipo ve «Vacaciones» o «No disponible», nunca el motivo. | #286 |
+| **Dirección «orbit»** | Lleva a la misma página en app.uhuragroup.com. | #290 |
 | **Etapa del negocio** | Se cambia en un solo lugar: el desplegable del servicio, en la Cotización. Con la aprobación de Dirección pendiente no se puede ganar. La celebración sale una sola vez. | #230 |
 | **Propuesta enviada** | El negocio sale de Mi Día cuando todos sus servicios activos se enviaron y vuelve si el cliente pide ajustes. Lo que se cambia en HubSpot llega en la sincronización de cada hora. | #260 |
 | **Moneda** | El valor oficial va en COP, sin IVA. La tasa queda fija al guardar. La diferencia cambiaria no entra al margen. | #208 |
@@ -1391,7 +1402,7 @@ Reconciliado con los módulos que ya existen en producción. Acceso: **ver** `ex
 
 *En qué se diferencia el prototipo:* en producción se copian todas las tareas del mes; aquí se elige cuáles («Preparar febrero», §56.6). Esa mejora no se ha pedido.
 
-*Abierto con Indunova:* la alerta de carga al pasar del 80 % (§71, #260), y los tickets #286 a #295.
+*Abierto con Indunova:* la semana del equipo para mover tareas (#293), que todavía no está construida: hoy producción no guarda qué día eligió alguien ni en qué orden. También los videos de Capacitación (#278, Parte B), en pausa.
 
 **4. Lo que solo es del prototipo (no va a producción):** Simulador QA, botón «QA · Webhook HubSpot» de New Business, laboratorio de la mascota (`?buckyLab=true`), `?ecoMoods=fast`, datos de demostración y la comparación de personas por nombre.
 
