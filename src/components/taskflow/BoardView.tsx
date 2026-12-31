@@ -487,8 +487,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
                                 type="button"
                                 onClick={onStopTimer}
                                 className="p-1.5 rounded-lg text-white bg-[#dc2626] hover:bg-[#b91c1c] flex items-center justify-center cursor-pointer shadow-xs transition-colors"
-                                title="Detener y registrar"
-                                aria-label="Detener y registrar"
+                                title="Detener y cargar horas"
+                                aria-label="Detener y cargar horas"
                               >
                                 <Square className="w-3 h-3 fill-current" />
                               </button>

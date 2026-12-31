@@ -7,6 +7,8 @@ interface StopTimerRegisterModalProps {
   activeTimer: ActiveTimerState | null;
   task?: TaskItem | null;
   onCloseAndResume: () => void;
+  /** Ya la entregó: al cerrar, el reloj queda en pausa y Mi Día le recuerda guardar (§61.3). */
+  delivered?: boolean;
   onDiscardSession: () => void;
   onConfirmRegistration: (finalSeconds: number, isAdjusted: boolean) => void;
 }
@@ -32,6 +34,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
   activeTimer,
   task,
   onCloseAndResume,
+  delivered = false,
   onDiscardSession,
   onConfirmRegistration
 }) => {
@@ -155,15 +158,15 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
               <Clock className="w-4 h-4 text-[#d4ff4a]" />
             </div>
             <div>
-              <h3 id="stop-timer-modal-title" className="font-bold text-sm text-white">Registrar tiempo</h3>
+              <h3 id="stop-timer-modal-title" className="font-bold text-sm text-white">Cargar horas</h3>
               <p className="text-[11px] text-[#94a3b8]">Tiempo medido con el cronómetro</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onCloseAndResume}
-            aria-label="Cerrar y seguir trabajando"
-            title="Cerrar y seguir trabajando (el cronómetro sigue)"
+            aria-label={delivered ? 'Cerrar y cargar después' : 'Cerrar y seguir trabajando'}
+            title={delivered ? 'Cerrar y cargar después (el cronómetro queda en pausa)' : 'Cerrar y seguir trabajando (el cronómetro sigue)'}
             className="text-[#94a3b8] hover:text-white p-1.5 rounded-xl hover:bg-white/10 cursor-pointer transition-colors shrink-0 ml-2"
           >
             <X className="w-5 h-5" />
@@ -190,7 +193,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
                 <div className="space-y-1">
                   <h4 className="font-bold text-sm text-[#9f1239]">&iquest;Descartar este tiempo?</h4>
                   <p className="text-xs text-[#be123c] leading-relaxed">
-                    Los {measuredLabel} medidos en esta sesi&oacute;n no se registrar&aacute;n.
+                    Los {measuredLabel} medidos en esta sesi&oacute;n no se cargar&aacute;n.
                   </p>
                 </div>
               </div>
@@ -263,7 +266,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
                       </button>
                     </>
                   ) : (
-                    <>Se registra lo medido. Si necesitas corregirlo, cambia las horas o los minutos.</>
+                    <>Se carga lo medido. Si necesitas corregirlo, cambia las horas o los minutos.</>
                   )}
                 </p>
               </div>
@@ -273,7 +276,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-[#475569]">
-                      Con este registro: <strong className="text-[#0f172a]">{formatFriendlyDuration(Math.floor(projectedConsumedSeconds / 60) * 60)}</strong> de {taskBudgetedHours} h estimadas
+                      Con estas horas: <strong className="text-[#0f172a]">{formatFriendlyDuration(Math.floor(projectedConsumedSeconds / 60) * 60)}</strong> de {taskBudgetedHours} h estimadas
                     </span>
                     <span className={`font-semibold shrink-0 ${budgetTextClass}`}>
                       {isOverBudget ? `Se pasa ${availableFormatted}` : `Quedan ${availableFormatted}`}
@@ -304,7 +307,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
                 onClick={onCloseAndResume}
                 className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer transition-colors"
               >
-                Seguir trabajando
+                {delivered ? 'Cargar después' : 'Seguir trabajando'}
               </button>
               <button
                 type="button"
@@ -312,7 +315,7 @@ export const StopTimerRegisterModal: React.FC<StopTimerRegisterModalProps> = ({
                 onClick={handleAccept}
                 className="px-5 py-2.5 rounded-xl bg-[#501f92] hover:bg-[#381566] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
               >
-                Registrar {registerLabel}
+                Cargar {registerLabel}
               </button>
             </div>
           </div>

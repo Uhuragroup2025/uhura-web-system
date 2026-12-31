@@ -12,7 +12,7 @@ import { computePhaseSchedule, detectPhaseOverflow, notBeforeFromDependencies, p
 import { predecessorsOf } from '../tasks/taskDependencies';
 import type { ProjectDependency, ProjectScheduleChange, ProjectSummaryItem, ScheduleChangeCause, TaskItem } from '../types';
 
-export interface DateMove { id: string; label: string; from: string; to: string; /** Entregable al que pertenece. */ phaseId: string; kind?: 'approval' }
+export interface DateMove { id: string; label: string; from: string; to: string; /** Entregable al que pertenece. */ phaseId: string; kind?: 'approval'; /** Nombre de la tarea que espera, cuando se corre por eso (§52.6). */ waitsFor?: string }
 /** Fechas de fin elegidas a mano en la ventana: por entregable, o `delivery` para la entrega del proyecto. */
 export type ChosenEnds = Record<string, string>;
 export interface TaskDates { scheduledDate: string; dueDate: string }
@@ -22,6 +22,8 @@ export interface ScheduleShift {
   milestones: DateMove[];
   /** Tareas pendientes que cambian (la fecha es su entrega). */
   tasks: DateMove[];
+  /** La tarea que alguien movió y que arrastra lo demás (§52.6). No está en `tasks`: ya quedó con su fecha. */
+  moved?: DateMove;
   /** Entregables en orden, para agrupar las tareas. */
   phases: { id: string; name: string }[];
   taskDates: Record<string, TaskDates>;
@@ -394,9 +396,14 @@ export function planTaskMove(input: { project: ProjectSummaryItem; tasks: TaskIt
     })));
   });
 
+  /** De las que espera, la última en terminar: la que la frena. */
+  const waitsFor = (t: TaskItem) => predecessorsOf(t, tasks)
+    .filter((p) => !isDone(p) && own(p).dueDate)
+    .map((p) => ({ title: p.title, due: (dates.get(p.id) || own(p)).dueDate }))
+    .sort((a, b) => b.due.localeCompare(a.due))[0]?.title;
   const moves: DateMove[] = movable
     .filter((t) => dates.get(t.id)!.dueDate !== own(t).dueDate || dates.get(t.id)!.scheduledDate !== own(t).scheduledDate)
-    .map((t) => ({ id: t.id, label: t.title, from: day(t.dueDate), to: dates.get(t.id)!.dueDate, phaseId: phaseIdOf(project, t) }));
+    .map((t) => ({ id: t.id, label: t.title, from: day(t.dueDate), to: dates.get(t.id)!.dueDate, phaseId: phaseIdOf(project, t), waitsFor: pushed.has(t.id) ? waitsFor(t) : undefined }));
   const moved = after.filter((p, i) => p.start !== before[i].start || p.end !== before[i].end);
   const milestones = milestoneMoves(before, moved, todayIso);
   if (!moves.length && !milestones.length) return null;
@@ -406,6 +413,7 @@ export function planTaskMove(input: { project: ProjectSummaryItem; tasks: TaskIt
   return {
     milestones,
     tasks: moves,
+    moved: { id: taskId, label: target.title, from: own(target).dueDate, to: due, phaseId: phaseIdOf(project, target) },
     phases: (project.deliverables || []).map((d) => ({ id: d.id, name: d.name })),
     taskDates: Object.fromEntries(moves.map((m) => [m.id, dates.get(m.id)!])),
     deliveryFrom,

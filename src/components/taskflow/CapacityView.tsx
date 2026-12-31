@@ -1,13 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { compareForDay, dueLabel, inReview } from './schedule/dayBlocks';
-import { planPersonAgenda, AGENDA_FILL_RATIO, type AgendaResult } from './schedule/personalAgenda';
+import { dayRoom, planPersonAgenda, AGENDA_FILL_RATIO, type AgendaResult } from './schedule/personalAgenda';
 import { makeKeyOf, personWork } from './schedule/teamLoadAdvisor';
 import { STREAK_MIN_RATIO } from './time/dayStreak';
+import { CLIENT_STATUS_LABEL, isWithClient } from './tasks/clientWait';
 import { earliestStartAfterDependencies, waitingLabel } from './tasks/taskDependencies';
-import { callName, formatDateRange, formatNearDate, formatWorkedTime } from '../../utils/formatters';
+import { callName, formatDateRange, formatNearDate, formatDayMonth, formatWorkedTime } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
-import { isColombianHoliday } from './health/projectHealthEngine';
-import { Clock, Filter, ListTodo, X } from 'lucide-react';
+import { isColombianHoliday, isHolidayIn } from './health/projectHealthEngine';
+import { CalendarClock, CheckCircle2, Clock, Filter, ListTodo, X } from 'lucide-react';
 import { TaskItem, TimeLog, ActiveTimerState, UserItem, TeamAbsenceEvent } from './types';
 import { initialUsers, initialAbsenceEvents } from './mockData';
 import { UserAvatar } from './UserAvatar';
@@ -17,14 +18,18 @@ import { InfoTip } from './ui/InfoTip';
 import { isOnVacationOn } from './copilot/teamLifeEngine';
 import { agendaWork, getTaskStatusLabel } from './tasks/taskEngine';
 import { planDay, workedOn } from './schedule/weekPlan';
-import { WeekCalendar, type WeekDay } from './WeekCalendar';
+import { WeekCalendar, type DayMeeting, type WeekDay } from './WeekCalendar';
 import { TeamWeekBoard, type BoardPerson } from './TeamWeekBoard';
-import { personNeeds } from './schedule/teamNeeds';
+import { personNeeds, tightIn } from './schedule/teamNeeds';
 import { periodPhrase } from './schedule/periodPhrase';
-import { monthOffsetOfWeek, monthWeekdaysOf, periodName, weekOffsetOfMonth } from './schedule/capacityPeriod';
+import { monthOffsetOfWeek, monthWeekdaysOf, periodName, weekOffsetOfDay, weekOffsetOfMonth } from './schedule/capacityPeriod';
 import { PeriodBar, Tabs } from './PeriodBar';
+import type { Placement } from './schedule/moveTask';
 import { MovingBar, type MoveApi, type Moving } from './MoveTask';
-import { isMovable, isUnassigned, moveOutcome, placementOn, reassign } from './schedule/moveTask';
+import { isMovable, isUnassigned, moveOutcome, ownersGone, placementOn, proposeSplit, reassign, roleMismatch, withoutOwners, type SplitPlan } from './schedule/moveTask';
+import { businessDaysInRange } from './schedule/scheduleEngine';
+import { logTitle, timeLabel } from './meetings/teamMeetings';
+import { roleFit } from './projects/teamFromTasks';
 import { EcoNotice } from './EcoNotice';
 import { Group, Row, TaskTile, Tile, makeProjectTones } from './TaskLook';
 
@@ -55,11 +60,15 @@ interface CapacityViewProps {
   onUndoMove?: () => void;
   /** ¿Puede cambiarla de día? Lo propio siempre; lo del equipo, quien lo lidera. */
   canPlanTask?: (task: TaskItem) => boolean;
+  /** Calendario conectado (§63): las reuniones de cada persona por día, ya con el nombre que puede ver quien mira. */
+  meetingsOn?: (userId: string, iso: string) => DayMeeting[];
+  calendarConnected?: boolean;
+  onOpenCalendar?: () => void;
   /** ¿Puede pasarla a otra persona o mover su entrega? */
   canReassignTask?: (task: TaskItem) => boolean;
 }
 
-export interface TaskMove { taskId: string; day: string; fromId: string | null; toId: string; due?: string }
+export interface TaskMove { taskId: string; /** Vacío: «Todo el mes», no lleva un día. */ day: string; fromId: string | null; toId: string; due?: string; /** Repartida: horas de ese día (§48.1). */ dayHours?: number; /** Para que quepa, la que se reparte es otra de ese día. */ also?: { taskId: string; day: string; dayHours: number } }
 
 // Configuración de Capacidad ECO:
 // Fórmula canónica: availableCapacity = configuredAvailability - plannedLoad
@@ -87,6 +96,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   onMoveTask,
   onUndoMove,
   canPlanTask,
+  meetingsOn,
+  calendarConnected,
+  onOpenCalendar,
   canReassignTask
 }) => {
   // RBAC estricto gobernado exclusivamente por accessLevel (nunca por nombres propios)
@@ -114,6 +126,8 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   // «Hoy» solo en «Organización»: lo propio de hoy ya está en Mi Día (§50.2)
   const timeframe: CapacityTimeframe = perspective === 'personal' && chosenTimeframe === 'today' ? 'week' : chosenTimeframe;
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
+  /** Persona elegida en «Mes» › «Organización»: su semana se abre de primera (§48.6). */
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [selectedUserDetail, setSelectedUserDetail] = useState<string | null>(null);
   /** Día elegido en «Mi Capacidad» (AAAA-MM-DD). Sin elegir: hoy, o el día más cercano del periodo. */
   const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
@@ -135,7 +149,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userAccessLevel, isExecutive, isCollaborator]);
 
-  // Semana laboral vigente (Lunes a Viernes de la semana actual)
+  const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayIsoP = isoLocal(new Date());
+  // Semana laboral vigente (lunes a viernes). Depende de la fecha: ECO puede quedar abierto de un día para otro
   const weekDays = useMemo(() => {
     const now = new Date();
     const jsDay = now.getDay(); // 0=Dom, 1=Lun, ..., 6=Sáb
@@ -164,31 +180,32 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     });
 
     return days;
-  }, [weekOffset]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekOffset, todayIsoP]);
 
   // ── Periodo elegido, en días hábiles (28 Nov 2026) ──────────────────────────────────────────
   // Todas las tarjetas (balance, disponibilidad, avance) y el mapa de personas usan los MISMOS días:
   // Hoy = hoy (si es hábil) · Semana = lunes a viernes de la semana elegida · Mes = días hábiles del mes elegido.
   // Antes el mes era «42 h × 4,2» y las asignadas eran todas las tareas, de cualquier fecha.
-  const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const todayIsoP = isoLocal(new Date());
   /** Lunes a viernes del mes elegido (con festivos, para dibujar el calendario completo). */
   const monthWeekdays = useMemo(() => monthWeekdaysOf(todayIsoP, monthOffset), [todayIsoP, monthOffset]);
   /** Cambiar entre Hoy, Semana y Mes sin perder el lugar: de la semana del 4 de enero se pasa a enero, y al revés. */
   const changeView = (next: CapacityTimeframe) => {
     if (next === timeframe) return;
+    setFocusId(null);
     setMonthOffset(next === 'month' && timeframe === 'week' ? monthOffsetOfWeek(todayIsoP, weekOffset) : 0);
     setWeekOffset(next === 'week' && timeframe === 'month' ? weekOffsetOfMonth(todayIsoP, monthOffset) : 0);
     setTimeframe(next);
   };
   const periodDays = useMemo(() => {
     const isWeekend = (iso: string) => { const g = new Date(`${iso}T12:00:00`).getDay(); return g === 0 || g === 6; };
-    // Días hábiles = lunes a viernes sin festivos de Colombia
-    if (timeframe === 'today') return isWeekend(todayIsoP) || isColombianHoliday(todayIsoP) ? [] : [todayIsoP];
-    if (timeframe === 'week') return weekDays.map((d) => d.fullDate).filter((iso) => !isColombianHoliday(iso));
-    return monthWeekdays.filter((iso) => !isColombianHoliday(iso));
+    // Días hábiles = lunes a viernes sin festivos de Colombia, salvo los que alguien trabaja por un cliente de México (§72.2)
+    const off = (iso: string) => isColombianHoliday(iso) && (isHolidayIn(iso, 'MX') || !tasks.some((t) => t.holidayCalendar === 'MX'));
+    if (timeframe === 'today') return isWeekend(todayIsoP) || off(todayIsoP) ? [] : [todayIsoP];
+    if (timeframe === 'week') return weekDays.map((d) => d.fullDate).filter((iso) => !off(iso));
+    return monthWeekdays.filter((iso) => !off(iso));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeframe, weekDays, todayIsoP, monthWeekdays]);
+  }, [timeframe, weekDays, todayIsoP, monthWeekdays, tasks]);
   const periodDaySet = useMemo(() => new Set(periodDays), [periodDays]);
   const allAbsences = absenceEvents && absenceEvents.length > 0 ? absenceEvents : initialAbsenceEvents;
   /** Horas de ausencia de una persona en un día (vacaciones, incapacidad, permiso…). */
@@ -197,15 +214,32 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       .filter((a) => a.userId === userId && a.status === 'active' && iso >= a.startDate && iso <= a.endDate)
       .reduce((sum, a) => sum + ((a as { allDay?: boolean }).allDay ? daily : (a.impactHoursPerDay || daily)), 0));
 
-  /** Lo ya ocupado de un día: el plan y, hoy, también lo que ya se trabajó (regla 9 de la agenda). */
-  const loadOn = (agenda: AgendaResult, iso: string) => (agenda.byDay.get(iso) || 0) + (iso === todayIsoP ? agenda.spentToday : 0);
+  /** Festivos de cada persona. En un festivo solo se trabaja en los clientes que tienen otro calendario (§72.2). */
+  const calendarOf = (userId?: string) => (users && users.length > 0 ? users : initialUsers).find((u) => u.id === userId)?.workCalendar || 'CO';
+  const isOffFor = (userId: string | undefined, iso: string) => isHolidayIn(iso, calendarOf(userId));
+  /** Jornada de un día: en festivo, solo lo que se trabaja por esos clientes. */
+  const capOn = (userId: string | undefined, agenda: AgendaResult, iso: string, daily: number) =>
+    isOffFor(userId, iso) ? Math.min(daily, agenda.byDay.get(iso) || 0) : Math.max(0, daily - (userId ? absenceHoursOn(userId, iso, daily) : 0));
+
+  /** Horas de reunión de un día, del calendario conectado (§63.3). */
+  const meetHours = (agenda: AgendaResult, iso: string) => agenda.meetingsOn?.(iso)?.hours || 0;
+  /** Lo ya ocupado de un día: el plan, las reuniones y, hoy, también lo que ya se trabajó (reglas 9 y 10 de la agenda). */
+  const loadOn = (agenda: AgendaResult, iso: string) => (agenda.byDay.get(iso) || 0) + meetHours(agenda, iso) + (iso === todayIsoP ? agenda.spentToday : 0);
+  /** Hasta dónde se planea ese día: las reuniones usan primero la parte libre de la jornada. */
+  const plannableOn = (agenda: AgendaResult, iso: string, cap: number) => dayRoom(cap, AGENDA_FILL_RATIO, meetHours(agenda, iso)) + meetHours(agenda, iso);
   /** Jornada, carga y espacio de una persona en unos días. El espacio es la suma de lo libre de cada día. */
   const roomIn = (userId: string | undefined, agenda: AgendaResult, days: string[], daily: number) =>
     days.reduce((out, d) => {
-      const cap = Math.max(0, daily - (userId ? absenceHoursOn(userId, d, daily) : 0));
-      const load = loadOn(agenda, d);
-      return { cap: out.cap + cap, load: out.load + load, free: out.free + Math.max(0, cap * AGENDA_FILL_RATIO - load), over: out.over + Math.max(0, load - cap) };
+      const cap = capOn(userId, agenda, d, daily);
+      // Un día de ausencia no se carga con sus reuniones
+      const load = loadOn(agenda, d) - (cap > 0 && !isOffFor(userId, d) ? 0 : meetHours(agenda, d));
+      return { cap: out.cap + cap, load: out.load + load, free: out.free + (cap > 0 ? Math.max(0, plannableOn(agenda, d, cap) - load) : 0), over: out.over + Math.max(0, load - cap) };
     }, { cap: 0, load: 0, free: 0, over: 0 });
+
+  /** Lo que falta en reuniones desde hoy, sin contar las de un día de ausencia. */
+  const meetingsLeft = (userId: string | undefined, agenda: AgendaResult, days: string[], daily: number) =>
+    days.filter((d) => d >= todayIsoP && daily - (userId ? absenceHoursOn(userId, d, daily) : 0) > 0)
+      .reduce((sum, d) => sum + Math.max(0, meetHours(agenda, d) - (d === todayIsoP ? agenda.meetingsOn?.(d)?.logged || 0 : 0)), 0);
 
   // Disponibilidad configurada para el usuario actual desde su perfil
   const myConfiguredWeeklyHours = currentUser?.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS;
@@ -276,12 +310,15 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   // Agenda de una persona (27 Nov 2026, `personalAgenda.ts`): lo más prioritario primero y cada tarea en
   // los primeros días con espacio antes de su entrega. La entrega es el límite, no el día de trabajo.
   const agendaIso = (v?: string | null) => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v));
+  const meetingDaysOf = useMemo(() => new Map((users || []).map((u) => [u.id, u.meetingDays])), [users]);
   const agendaFor = (list: TaskItem[], u: { id: string; name: string } | undefined, dailyCap: number): AgendaResult =>
     planPersonAgenda(
       list.map((t) => { const work = (u && personWork(t, keyOf, u.id)) || { hours: 0, logged: 0 }; return {
         id: t.id,
+        calendar: t.holidayCalendar || calendarOf(u?.id),
         hours: work.hours,
         plannedDay: t.plannedDay, // día elegido en el calendario (§48)
+        plannedDayHours: t.plannedDayHours,
         loggedHours: work.logged, // sin el apoyo de otras personas (§43.2)
         start: earliestStartAfterDependencies(t, tasks) || (agendaIso(t.scheduledDate) ? t.scheduledDate : t.dueDate),
         due: agendaIso(t.dueDate) ? t.dueDate : t.scheduledDate,
@@ -296,17 +333,18 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         })()
       }; }),
       // Jornada del día menos ausencias (vacaciones, permisos); los festivos ya no son días hábiles
-      { capacityOf: (d) => (u ? Math.max(0, dailyCap - absenceHoursOn(u.id, d, dailyCap)) : dailyCap), todayIso: todayIsoP, workedToday: hoursOn(u, todayIsoP) }
+      { capacityOf: (d) => (u ? Math.max(0, dailyCap - absenceHoursOn(u.id, d, dailyCap)) : dailyCap), todayIso: todayIsoP, workedToday: hoursOn(u, todayIsoP), meetingsOn: (d) => (u ? meetingDaysOf.get(u.id)?.[d] : undefined) }
     );
   const myAgenda = useMemo(
     () => agendaFor(myTasks, currentUser || undefined, (currentUser?.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS) / 5),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [myTasks, currentUser, allLogs, allAbsences, todayIsoP]
+    [myTasks, currentUser, allLogs, allAbsences, todayIsoP, meetingDaysOf]
   );
 
   // Lo del periodo (§49.2): lo ya registrado y lo que falta por hacer. Lo libre se cuenta desde hoy, día por día.
   const myExecutedHours = isFuture ? 0 : myTimeLogs.filter((l) => inPeriod(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0);
-  const myPendingHours = periodDays.reduce((sum, d) => sum + (myAgenda.pending.get(d) || 0), 0);
+  const myMeetingHours = meetingsLeft(currentUser?.id, myAgenda, periodDays, myConfiguredWeeklyHours / 5);
+  const myPendingHours = myMeetingHours + periodDays.reduce((sum, d) => sum + (myAgenda.pending.get(d) || 0), 0);
   const remainingDays = periodDays.filter((d) => d >= todayIsoP);
   const myRoom = roomIn(currentUser?.id, myAgenda, remainingDays, myConfiguredWeeklyHours / 5);
 
@@ -315,7 +353,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     const lastDay = periodDays[periodDays.length - 1];
     if (timeframe !== 'week' || weekOffset !== 0 || !lastDay || todayIsoP < lastDay) return 0;
     const daily = myConfiguredWeeklyHours / 5;
-    const closed = periodDays.filter((d) => d < todayIsoP);
+    const closed = periodDays.filter((d) => d < todayIsoP && !isOffFor(currentUser?.id, d));
     const expected = closed.reduce((s, d) => s + Math.max(0, daily - (currentUser ? absenceHoursOn(currentUser.id, d, daily) : 0)) * STREAK_MIN_RATIO, 0);
     const logged = myTimeLogs.filter((l) => closed.includes(logIso(l))).reduce((s, l) => s + (l.durationSeconds || 0) / 3600, 0);
     return logged < expected * 0.9 ? expected - logged : 0;
@@ -444,7 +482,8 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       // Solo lo registrado en el periodo elegido (misma fuente que «Mi Capacidad»)
       const executed = isFuture ? 0 : logsOf(user).filter((l) => inPeriod(logIso(l))).reduce((acc, l) => acc + (l.durationSeconds || 0) / 3600, 0);
 
-      const pending = periodDays.reduce((sum, d) => sum + (memberAgenda.pending.get(d) || 0), 0);
+      const inMeetings = meetingsLeft(user.id, memberAgenda, periodDays, memberDaily);
+      const pending = inMeetings + periodDays.reduce((sum, d) => sum + (memberAgenda.pending.get(d) || 0), 0);
       // Lo que todavía se puede planear desde hoy (hasta el 80 %, como la agenda y los días de «Mi Capacidad»)
       const room = roomIn(user.id, memberAgenda, periodDays.filter((d) => d >= todayIsoP), memberDaily);
 
@@ -459,6 +498,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         weeklyHours: memberWeeklyHours,
         executed,
         pending,
+        inMeetings,
         free: vacationAll ? 0 : room.free,
         /** Lo que pasa de la jornada, día por día. */
         over: room.over,
@@ -476,7 +516,8 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
         inactive: user.status === 'Inactive'
       };
     });
-  }, [users, absenceEvents, tasks, periodDays, isFuture, allLogs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [users, absenceEvents, tasks, periodDays, isFuture, allLogs, todayIsoP]);
 
   const effectiveUsers = useMemo(() => {
     return users && users.length > 0 ? users : initialUsers;
@@ -550,38 +591,39 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
   /** Cómo está un día de una persona. «Libre» = lo que todavía se puede planear, igual que la agenda. */
   const stateOf = (iso: string, userId: string | undefined, daily: number, plan: number, done: number, agenda: AgendaResult) => {
-    const holiday = isColombianHoliday(iso);
-    const absent = holiday ? daily : userId ? absenceHoursOn(userId, iso, daily) : 0;
-    const cap = Math.max(0, daily - absent);
-    const plannable = cap * AGENDA_FILL_RATIO;
+    const holiday = isOffFor(userId, iso);
+    const cap = holiday ? Math.min(daily, plan) : capOn(userId, agenda, iso, daily);
+    // Festivo que se trabaja: solo para los clientes que tienen otro calendario
+    const holidayFor = holiday && cap > 0.05
+      ? Array.from(new Set(tasks.filter((t) => (agenda.byTask.get(t.id)?.get(iso) || 0) > 0).map((t) => t.clientName || t.projectName))).filter(Boolean).join(' y ') : '';
+    const inMeetings = iso >= todayIsoP && cap > 0 && !holiday ? meetHours(agenda, iso) : 0;
+    const plannable = inMeetings > 0 ? plannableOn(agenda, iso, cap) : cap * AGENDA_FILL_RATIO;
     // Hoy, lo ya trabajado también ocupa
-    const load = plan + (iso === todayIsoP ? agenda.spentToday : 0);
+    const load = plan + inMeetings + (iso === todayIsoP ? agenda.spentToday : 0);
+    const list = inMeetings > 0 && userId ? meetingsOn?.(userId, iso) || [] : [];
+    /** De las reuniones, lo que falta: sin las que ya se registraron. */
+    const toMeet = Math.max(0, inMeetings - (iso === todayIsoP ? agenda.meetingsOn?.(iso)?.logged || 0 : 0));
     const isOver = load > cap + 0.05;
     const isFull = !isOver && load >= plannable - 0.05;
-    return { plan, load, pending: agenda.pending.get(iso) || 0, done, cap, plannable, isOver, isFull, holiday, absent: cap === 0, free: Math.max(0, plannable - load), over: Math.max(0, load - cap) };
+    return { plan: plan + inMeetings, meetings: list, load, pending: (agenda.pending.get(iso) || 0) + toMeet, done, cap, plannable, isOver, isFull, holiday, holidayFor, absent: holiday ? cap <= 0.05 : cap === 0, free: Math.max(0, plannable - load), over: Math.max(0, load - cap) };
   };
-  const workLogsOf = (u?: { id: string; name: string } | null) => logsOf(u).map((l) => ({ iso: logIso(l), taskId: l.taskId, title: l.taskTitle || '', hours: (l.durationSeconds || 0) / 3600 }));
+  const workLogsOf = (u?: { id: string; name: string } | null) => logsOf(u).map((l) => ({ iso: logIso(l), taskId: l.taskId, title: logTitle(l, currentUser?.id), hours: (l.durationSeconds || 0) / 3600 }));
 
   // ── La semana del equipo (§48.2, §50.1): los mismos días y la misma agenda de «Mi semana», una sola vista por persona ──
-  const boardDays = timeframe === 'month' ? [] : timeframe === 'today' ? gridDays.filter((d) => d.iso === todayIsoP) : gridDays;
-  /** «Mes»: una columna por semana, con sus días de este mes. */
-  const boardWeeks = useMemo(() => {
-    if (timeframe !== 'month') return [];
-    const mondayOf = (iso: string) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoLocal(d); };
-    const thisMonday = mondayOf(todayIsoP);
-    const byMonday = new Map<string, string[]>();
-    monthWeekdays.forEach((iso) => { const k = mondayOf(iso); byMonday.set(k, [...(byMonday.get(k) || []), iso]); });
-    // Una semana de solo festivos (el viernes 1 de enero) no dice nada del mes
-    return Array.from(byMonday).filter(([, days]) => days.some((d) => !isColombianHoliday(d))).map(([key, days]) => {
-      const offset = Math.round((Date.parse(`${key}T00:00:00Z`) - Date.parse(`${thisMonday}T00:00:00Z`)) / (7 * 86400000));
-      const [from, to] = [days[0], days[days.length - 1]].map((d) => Number(d.slice(8)));
-      return { key, offset, days, past: days[days.length - 1] < todayIsoP, label: from === to ? `El ${from}` : `Del ${from} al ${to}` };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeframe, monthWeekdays, todayIsoP]);
+  const boardDays = timeframe === 'today' ? gridDays.filter((d) => d.iso === todayIsoP) : gridDays;
   const isOverdue = (t: TaskItem) => !t.completed && t.status !== 'Done' && !inReview(t) && isoOk(t.dueDate) && t.dueDate!.slice(0, 10) < todayIsoP;
   /** Hasta qué día importa que algo no alcance: el último del periodo; en «Hoy», el de la semana. */
   const boardLast = (timeframe === 'month' ? monthWeekdays[monthWeekdays.length - 1] : weekDays[4]?.fullDate) || todayIsoP;
+  /** De «Mes» a la semana de una persona: la del día tocado o, si no, la primera que queda del mes. */
+  const openPersonWeek = (personId: string, iso?: string) => {
+    setFocusId(personId);
+    setTimeframe('week');
+    setWeekOffset(iso ? weekOffsetOfDay(todayIsoP, iso) : weekOffsetOfMonth(todayIsoP, monthOffset));
+    setMonthOffset(0);
+  };
+  useEffect(() => {
+    if (focusId) document.querySelector('[data-testid="team-focus"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [focusId]);
   const boardFirst = isFuture ? periodDays[0] || todayIsoP : todayIsoP;
   const boardPeople = useMemo<BoardPerson[]>(() => {
     if (perspective !== 'org') return [];
@@ -593,36 +635,31 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
       const days: WeekDay[] = boardDays.map((d) => {
         const st = stateOf(d.iso, m.id, daily, Number((m.agenda.byDay.get(d.iso) || 0).toFixed(1)), loggedAt(d.iso), m.agenda);
         const items = planDay(d.iso, { todayIso: todayIsoP, myTasks: m.tasks.filter((t) => !t.isArchived), allTasks: tasks, hoursOf: (id, iso) => m.agenda.byTask.get(id)?.get(iso) || 0, logs });
-        return { iso: d.iso, name: d.dayName, num: d.dayNum, items, plan: st.plan, pending: st.pending, done: st.done, free: st.free, over: st.over, full: st.isFull, holiday: st.holiday, absent: st.absent };
-      });
-      const weeks = boardWeeks.map((w) => {
-        const room = roomIn(m.id, m.agenda, w.days.filter((d) => d >= todayIsoP && !isColombianHoliday(d)), daily);
-        return {
-          key: w.key, label: w.label, offset: w.offset, past: w.past,
-          away: !w.past && room.cap <= 0.05, free: room.free,
-          pending: w.days.reduce((s, d) => s + (m.agenda.pending.get(d) || 0), 0),
-          done: w.days.reduce((s, d) => s + hoursAt(d), 0)
-        };
+        return { iso: d.iso, name: d.dayName, num: d.dayNum, items, meetings: st.meetings, plan: st.plan, pending: st.pending, done: st.done, free: st.free, over: st.over, full: st.isFull, holiday: st.holiday, holidayFor: st.holidayFor, absent: st.absent };
       });
       const timer = activeTimer && m.id === currentUser?.id ? activeTimer.taskTitle : '';
       const today = loggedAt(todayIsoP);
-      const overdue = !isFuture ? m.tasks.filter((t) => isOverdue(t) && personWork(t, keyOf, m.id)).length : 0;
+      const overdueTasks = isFuture ? [] : m.tasks.filter((t) => isOverdue(t) && personWork(t, keyOf, m.id));
+      const overdue = overdueTasks.length;
+      const tight = tightIn(m.agenda, boardFirst, boardLast).map((l) => m.tasks.find((t) => t.id === l.id)?.title);
       return {
-        id: m.id, name: m.name, initials: m.initials, avatarBg: m.avatarBg, avatarUrl: m.avatarUrl, days, weeks, working: Boolean(timer),
+        id: m.id, name: m.name, initials: m.initials, avatarBg: m.avatarBg, avatarUrl: m.avatarUrl, days, working: Boolean(timer),
         live: timer ? `Ahora en «${timer}»` : today > 0 ? `Hoy lleva ${formatWorkedTime(today)}` : '',
         needs: personNeeds(m.agenda, { firstIso: boardFirst, lastIso: boardLast, overdue, over: m.over }),
+        needTasks: Array.from(new Set([...overdueTasks.map((t) => t.title), ...tight])).filter(Boolean) as string[],
         busy: m.pending > 0.05 || days.some((d) => d.items.length > 0),
         free: m.free,
         away: m.away
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [perspective, displayedMembers, gridDays, boardWeeks, timeframe, tasks, allLogs, activeTimer?.taskId, currentUser?.id]);
+  }, [perspective, displayedMembers, gridDays, timeframe, tasks, allLogs, activeTimer?.taskId, currentUser?.id]);
 
-  /** Todo lo que no tiene responsable y falta por hacer, de cualquier fecha: es trabajo vendido y se dice una sola vez. */
+  /** Todo lo que no tiene responsable y falta por hacer, de cualquier fecha: es trabajo vendido y se dice una sola vez.
+   *  También lo de quien ya no está: si no, nadie lo ve hasta que se vence. */
   const boardUnassigned = useMemo(
-    () => tasks.filter((t) => !t.isArchived && isMovable(t) && isUnassigned(t) && agendaWork(t).hours > agendaWork(t).logged).sort(compareForDay(todayIsoP)),
-    [tasks, todayIsoP]
+    () => tasks.filter((t) => !t.isArchived && isMovable(t) && (isUnassigned(t) || ownersGone(t, effectiveUsers, keyOf)) && agendaWork(t).hours > agendaWork(t).logged).sort(compareForDay(todayIsoP)),
+    [tasks, todayIsoP, effectiveUsers, keyOf]
   );
 
   const lateNoteFrom = (agenda: AgendaResult | undefined, taskId: string, iso: string) => {
@@ -633,11 +670,15 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
   };
   const boardNotes = (t: TaskItem, iso: string, personId: string | null) => {
     const due = dueLabel(t, todayIsoP, (d) => formatNearDate(d, todayIsoP));
+    const who = personId ? effectiveUsers.find((u) => u.id === personId) : undefined;
+    const covers = Boolean(who && t.budgetedRole && roleFit(who, t.budgetedRole) === 'cover');
     const late = personId ? lateNoteFrom(teamMembersData.find((m) => m.id === personId)?.agenda, t.id, iso) : null;
     return [
       ...(due && (personId ? due.tone === 'late' && iso === todayIsoP : true) ? [{ text: due.text, late: due.tone === 'late', plain: due.tone !== 'late' }] : []),
+      ...(!personId && !isUnassigned(t) ? [{ text: `La tenía ${t.assignee?.name || 'alguien'}, que ya no está`, plain: true }] : []),
       ...(!personId && t.budgetedRole ? [{ text: `Rol: ${t.budgetedRole}`, plain: true }] : []),
       ...(t.adjustment || t.isRework ? [{ text: t.reworkRound ? `Ajuste, ronda ${t.reworkRound}` : 'Ajuste' }] : []),
+      ...(covers ? [{ text: `Cubre ${t.budgetedRole}`, plain: true }] : []),
       ...(late ? [{ text: late }] : [])
     ];
   };
@@ -651,9 +692,13 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     if (m && !m.tap) setTimeout(() => showMoving(movingRef.current), 0); else showMoving(m);
   };
   const [askDue, setAskDue] = useState<{ task: TaskItem; fromId: string | null; toId: string; iso: string } | null>(null);
+  // El día queda con horas de más: ECO propone cómo repartirla antes de moverla
+  const [askSplit, setAskSplit] = useState<{ task: TaskItem; fromId: string | null; toId: string; iso: string; due?: string; over: number; plan: SplitPlan | null; mayMoveDue: boolean; other?: { task: TaskItem; plan: SplitPlan } } | null>(null);
+  // No tiene el rol que pide la tarea: se pregunta antes (§48.8)
+  const [askRole, setAskRole] = useState<{ task: TaskItem; fromId: string | null; toId: string; iso: string; role: string; best?: { user: UserItem; free: number; own: boolean } } | null>(null);
   const [moved, setMoved] = useState<{ title: string; detail?: string; refused?: boolean } | null>(null);
   // El aviso y «Deshacer» son de quien movió
-  useEffect(() => { setMoved(null); setAskDue(null); setMoving(null); }, [currentUser?.id]);
+  useEffect(() => { setMoved(null); setAskDue(null); setAskSplit(null); setAskRole(null); setMoving(null); }, [currentUser?.id]);
   useEffect(() => {
     if (!moving) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoving(null); };
@@ -661,87 +706,222 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [moving]);
 
-  const commitMove = (task: TaskItem, fromId: string | null, toId: string, iso: string, due?: string) => {
+  const on = (d: string) => {
+    if (d === todayIsoP) return 'hoy';
+    const near = formatNearDate(d, todayIsoP);
+    return near.startsWith('el ') ? near : `el ${formatDayMonth(d)}`;
+  };
+  /** «el jueves 31, el martes 5 y el 7 Ene» */
+  const listOf = (days: string[]) => days.map(on).join(', ').replace(/, ([^,]*)$/, ' y $1');
+  /** La agenda de la persona si la tarea quedara así. */
+  const agendaIf = (task: TaskItem, fromId: string | null, toId: string, change: Partial<TaskItem>, also?: Partial<TaskItem> & { id: string }) => {
     const member = teamMembersData.find((m) => m.id === toId);
     const target = effectiveUsers.find((u) => u.id === toId);
-    if (!onMoveTask || !member || !target) return;
+    if (!member || !target) return null;
     const from = effectiveUsers.find((u) => u.id === fromId) || null;
-    const changed = fromId !== toId;
-    const after = { ...task, plannedDay: iso, ...(due ? { dueDate: due } : {}), ...(changed ? reassign(task, from, target) : {}) } as TaskItem;
-    const out = moveOutcome(member.agenda, agendaFor([...member.tasks.filter((t) => t.id !== task.id), after], target, member.weeklyHours / 5), task.id, iso);
-    onMoveTask({ taskId: task.id, day: iso, fromId, toId, due });
+    const after = { ...task, ...(fromId !== toId ? reassign(from ? task : withoutOwners(task), from, target) : {}), plannedDay: undefined, plannedDayHours: undefined, ...change } as TaskItem;
+    return { member, target, agenda: agendaFor([...member.tasks.filter((t) => t.id !== task.id).map((t) => (t.id === also?.id ? { ...t, ...also } : t)), after], target, member.weeklyHours / 5) };
+  };
+  /** Antes de mover: si ese día queda con horas de más, se pregunta si se reparte. */
+  const tryMove = (task: TaskItem, fromId: string | null, toId: string, iso: string, due?: string) => {
+    const sim = agendaIf(task, fromId, toId, { plannedDay: iso, ...(due ? { dueDate: due } : {}) });
+    if (!sim) return;
+    const daily = sim.member.weeklyHours / 5;
+    const overOn = (a: AgendaResult, d: string) => loadOn(a, d) - Math.max(0, daily - absenceHoursOn(toId, d, daily));
+    const over = overOn(sim.agenda, iso);
+    if (over <= 0.05 || over <= overOn(sim.member.agenda, iso) + 0.05) { commitMove(task, fromId, toId, iso, due); return; }
+    const currentDue = (due || task.dueDate || iso).slice(0, 10);
+    const doneOn = (t: TaskItem) => (iso === todayIsoP ? logsOf(sim.target).filter((l) => l.taskId === t.id && logIso(l) === iso).reduce((s, l) => s + (l.durationSeconds || 0) / 3600, 0) : 0);
+    const plan = proposeSplit({
+      taskId: task.id, doneThatDay: doneOn(task), day: iso, due: currentDue, todayIso: todayIsoP, before: sim.member.agenda, overOn,
+      simulate: (c) => agendaIf(task, fromId, toId, { plannedDay: c.day, plannedDayHours: c.dayHours, dueDate: c.due || currentDue })!.agenda
+    });
+    // Si la que se mueve no se puede partir, se busca otra de ese día: la más larga que se pueda mover
+    const mine = sim.agenda.pendingByTask.get(task.id)?.get(iso) || 0;
+    const other = plan?.dayHours ? undefined : sim.member.tasks
+      .filter((t) => t.id !== task.id && !t.spreadEvenly && isMovable(t) && canPlanTask?.(t) && (sim.agenda.pendingByTask.get(t.id)?.get(iso) || 0) >= 1)
+      .sort((a, b) => sim.agenda.pendingByTask.get(b.id)!.get(iso)! - sim.agenda.pendingByTask.get(a.id)!.get(iso)!)
+      .map((t) => ({ task: t, plan: proposeSplit({
+        taskId: t.id, doneThatDay: doneOn(t), day: iso, due: (t.dueDate || iso).slice(0, 10), todayIso: todayIsoP, before: sim.member.agenda, overOn,
+        accept: (a) => (a.pendingByTask.get(task.id)?.get(iso) || 0) >= mine - 0.05,
+        simulate: (c) => agendaIf(task, fromId, toId, { plannedDay: iso, dueDate: currentDue }, { id: t.id, plannedDay: c.day, plannedDayHours: c.dayHours, dueDate: c.due || t.dueDate })!.agenda
+      }) }))
+      .find((x) => x.plan?.dayHours && !x.plan.due) as { task: TaskItem; plan: SplitPlan } | undefined;
+    setAskSplit({ task, fromId, toId, iso, due, over, plan, mayMoveDue: Boolean(canReassignTask?.(task)), other });
+  };
+  /** «Todo el mes» pasa a otra persona completa: una parte cada día, sin elegir día (§48.7). */
+  const handOverMonth = (task: TaskItem, fromId: string | null, toId: string) => {
+    const sim = agendaIf(task, fromId, toId, {});
+    if (!onMoveTask || !sim) return;
+    const { member, target } = sim;
+    const out = moveOutcome(member.agenda, sim.agenda, task.id, todayIsoP);
+    const parts = Array.from(sim.agenda.pendingByTask.get(task.id)?.values() || []);
+    onMoveTask({ taskId: task.id, day: '', fromId, toId });
     const first = callName(target.name, effectiveUsers);
-    const on = (d: string) => (d === todayIsoP ? 'hoy' : formatNearDate(d, todayIsoP));
+    setMoved({
+      title: `«${task.title}» ahora es de ${first}`,
+      detail: [
+        out.missing > 0
+          ? `No le cabe completa: faltan ${formatWorkedTime(out.missing)} para ${on((task.dueDate || '').slice(0, 10))}.`
+          : parts.length > 1 ? `Es de todo el mes: cerca de ${formatWorkedTime(parts.reduce((a, b) => a + b, 0) / parts.length)} por día.` : '',
+        ...out.pushed.slice(0, 2).map((p) => `«${tasks.find((t) => t.id === p.id)?.title || 'Otra tarea'}» ya no alcanza para ${on(p.due)}.`),
+        toId !== currentUser?.id ? `A ${first} ya le llegó la notificación.` : ''
+      ].filter(Boolean).join(' ')
+    });
+  };
+  const commitMove = (task: TaskItem, fromId: string | null, toId: string, iso: string, due?: string, dayHours?: number, also?: TaskMove['also']) => {
+    const sim = agendaIf(task, fromId, toId, { plannedDay: iso, plannedDayHours: dayHours, ...(due ? { dueDate: due } : {}) }, also && { id: also.taskId, plannedDay: also.day, plannedDayHours: also.dayHours });
+    if (!onMoveTask || !sim) return;
+    const { member, target } = sim;
+    const changed = fromId !== toId;
+    const out = moveOutcome(member.agenda, sim.agenda, task.id, iso);
+    onMoveTask({ taskId: task.id, day: iso, fromId, toId, due, dayHours, also });
+    const first = callName(target.name, effectiveUsers);
     const to = (d: string) => (d === todayIsoP ? 'a hoy' : formatNearDate(d, todayIsoP).replace(/^(el )?/, 'al '));
     const pushed = out.pushed.map((p) => `«${tasks.find((t) => t.id === p.id)?.title || 'Otra tarea'}» ya no alcanza para ${on(p.due)}.`);
     setMoved({
       title: changed ? `«${task.title}» ahora es de ${first}, para ${on(out.landed)}` : `«${task.title}» pasó ${to(out.landed)}`,
       detail: [
         out.landed !== iso ? 'El día que elegiste ya está lleno.' : '',
-        out.goesOn.length ? `No cabe todo ese día: sigue ${out.goesOn.map(on).join(' y ')}.` : '',
+        out.goesOn.length ? `${dayHours ? 'Repartida' : 'No cabe todo ese día'}: sigue ${listOf(out.goesOn)}.` : '',
+        also ? `«${tasks.find((t) => t.id === also.taskId)?.title}» sigue ${listOf(Array.from(sim.agenda.pendingByTask.get(also.taskId)?.keys() || []).filter((d) => d > iso).sort())}.` : '',
+        dayHours && due ? `Se entrega ${on(due)}.` : '',
         out.missing > 0 ? `Faltan ${formatWorkedTime(out.missing)} para alcanzar la entrega.` : '',
         ...pushed.slice(0, 2),
-        toId !== currentUser?.id ? `${first} ya tiene el aviso.` : ''
+        toId !== currentUser?.id ? `A ${first} ya le llegó la notificación.` : ''
       ].filter(Boolean).join(' ')
+    });
+  };
+  const placeOf = (task: TaskItem, fromId: string | null, personId: string, iso: string): Placement => {
+    const lead = Boolean(canReassignTask?.(task));
+    const u = effectiveUsers.find((x) => x.id === personId);
+    if (!u || (personId !== fromId && !lead)) return 'not-yours';
+    if (task.spreadEvenly) return personId === fromId ? 'whole-month' : 'ok';
+    const daily = (u.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS) / 5;
+    return placementOn(task, iso, { todayIso: todayIsoP, allTasks: tasks, dayOff: isHolidayIn(iso, task.holidayCalendar || calendarOf(u.id)) || absenceHoursOn(u.id, iso, daily) >= daily });
+  };
+  const canDrop = (task: TaskItem, fromId: string | null, personId: string, iso: string) => {
+    const spot = placeOf(task, fromId, personId, iso);
+    return spot === 'ok' || (spot === 'after-due' && Boolean(canReassignTask?.(task)));
+  };
+  /** Horas libres de una persona desde hoy hasta la entrega (o esta semana, si ya venció). */
+  const freeUntilDue = (userId: string, task: TaskItem) => {
+    const m = teamMembersData.find((x) => x.id === userId);
+    const due = (task.dueDate || '').slice(0, 10);
+    const last = due >= todayIsoP ? due : weekDays[4].fullDate;
+    return m && !m.inactive ? roomIn(userId, m.agenda, businessDaysInRange(todayIsoP, last), m.weeklyHours / 5).free : 0;
+  };
+  /** Un solo paso a la vez: primero el rol, después la entrega y al final si cabe ese día. */
+  const dropOn = (task: TaskItem, fromId: string | null, personId: string, iso: string, roleOk = false) => {
+    const spot = placeOf(task, fromId, personId, iso);
+    if (canDrop(task, fromId, personId, iso)) {
+      const to = effectiveUsers.find((u) => u.id === personId)!;
+      const other = roleOk || personId === fromId ? null : roleMismatch(task, to, effectiveUsers, (id) => freeUntilDue(id, task), fromId);
+      if (other) { setAskRole({ task, fromId, toId: personId, iso, ...other }); return; }
+      if (task.spreadEvenly) handOverMonth(task, fromId, personId);
+      else if (spot === 'after-due') setAskDue({ task, fromId, toId: personId, iso });
+      else tryMove(task, fromId, personId, iso);
+      return;
+    }
+    const near = (d?: string | null) => (d?.slice(0, 10) === todayIsoP ? 'hoy' : formatNearDate((d || '').slice(0, 10), todayIsoP));
+    setMoved({
+      refused: true,
+      title: `«${task.title}» se queda donde estaba`,
+      detail: {
+        ok: '',
+        past: 'Ese día ya pasó.',
+        off: isHolidayIn(iso, task.holidayCalendar || calendarOf(personId)) ? 'Ese día es festivo.' : 'Ese día la persona no está disponible.',
+        waiting: `Espera a que termine: ${waitingLabel(task, tasks)}.`,
+        'whole-month': 'Es de todo el mes: ECO pone una parte cada día. Puedes pasarla a otra persona.',
+        'after-due': `Se entrega ${near(task.dueDate)}. Para dejarla más tarde, pídele a tu líder que mueva la entrega.`,
+        'not-yours': 'Solo la reasigna quien lidera el proyecto o a la persona que la tiene.'
+      }[spot]
     });
   };
   const move: MoveApi = {
     moving,
-    canMove: (t) => Boolean(onMoveTask) && isMovable(t) && Boolean(canPlanTask?.(t)),
-    start: (m) => { setMoved(null); setAskDue(null); setMoving(m); },
+    // «Todo el mes» solo se mueve entre personas: en «Mi semana» no hay a quién pasarla
+    canMove: (t) => Boolean(onMoveTask) && isMovable(t) && (t.spreadEvenly ? perspective === 'org' && Boolean(canReassignTask?.(t)) : Boolean(canPlanTask?.(t))),
+    start: (m) => { setMoved(null); setAskDue(null); setAskSplit(null); setAskRole(null); setMoving(m); },
     cancel: () => setMoving(null),
     place: (personId, iso) => {
       const m = movingRef.current;
-      if (!m) return 'not-yours';
-      const { task, fromId } = m;
-      const lead = Boolean(canReassignTask?.(task));
-      const u = effectiveUsers.find((x) => x.id === personId);
-      if (!u || (personId !== fromId && !lead)) return 'not-yours';
-      const daily = (u.capacityHours || DEFAULT_FALLBACK_WEEKLY_HOURS) / 5;
-      return placementOn(task, iso, { todayIso: todayIsoP, allTasks: tasks, dayOff: isColombianHoliday(iso) || absenceHoursOn(u.id, iso, daily) >= daily });
+      return m ? placeOf(m.task, m.fromId, personId, iso) : 'not-yours';
     },
     allowed: (personId, iso) => {
-      const spot = move.place(personId, iso);
-      return spot === 'ok' || (spot === 'after-due' && Boolean(movingRef.current && canReassignTask?.(movingRef.current.task)));
+      const m = movingRef.current;
+      return Boolean(m && canDrop(m.task, m.fromId, personId, iso));
     },
     drop: (personId, iso) => {
       const m = movingRef.current;
       if (!m) return;
-      const { task, fromId } = m;
-      // La soltó donde estaba
-      if (personId === fromId && iso === m.fromIso) { setMoving(null); return; }
-      const spot = move.place(personId, iso);
-      const allowed = move.allowed(personId, iso);
       setMoving(null);
-      if (spot === 'ok') { commitMove(task, fromId, personId, iso); return; }
-      if (allowed) { setAskDue({ task, fromId, toId: personId, iso }); return; }
-      const near = (d?: string | null) => (d?.slice(0, 10) === todayIsoP ? 'hoy' : formatNearDate((d || '').slice(0, 10), todayIsoP));
-      setMoved({
-        refused: true,
-        title: `«${task.title}» se queda donde estaba`,
-        detail: {
-          past: 'Ese día ya pasó.',
-          off: isColombianHoliday(iso) ? 'Ese día es festivo.' : 'Ese día la persona no está disponible.',
-          waiting: `Espera a que termine: ${waitingLabel(task, tasks)}.`,
-          'after-due': `Se entrega ${near(task.dueDate)}. Para dejarla más tarde, pídele a tu líder que mueva la entrega.`,
-          'not-yours': 'Solo la reasigna quien lidera el proyecto o a la persona que la tiene.'
-        }[spot]
-      });
+      // La soltó donde estaba
+      if (personId === m.fromId && iso === m.fromIso) return;
+      dropOn(m.task, m.fromId, personId, iso);
     }
   };
-  const moveNotice = (askDue || moved) && (
-    <div className="fixed z-40 top-20 lg:top-auto lg:bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[520px]">
-      {askDue ? (
+  const roleQuestion = askRole && (() => {
+    const { task, fromId, toId, iso, role, best } = askRole;
+    const first = (id: string) => callName(effectiveUsers.find((u) => u.id === id)?.name || '', effectiveUsers);
+    const to = effectiveUsers.find((u) => u.id === toId)!;
+    const go = (id: string) => () => {
+      setAskRole(null);
+      // Si a la persona propuesta no le sirve ese día, va al primero en que pueda antes de la entrega
+      const last = (task.dueDate || iso).slice(0, 10);
+      const day = placeOf(task, fromId, id, iso) === 'ok' ? iso : businessDaysInRange(todayIsoP, last).find((d) => placeOf(task, fromId, id, d) === 'ok') || iso;
+      dropOn(task, fromId, id, day, true);
+    };
+    const keep = { label: `${fromId ? 'Pasarla' : 'Asignarla'} a ${first(toId)}`, onClick: go(toId) };
+    return (
+      <EcoNotice
+        testId="ask-role"
+        onDismiss={() => setAskRole(null)}
+        title={`«${task.title}» pide ${role}`}
+        detail={`${first(toId)} es ${userRoleLabel(to, 'de otro rol')}. ${best ? `${first(best.user.id)} tiene ${best.own ? 'ese rol' : 'un rol afín'} y ${formatWorkedTime(best.free)} libres antes de la entrega.` : 'Nadie de ese rol tiene espacio antes de la entrega.'}`}
+        secondary={best ? keep : { label: 'No moverla', onClick: () => setAskRole(null) }}
+        primary={best ? { label: `Pasarla a ${first(best.user.id)}`, onClick: go(best.user.id) } : keep}
+      />
+    );
+  })();
+  const splitQuestion = askSplit && (() => {
+    const { task, fromId, toId, iso, due, over, mayMoveDue, other } = askSplit;
+    const plan = other?.plan || askSplit.plan;
+    const reaches = plan && (!plan.due || mayMoveDue);
+    const split = Boolean(plan?.dayHours);
+    const parts = plan?.parts.map((x) => `${formatWorkedTime(x.hours)} ${on(x.day)}`) || [];
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : parts[0];
+    const done = (go?: () => void) => () => { setAskSplit(null); go?.(); };
+    const asIs = { label: 'Dejarla así', onClick: done(() => commitMove(task, fromId, toId, iso, due)) };
+    return (
+      <EcoNotice
+        testId="ask-split"
+        onDismiss={done()}
+        title={`${on(iso).replace(/^./, (c) => c.toUpperCase())} queda con ${formatWorkedTime(over)} de más`}
+        detail={reaches
+          ? `${split ? '¿Reparto esta?' : 'No cabe. ¿La paso a otro día?'} «${(other?.task || task).title}»: ${list}.${plan!.due ? ` La entrega pasa ${on(plan!.due).replace(/^el /, 'al ')}.` : ''}`
+          : `«${task.title}» no cabe antes de su entrega. Para repartirla, pídele a tu líder que mueva la entrega.`}
+        secondary={asIs}
+        primary={reaches
+          ? { label: split ? 'Repartir' : 'Pasarla', onClick: done(() => other ? commitMove(task, fromId, toId, iso, due, undefined, { taskId: other.task.id, day: iso, dayHours: other.plan.dayHours! }) : commitMove(task, fromId, toId, plan!.day, plan!.due || due, split ? plan!.dayHours : undefined)) }
+          : { label: 'No moverla', onClick: done() }}
+      />
+    );
+  })();
+  const moveNotice = (askRole || askDue || askSplit || moved) && (
+    <div className="fixed z-40 top-20 lg:top-auto lg:bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(680px,calc(100vw-2rem))] sm:pointer-events-none sm:[&>*]:pointer-events-auto">
+      {roleQuestion || (askDue ? (
         <EcoNotice
           testId="ask-due"
+          onDismiss={() => setAskDue(null)}
           title={`«${askDue.task.title}» se entrega ${formatNearDate(askDue.task.dueDate!.slice(0, 10), todayIsoP)}`}
           detail={`¿Mueves también la entrega para ${formatNearDate(askDue.iso, todayIsoP)}?`}
           secondary={{ label: 'No, dejarla', onClick: () => setAskDue(null) }}
-          primary={{ label: 'Sí, mover entrega', onClick: () => { commitMove(askDue.task, askDue.fromId, askDue.toId, askDue.iso, askDue.iso); setAskDue(null); } }}
+          primary={{ label: 'Sí, mover entrega', onClick: () => { tryMove(askDue.task, askDue.fromId, askDue.toId, askDue.iso, askDue.iso); setAskDue(null); } }}
         />
-      ) : (
-        <EcoNotice testId="moved" title={moved!.title} detail={moved!.detail} onClose={() => setMoved(null)} secondary={moved!.refused ? undefined : { label: 'Deshacer', onClick: () => { onUndoMove?.(); setMoved(null); } }} />
-      )}
+      ) : splitQuestion || (
+        <EcoNotice testId="moved" lasts={6} primary={{ label: 'Ok', onClick: () => setMoved(null) }} title={moved!.title} detail={moved!.detail} onClose={() => setMoved(null)} secondary={moved!.refused ? undefined : { label: 'Deshacer', onClick: () => { onUndoMove?.(); setMoved(null); } }} />
+      ))}
     </div>
   );
 
@@ -812,7 +992,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
           hoursOf={(t) => Math.max(0, agendaWork(t).hours - agendaWork(t).logged)}
           onOpenTask={onOpenTaskDetail}
           onOpenPerson={setSelectedUserDetail}
-          onOpenWeek={(week) => { setTimeframe('week'); setWeekOffset(week); setMonthOffset(0); }}
+          onOpenWeek={openPersonWeek}
+          focusId={focusId}
+          onFocus={setFocusId}
         />
       ))}
 
@@ -828,13 +1010,13 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
             {periodBar}
             <div>
               <p data-testid="my-phrase" className="text-base text-[#334155]">
-                {periodPhrase(period.when, { logged: myExecutedHours, pending: myPendingHours, free: myRoom.free, over: Math.max(0, myRoom.load - myRoom.cap), closed: remainingDays.length === 0, away: myRoom.cap <= 0.05 })}
+                {periodPhrase(period.when, { logged: myExecutedHours, pending: myPendingHours, meetings: myMeetingHours, free: myRoom.free, over: Math.max(0, myRoom.load - myRoom.cap), closed: remainingDays.length === 0, away: myRoom.cap <= 0.05 })}
                 <InfoTip label="Cuánto se planea por día" hover>
-                    Tu jornada es de {formatWorkedTime(myDailyCapacity)} por día ({myConfiguredWeeklyHours} h por semana). ECO planea hasta {formatWorkedTime(myDailyCapacity * AGENDA_FILL_RATIO)} por día; el resto queda para correos, chats y reuniones. «Libre» es lo que todavía se puede planear; «Lleno», que ya no cabe más ese día.
+                    Tu jornada es de {formatWorkedTime(myDailyCapacity)} por día ({myConfiguredWeeklyHours} h por semana). ECO planea hasta {formatWorkedTime(myDailyCapacity * AGENDA_FILL_RATIO)} por día; el resto queda para correos, chats y reuniones. Si las reuniones pasan de ese resto, caben menos tareas. «Libre» es lo que todavía se puede planear; «Lleno», que pasó de esa medida y todavía cabe en la jornada.
                   </InfoTip>
               </p>
               {toLogBeforeClosing > 0 && (
-                <p className="text-sm font-semibold text-[#92400e] mt-1">Para cerrar la semana te falta registrar {formatWorkedTime(toLogBeforeClosing)} de los días que ya pasaron.</p>
+                <p className="text-sm font-semibold text-[#92400e] mt-1">Para cerrar la semana te falta cargar {formatWorkedTime(toLogBeforeClosing)} de los días que ya pasaron.</p>
               )}
             </div>
 
@@ -848,6 +1030,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
               const dayEntries = workedOn(activeDayIso, workLogs, tasks);
               const totalDayHours = dayEntries.reduce((sum, x) => sum + x.hours, 0);
               const scheduled = timeframe === 'month' && activeDayIso >= todayIsoP ? dayPlan(activeDayIso) : [];
+              const dayMeets = (timeframe === 'month' && activeDayIso >= todayIsoP && currentUser && meetingsOn?.(currentUser.id, activeDayIso)) || [];
 
               // Estado de un día: «Libre» = lo que todavía se puede planear (hasta el 80 %), igual que la agenda.
               const dayState = (iso: string) => stateOf(iso, currentUser?.id, myDailyCapacity, plannedOn(iso), loggedOn(iso), myAgenda);
@@ -877,7 +1060,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                               key={day.iso}
                               type="button"
                               onClick={() => setSelectedDayIso(day.iso)}
-                              title={`${day.dayName} ${day.label}: plan ${formatWorkedTime(st.load)} · registrado ${formatWorkedTime(st.done)}`}
+                              title={`${day.dayName} ${day.label}: plan ${formatWorkedTime(st.load)} · cargado ${formatWorkedTime(st.done)}`}
                               className={`p-1.5 sm:p-2 rounded-lg border text-left transition-all cursor-pointer min-w-0 ${
                                 isSelected
                                   ? 'bg-[#faf5ff] border-[#501f92] ring-2 ring-[#501f92]/20'
@@ -892,12 +1075,12 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                                 <span className={`text-xs font-bold ${isPast ? 'text-[#64748b]' : 'text-[#0f172a]'}`}>{day.dayNum}</span>
                                 {isToday && <span className="w-1.5 h-1.5 rounded-full bg-[#8a4dff]" title="Hoy" />}
                               </div>
-                              <div className="text-xs font-bold text-[#0f172a] leading-tight mt-0.5">{st.holiday ? 'Festivo' : st.absent ? 'No disponible' : st.load > 0 ? formatWorkedTime(st.load) : '—'}</div>
+                              <div className="text-xs font-bold text-[#0f172a] leading-tight mt-0.5">{st.holiday && st.absent ? 'Festivo' : st.absent ? 'No disponible' : st.load > 0 ? formatWorkedTime(st.load) : '—'}</div>
                               <div className="h-1 w-full bg-[#e2e8f0] rounded-full overflow-hidden mt-1">
                                 <div className={`h-full ${color}`} style={{ width: `${st.plannable > 0 ? Math.min(100, (st.load / st.plannable) * 100) : 0}%` }} />
                               </div>
                               <div className={`hidden sm:block text-xs mt-0.5 ${isPast ? 'text-[#475569]' : st.isOver ? 'text-[#b91c1c] font-semibold' : st.isFull ? 'text-[#92400e] font-semibold' : 'text-[#475569]'}`}>
-                                {st.absent ? '' : isPast ? (st.done > 0 ? 'Registrado' : 'Sin registro') : st.isOver ? `${formatWorkedTime(st.over)} de más` : st.isFull ? 'Lleno' : `${formatWorkedTime(st.free)} libres`}
+                                {st.absent ? '' : st.holidayFor && !isPast ? `Festivo, solo ${st.holidayFor}` : isPast ? (st.done > 0 ? 'Cargado' : 'Sin horas') : st.isOver ? `${formatWorkedTime(st.over)} de más` : st.isFull ? 'Lleno' : `${formatWorkedTime(st.free)} libres`}
                               </div>
                             </button>
                           );
@@ -908,17 +1091,25 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#f59e0b]" /> Lleno</span>
                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#dc2626]" /> De más</span>
                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#cbd5e1]" /> No disponible</span>
-                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#8a4dff]" /> Ya pasó: lo registrado</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#8a4dff]" /> Ya pasó: lo cargado</span>
                         <span>Toca un día para ver sus tareas y tiempos.</span>
                       </div>
                     </div>
                   ) : (<>
-                    <p className="hidden lg:block text-sm text-[#64748b]">Arrastra una tarea para pasarla a otro día.</p>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="hidden lg:block text-sm text-[#5b6779]">Arrastra una tarea para pasarla a otro día.</p>
+                      {onOpenCalendar && (
+                        <button type="button" onClick={onOpenCalendar} className="min-h-11 lg:min-h-9 px-3 -mx-3 lg:ml-auto lg:mr-0 inline-flex items-center gap-1.5 rounded-xl text-sm font-medium text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">
+                          {calendarConnected ? <CheckCircle2 className="w-4 h-4 text-[#059669]" aria-hidden="true" /> : <CalendarClock className="w-4 h-4" aria-hidden="true" />}
+                          {calendarConnected ? 'Calendario conectado' : 'Conectar mi calendario'}
+                        </button>
+                      )}
+                    </div>
                     <MovingBar move={move} />
                     <WeekCalendar
                       days={gridDays.map((d) => {
                         const st = dayState(d.iso);
-                        return { iso: d.iso, name: d.dayName, num: d.dayNum, items: dayPlan(d.iso), plan: st.plan, pending: st.pending, done: st.done, free: st.free, over: st.over, full: st.isFull, holiday: st.holiday, absent: st.absent };
+                        return { iso: d.iso, name: d.dayName, num: d.dayNum, items: dayPlan(d.iso), meetings: st.meetings, plan: st.plan, pending: st.pending, done: st.done, free: st.free, over: st.over, full: st.isFull, holiday: st.holiday, holidayFor: st.holidayFor, absent: st.absent };
                       })}
                       todayIso={todayIsoP}
                       selectedIso={activeDayIso}
@@ -934,8 +1125,9 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                   {/* Mes: los cuadros no muestran las tareas, así que van aquí las del día elegido */}
                   {timeframe === 'month' && activeDayIso >= todayIsoP && (
                     <div className="pt-3">
-                      <Group icon={ListTodo} title={`Tareas del ${activeDayName}`} total={scheduled.length > 0 ? formatWorkedTime(scheduled.reduce((a, x) => a + x.hours, 0)) : undefined}>
-                        {scheduled.length === 0 && <li className="p-4 text-sm text-[#64748b]">No tienes tareas ese día.</li>}
+                      <Group title={`Tareas del ${activeDayName}`} total={scheduled.length + dayMeets.length > 0 ? formatWorkedTime([...dayMeets, ...scheduled].reduce((a, x) => a + x.hours, 0)) : undefined}>
+                        {dayMeets.map((m) => <Row key={m.id} tile={<Tile icon={CalendarClock} />} title={m.title} meta={m.time ? timeLabel(m.time) : 'Reunión'} duration={formatWorkedTime(m.hours)} onOpen={m.open} muted={m.logged} />)}
+                        {scheduled.length + dayMeets.length === 0 && <li className="p-4 text-sm text-[#64748b]">No tienes tareas ese día.</li>}
                         {scheduled.map((x) => x.task && (
                           <Row
                             key={x.id}
@@ -953,7 +1145,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
                   {/* Tiempos registrados del día elegido */}
                   <div className="pt-3">
-                    <Group icon={Clock} title={activeDayIso === todayIsoP ? 'Tiempos registrados hoy' : `Tiempos registrados el ${activeDayName}`} total={formatWorkedTime(totalDayHours)} hint={timeframe === 'month' ? undefined : 'Toca otro día del calendario para ver los suyos.'}>
+                    <Group title={activeDayIso === todayIsoP ? 'Tiempos registrados hoy' : `Tiempos registrados el ${activeDayName}`} total={formatWorkedTime(totalDayHours)} hint={timeframe === 'month' ? undefined : 'Toca otro día del calendario para ver los suyos.'}>
                       {dayEntries.length === 0 && <li className="p-4 text-sm text-[#64748b]">Todavía no hay tiempos registrados.</li>}
                       {dayEntries.map((x) => (
                         <Row
@@ -1003,7 +1195,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
             <div className="space-y-1.5">
               <p data-testid="person-phrase" className="text-base text-[#334155]">
-                {periodPhrase(period.when, { logged: selectedMemberObj.executed, pending: selectedMemberObj.pending, free: selectedMemberObj.free, over: selectedMemberObj.overTotal, closed: remainingDays.length === 0, away: selectedMemberObj.away }, 'other')}
+                {periodPhrase(period.when, { logged: selectedMemberObj.executed, pending: selectedMemberObj.pending, meetings: selectedMemberObj.inMeetings, free: selectedMemberObj.free, over: selectedMemberObj.overTotal, closed: remainingDays.length === 0, away: selectedMemberObj.away }, 'other')}
               </p>
               {/* Solo las vacaciones se nombran; de lo demás, nunca el motivo */}
               {selectedMemberObj.activeAbsence && selectedMemberObj.absenceDeduction > 0 && (
@@ -1015,7 +1207,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
 
             {/* Solo las tareas con horas en el periodo elegido, con sus horas de ese periodo (28 Nov 2026) */}
             {selectedMemberObj.periodTasks.length > 0 && (
-              <Group icon={ListTodo} title="Sus tareas" hint="Toca una para abrirla o pasarla a otra persona.">
+              <Group title="Sus tareas" hint="Toca una para abrirla o pasarla a otra persona.">
                 {selectedMemberObj.periodTasks.map(({ id, hours }) => {
                   const task = tasks.find((t) => t.id === id);
                   return task && (
@@ -1023,7 +1215,7 @@ export const CapacityView: React.FC<CapacityViewProps> = ({
                       key={id}
                       tile={<TaskTile task={task} tone={toneOf(task)} />}
                       title={task.title}
-                      meta={[task.projectName || task.clientName, getTaskStatusLabel(task.status)].filter(Boolean).join(' · ')}
+                      meta={[task.projectName || task.clientName, isWithClient(task) ? CLIENT_STATUS_LABEL : getTaskStatusLabel(task.status)].filter(Boolean).join(' · ')}
                       duration={formatWorkedTime(hours)}
                       onOpen={() => { setSelectedUserDetail(null); onOpenTaskDetail?.(task); }}
                     />

@@ -1,7 +1,7 @@
 /** npx tsx src/components/taskflow/training/trainingRules.test.ts */
 import {
   advanceProgress, embedUrl, formatLength, hasFinishedRequired, nextVideo, trainingStatus,
-  addedVideos, hasPendingVideos, publishedTopics, remindedToday, rolesOf, topicsChangeEffects, topicsFor, type ProgressByVideo, type TrainingTopic, type VideoProgress
+  addedVideos, hasPendingVideos, publishedTopics, remindedToday, rolesOf, suggestedVideo, topicsChangeEffects, topicsFor, type ProgressByVideo, type TrainingTopic, type VideoProgress
 } from './trainingRules';
 
 let failed = 0;
@@ -38,6 +38,7 @@ check('con todo lo obligatorio visto, terminó', hasFinishedRequired(topics, all
 check('sin temas obligatorios no se termina sola', !hasFinishedRequired([topics[1]], { c: seen }));
 check('quien terminó sigue terminado aunque agreguen videos', trainingStatus(topics, { a: seen }, { assignedAt: now, completedAt: now }).state === 'done');
 check('sigue el primer video sin ver', nextVideo(topics, { a: seen })?.video.id === 'b' && nextVideo(topics, all) === null);
+check('si le queda tiempo: primero lo obligatorio, luego lo de consulta, nunca un borrador', suggestedVideo(topics, {})?.video.id === 'a' && suggestedVideo(topics, all)?.video.id === 'c' && suggestedVideo(topics, { ...all, c: seen }) === null);
 
 check('YouTube', embedUrl('https://www.youtube.com/watch?v=abc_123-X&t=5') === 'https://www.youtube-nocookie.com/embed/abc_123-X');
 check('YouTube corto', embedUrl('https://youtu.be/abc123') === 'https://www.youtube-nocookie.com/embed/abc123');

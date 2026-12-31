@@ -1,4 +1,5 @@
 import type { ProjectSummaryItem, TaskItem, UserItem } from '../types';
+import { todayLocalIso } from '../schedule/scheduleEngine';
 
 /**
  * Regla única de visibilidad de tareas (Mi Día, Tareas y bandeja de atención).
@@ -63,17 +64,36 @@ export function isTaskOwner(task: TaskItem, user: Pick<UserItem, 'id' | 'name'> 
 
 const isInReview = (t: TaskItem) => t.status === 'Review' || t.status === 'in_review';
 
-/** Revisores de la tarea: los asignados; si no hay, el revisor antiguo; si no, el Project Lead. */
-export function taskReviewers(t: TaskItem): PersonRef[] {
+/** Día en que se revisa (§33.4): hoy si ya se entregó o está vencida; si no, el día de la entrega. */
+export function reviewDay(t: TaskItem, today: string = todayLocalIso()): string {
+  const due = isIso(t.dueDate) ? t.dueDate!.slice(0, 10) : today;
+  return isInReview(t) || due < today ? today : due;
+}
+
+/** Revisores elegidos: los asignados; si no hay, el revisor antiguo; si no, el Project Lead. */
+function baseReviewers(t: TaskItem): PersonRef[] {
   if (t.reviewers && t.reviewers.length) return t.reviewers;
   if (t.reviewer) return [t.reviewer];
   return t.projectLead ? [t.projectLead] : [];
 }
 
-export function getTaskRelation(task: TaskItem, user: Pick<UserItem, 'id' | 'name'> | null | undefined, matches: (p: PersonRef) => boolean): TaskRelation {
+/** Quién revisa la tarea el día de la revisión, con el reemplazo temporal si ese día aplica (§33.4). */
+export function taskReviewers(t: TaskItem, today: string = todayLocalIso()): PersonRef[] {
+  const base = baseReviewers(t);
+  const cover = t.reviewCover;
+  if (!cover || reviewDay(t, today) > cover.until) return base;
+  const rest = base.filter((r) => !cover.forNames.includes(r?.name || ''));
+  return rest.length === base.length ? base : [cover.person, ...rest];
+}
+
+/** ¿Hoy alguien reemplaza a esta persona como revisora? Entonces los avisos de la entrega no le llegan. */
+export const isCoveredNow = (t: TaskItem, name?: string | null, today: string = todayLocalIso()): boolean =>
+  Boolean(name && t.reviewCover && today <= t.reviewCover.until && t.reviewCover.forNames.includes(name));
+
+export function getTaskRelation(task: TaskItem, user: Pick<UserItem, 'id' | 'name'> | null | undefined, matches: (p: PersonRef) => boolean, today?: string): TaskRelation {
   if (!user) return null;
   if (isTaskOwner(task, user, matches)) return 'owner';
-  if (isInReview(task) && taskReviewers(task).some((r) => matches(r))) return 'reviewer';
+  if (isInReview(task) && taskReviewers(task, today).some((r) => matches(r))) return 'reviewer';
   if ((task.followers || []).some((f) => matches(f))) return 'follower';
   return null;
 }
@@ -112,6 +132,13 @@ const addDaysIso = (iso: string, days: number) => {
   return isoDay(d);
 };
 const isIso = (s?: string | null) => Boolean(s && /^\d{4}-\d{2}-\d{2}/.test(s));
+
+/** Pone en cada tarea los festivos de su proyecto (§72.2). Si nada cambia, devuelve la misma lista. */
+export function withProjectCalendar(tasks: TaskItem[], projects: ProjectSummaryItem[]): TaskItem[] {
+  if (!projects.some((p) => p.holidayCalendar) && !tasks.some((t) => t.holidayCalendar)) return tasks;
+  const projectOf = makeTaskProjectResolver(projects);
+  return tasks.map((t) => { const cal = projectOf(t)?.holidayCalendar; return cal === t.holidayCalendar ? t : { ...t, holidayCalendar: cal }; });
+}
 
 export const isUrgentTask = (t: TaskItem) => String(t.priority).toLowerCase() === 'urgent';
 

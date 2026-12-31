@@ -15,6 +15,7 @@ import {
   useAlegra, invoicesForProject, sumCop, invoicedCop, receivableCop, BILLING_MILESTONES, PROJECT_SOLD_VALUE, PROJECT_QUOTED_RATE, formatCop,
   invoiceExchangeSplit
 } from './alegraBilling';
+import { formatDate } from '../../../utils/formatters';
 import type { BillingCurrency } from '../types';
 import { todayLocalIso } from '../schedule/scheduleEngine';
 
@@ -70,8 +71,8 @@ export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgeted
   return (
     <section className="bg-white rounded-2xl border border-[#e2e8f0] p-5 space-y-3" aria-label="Facturación del proyecto">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-[#0f172a] flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#501f92]" /> Facturación (Alegra)</h3>
-        <span className="text-[11px] text-[#64748b]">Por el código del proyecto en la factura · valores sin IVA</span>
+        <h3 className="text-sm font-bold text-[#0f172a] flex items-center gap-1.5"><Receipt className="w-4 h-4 text-[#501f92]" /> Facturación de este proyecto</h3>
+        <span className="text-[11px] text-[#64748b]">Facturas de Alegra con el código de este proyecto · sin IVA</span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0]"><span className="block text-[10px] text-[#64748b]">{isFee ? 'Fee mensual' : 'Valor vendido'}</span><strong className="text-[#0f172a]">{value ? formatCop(isFee ? value.monthlyFee || 0 : value.sold) : '—'}</strong></div>
@@ -99,7 +100,7 @@ export const ProjectBillingCard: React.FC<Props> = ({ projectId, isFee, budgeted
                 const late = !inv && m.date < today;
                 return (
                   <tr key={`${m.projectId}-${m.label}`}>
-                    <td className="px-3 py-2 whitespace-nowrap">{m.date}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{formatDate(m.date)}</td>
                     <td className="px-3 py-2">{m.label}</td>
                     <td className="px-3 py-2 text-right font-mono">{formatCop(m.amount)}</td>
                     <td className="px-3 py-2">

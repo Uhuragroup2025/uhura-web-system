@@ -1,6 +1,6 @@
 /**
  * Mi Día por bloques (§44): una tarea «Ahora», las demás en orden en «Después», lo que ya va justo de tiempo en
- * «Empieza pronto» (§50.3) y lo que se puede adelantar en «Si terminas antes». Sin hora exacta: solo orden y duración.
+ * «Empieza pronto» (§50.3) y lo que se puede adelantar en «Si alcanzas» (§62). Sin hora exacta: solo orden y duración.
  *
  * El orden no se decide aquí: llega ya ordenado con la regla de la agenda (vencidas, prioridad, entrega).
  */
@@ -9,6 +9,7 @@ import type { TaskRelation } from '../auth/taskVisibility';
 import { makeTaskComparator, taskScheduleDate } from '../auth/taskVisibility';
 import { priorityRank } from './personalAgenda';
 import { agendaWork } from '../tasks/taskEngine';
+import { isWithClient } from '../tasks/clientWait';
 
 export interface DayBlock {
   task: TaskItem;
@@ -16,25 +17,32 @@ export interface DayBlock {
   kind: 'hacer' | 'revisar';
   /** Horas que la agenda pone hoy (0 si no tiene). */
   hours: number;
+  /** En «Si alcanzas»: el día en que le tocaba. */
+  day?: string;
 }
+
+/** Menos de 15 minutos libres no alcanzan para empezar otra cosa (§62). */
+export const MIN_ROOM_HOURS = 0.25;
 
 export interface DayBlocks {
   now: DayBlock | null;
   next: DayBlock[];
   /** Empieza pronto (§50.3): no es de hoy, pero ya no le alcanza el tiempo antes de su entrega. */
   soon: DayBlock[];
-  /** Caben después de lo de hoy: en ventana pero sin espacio hoy, o de los próximos días. */
+  /** Lo que puede adelantar, solo si el día deja espacio (§62): por prioridad y luego por el día más cercano. */
   ahead: DayBlock[];
   /** Ya entregadas o terminadas hoy: no piden nada más. */
   delivered: TaskItem[];
   /** Horas de «Ahora» y «Después». */
   totalHours: number;
+  /** Horas que le quedan hoy después de «Ahora» y «Después». */
+  freeHours: number;
 }
 
 /** El orden del día, uno solo para Mi Día y para la semana: vencidas, prioridad (Urgente → Baja) y entrega. */
 export function compareForDay(todayIso: string) {
   const byDate = makeTaskComparator(todayIso);
-  const overdue = (t: TaskItem) => { const d = taskScheduleDate(t); return d && d < todayIso && !t.completed ? 0 : 1; };
+  const overdue = (t: TaskItem) => { const d = taskScheduleDate(t); return d && d < todayIso && !t.completed && !isWithClient(t) ? 0 : 1; };
   return (a: TaskItem, b: TaskItem) =>
     Number(Boolean(a.completed)) - Number(Boolean(b.completed)) ||
     overdue(a) - overdue(b) ||
@@ -63,6 +71,10 @@ export function planDayBlocks(
     maxAhead?: number;
     /** ¿No le alcanza el tiempo antes de su entrega? */
     tightOf?: (t: TaskItem) => boolean;
+    /** Horas que le quedan hoy, sin contar lo ya trabajado. Sin este dato, no se limita. */
+    roomHours?: number;
+    /** Día en que la agenda pone la tarea, si no es hoy. */
+    dayOf?: (t: TaskItem) => string | null | undefined;
   }
 ): DayBlocks {
   const toBlock = (task: TaskItem): DayBlock => {
@@ -97,7 +109,16 @@ export function planDayBlocks(
   const later = [...spare, ...upcoming.filter((t) => !seen.has(t.id) && !isBlockedTask(t)).map(toBlock)];
   const tight = (b: DayBlock) => Boolean(opts.tightOf?.(b.task));
   const soon = later.filter(tight);
-  const ahead = later.filter((b) => !tight(b)).slice(0, opts.maxAhead ?? 3);
+  const totalHours = Number(must.reduce((s, b) => s + b.hours, 0).toFixed(1));
+  const freeHours = Math.max(0, (opts.roomHours ?? Infinity) - totalHours);
+  // La misma regla de todo ECO: primero la prioridad. A igual prioridad (todas nacen en Media), lo del día más cercano
+  const ahead = freeHours < MIN_ROOM_HOURS ? [] : later
+    .filter((b) => !tight(b))
+    .map((b) => ({ ...b, day: opts.dayOf?.(b.task) || b.task.scheduledDate?.slice(0, 10) || taskScheduleDate(b.task) || undefined }))
+    .sort((a, b) =>
+      priorityRank(String(a.task.priority || '')) - priorityRank(String(b.task.priority || '')) ||
+      (a.day || '9999').localeCompare(b.day || '9999'))
+    .slice(0, opts.maxAhead ?? 3);
 
   return {
     now: must[0] || null,
@@ -105,7 +126,8 @@ export function planDayBlocks(
     soon,
     ahead,
     delivered,
-    totalHours: Number(must.reduce((s, b) => s + b.hours, 0).toFixed(1))
+    totalHours,
+    freeHours
   };
 }
 
@@ -114,7 +136,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00
 /** «Vencida hace 3 días», «Entrega hoy», «Entrega mañana» o la fecha. */
 export function dueLabel(t: TaskItem, todayIso: string, format: (iso: string) => string): { text: string; tone: 'late' | 'today' | 'later' } | null {
   const due = taskScheduleDate(t);
-  if (!due) return null;
+  if (!due || isWithClient(t)) return null; // ya no depende del equipo (§70)
   const d = daysBetween(todayIso, due);
   if (d < 0) return { text: `Vencida hace ${-d} día${d === -1 ? '' : 's'}`, tone: 'late' };
   if (d === 0) return { text: 'Entrega hoy', tone: 'today' };

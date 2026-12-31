@@ -605,7 +605,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
                           </label>
                         </div>
                         <p className="text-[10.5px] text-[#64748b]">
-                          Cada mes de la vigencia es un ciclo con la bolsa mensual de horas y roles del alcance. La fecha de inicio se define al «Iniciar proyecto».
+                          Cada mes de la vigencia es un ciclo con la bolsa mensual de horas y roles del alcance. La fecha de inicio se define al preparar el primer mes.
                         </p>
                       </div>
                     )}
@@ -688,7 +688,7 @@ export const ConvertOpportunityModal: React.FC<ConvertOpportunityModalProps> = (
               <Calendar className="w-3.5 h-3.5" />
               ¿Y las fechas?
               <span role="tooltip" className="pointer-events-none absolute bottom-full left-0 mb-2 w-80 rounded-xl bg-[#0f172a] p-3 text-[11px] font-normal leading-snug text-white shadow-lg opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity z-20">
-                Las fechas no se definen aquí: cada proyecto nace <strong>Por iniciar</strong> y el líder fija el arranque con «Iniciar proyecto», donde ECO calcula la entrega con las semanas del alcance y las rondas de ajuste. La formalización (RUT) se gestiona en la ficha del Cliente y no bloquea el proyecto.
+                Las fechas no se definen aquí: cada proyecto nace <strong>Por iniciar</strong> y el líder fija el arranque con «Iniciar proyecto» (en un fee, preparando el primer mes), donde ECO calcula la entrega con las semanas del alcance y las rondas de ajuste. La formalización (RUT) se gestiona en la ficha del Cliente y no bloquea el proyecto.
               </span>
             </span>
             <button

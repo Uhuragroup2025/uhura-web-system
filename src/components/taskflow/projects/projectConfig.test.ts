@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyProjectConfig, configDraftOf, configProblems, contractMonthsBetween, soldHoursOf } from './projectConfig';
+import { applyProjectConfig, configDraftOf, configProblems, contractMonthsBetween, soldHoursOf, totalValueOf, withProjectType } from './projectConfig';
 import { buildFeeCycles } from '../schedule/feeCycles';
 import type { ProjectSummaryItem } from '../types';
 
@@ -63,10 +63,37 @@ assert.deepEqual(hoursBy(change(oct, '2026-12-10', '70')), [42, 60, 60, 70, 70, 
 assert.deepEqual(hoursBy(change(running, '2026-09-15', '60')), [60, 60, 60, 60, 60, 60]);
 assert.deepEqual(hoursBy(change(running, '2027-04-01', '60')), [42, 42, 42, 42, 42, 42]);
 assert.equal(save(fee, { rollover: 'carry_over' }).rolloverPolicy, 'carry_over');
-assert.equal(save({ ...fee, contractStartDate: null, contractEndDate: null, startDate: '2027-01-01', endDate: '2027-06-30' } as ProjectSummaryItem, { endDate: '2027-12-31' }, false).contractMonths, 12);
+assert.equal(save({ ...fee, contractStartDate: null, contractEndDate: null, startDate: '2027-01-01', endDate: '2027-06-30' } as ProjectSummaryItem, { months: 12 }, false).contractMonths, 12);
 // De proyecto único a fee, ya iniciado: queda con contrato
 const toFee = save(base, { isFee: true });
 assert.deepEqual([toFee.projectType, toFee.contractMonths, toFee.contractStartDate], ['fee_monthly', 2, '2026-11-03']);
+
+// Fee: se escribe la mensualidad y se guarda el contrato completo (§56.4)
+const feeDraft = (x: ProjectSummaryItem) => configDraftOf(x, { responsibles: ['P'], soldValue: 57_000_000 });
+const feeSave = (x: ProjectSummaryItem, patch: object, started: boolean) => { const i = feeDraft(x); return applyProjectConfig(x, { ...i, ...patch }, i, { started }); };
+const six = { ...fee, contractMonths: 6, contractEndDate: '2027-02-28' } as ProjectSummaryItem;
+assert.deepEqual([feeDraft(six).months, feeDraft(six).value], [6, 9_500_000]);
+assert.equal(feeSave(six, {}, true).soldValueCOP, undefined);
+assert.equal(feeSave(six, { value: 10_000_000 }, true).soldValueCOP, 60_000_000);
+// Un valor que no se divide exacto no cambia por abrir y guardar
+assert.equal(feeSave({ ...six, soldValueCOP: 10_000_001 } as ProjectSummaryItem, { name: 'Otro' }, true).soldValueCOP, 10_000_001);
+// Sin iniciar: cambiar los meses mueve el fin y el valor del contrato
+const longer = feeSave({ ...six, contractStartDate: null, contractEndDate: null, startDate: '2027-01-01', endDate: undefined } as ProjectSummaryItem, { months: 12 }, false);
+assert.deepEqual([longer.contractMonths, longer.endDate, longer.soldValueCOP], [12, '2027-12-31', 114_000_000]);
+// Cambiar de tipo conserva el total
+assert.equal(withProjectType(feeDraft(six), false).value, 57_000_000);
+assert.equal(totalValueOf(withProjectType(withProjectType(feeDraft(six), false), true)), 57_000_000);
+
+// Horas por rol (§56.2): salen del alcance; solo mandan si alguien las cambia, y no pasan las vendidas
+assert.deepEqual(draft(base).roleRows.map((r) => [r.role, r.hours]), [['x', '108']]);
+assert.equal(save(base, {}).roleBudgets, undefined);
+assert.equal(save(base, { roleRows: [{ key: 'a', role: 'Front-End Dev', hours: '40' }] }).roleBudgets![0].quotedHours, 40);
+assert.equal(configProblems({ ...draft(base), hours: '50' }, draft(base)).length, 1);
+assert.equal(configProblems({ ...draft(base), roleRows: [{ key: 'a', role: '', hours: '4' }] }, draft(base)).length, 1);
+
+// Carpeta: si no tenía, no frena; si se escribe mal, sí
+assert.equal(configProblems({ ...draft(base), driveFolderUrl: 'carpeta' }, draft(base)).length, 1);
+assert.equal(save(base, { driveFolderUrl: 'https://drive.google.com/x' }).driveFolderUrl, 'https://drive.google.com/x');
 
 // No facturables, festivos e interno
 const nb = save(base, { nonBillableRows: [{ key: 'a', role: 'Product Lead', hours: '6' }], holidayCalendar: 'MX' });

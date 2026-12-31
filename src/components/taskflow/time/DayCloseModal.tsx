@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Flame, Plus, CheckCircle2 } from 'lucide-react';
+import { durationLabel, type TeamMeeting } from '../meetings/teamMeetings';
 import type { TaskItem, TimeLog } from '../types';
 import { useMascotImage } from '../mascot/ecoMascot';
 import { formatWorkedTime } from '../../../utils/formatters';
@@ -11,7 +12,7 @@ import { STREAK_MIN_RATIO, streakLabel } from './dayStreak';
  * Muestra lo registrado hoy por tarea, sugiere las tareas de hoy que no tienen tiempo (sin
  * inventar horas: «Cargar» abre el registro manual con la tarea elegida) y al confirmar marca
  * el día como cerrado. La racha se calcula con las horas reales (dayStreak.ts).
- * Misma estructura visual que «Cargar horas» y «Registrar tiempo».
+ * Misma estructura visual que «Cargar horas».
  */
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   onClose: () => void;
   todayLabel: string;
   todayLogs: TimeLog[];
+  /** Lo que entregó o terminó hoy: lo primero que ve (§66.3). */
+  doneTasks?: TaskItem[];
   suggestedTasks: TaskItem[];
   loggedHours: number;
   targetDayHours: number;
@@ -28,6 +31,13 @@ interface Props {
   todayIsWorkday?: boolean;
   alreadyClosed: boolean;
   onAddTime: (taskId?: string) => void;
+  /** Reuniones de hoy sin tiempo registrado (§56.7): no están en Mi Día, así que se registran aquí. */
+  meetings?: TeamMeeting[];
+  onLogMeeting?: (m: TeamMeeting) => void;
+  /** «No fui»: sale de su día (§63.8). */
+  onMissedMeeting?: (m: TeamMeeting) => void;
+  /** Duró otra cosa: abre «Cargar horas» con la reunión elegida. */
+  onAdjustMeeting?: (m: TeamMeeting) => void;
   onConfirm: () => void;
 }
 
@@ -36,6 +46,7 @@ export const DayCloseModal: React.FC<Props> = ({
   onClose,
   todayLabel,
   todayLogs,
+  doneTasks = [],
   suggestedTasks,
   loggedHours,
   targetDayHours,
@@ -44,6 +55,10 @@ export const DayCloseModal: React.FC<Props> = ({
   todayIsWorkday = true,
   alreadyClosed,
   onAddTime,
+  meetings = [],
+  onLogMeeting,
+  onMissedMeeting,
+  onAdjustMeeting,
   onConfirm
 }) => {
   const ratio = targetDayHours > 0 ? loggedHours / targetDayHours : 0;
@@ -112,6 +127,20 @@ export const DayCloseModal: React.FC<Props> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+          {doneTasks.length > 0 && (
+            <section aria-labelledby="day-close-done" data-testid="day-close-done">
+              <h4 id="day-close-done" className="text-lg font-semibold text-[#0f172a]">Hoy terminaste {doneTasks.length === 1 ? '1 tarea' : `${doneTasks.length} tareas`}</h4>
+              <ul className="mt-2 space-y-1.5">
+                {doneTasks.map((t) => (
+                  <li key={t.id} className="flex items-start gap-2 text-sm text-[#334155]">
+                    <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-[#15803d]" aria-hidden="true" />
+                    <span className="min-w-0">{t.title}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* ECO + progreso + racha */}
           <div className="flex items-center gap-3">
             <img src={ecoImg} alt="" className="w-16 h-16 object-contain shrink-0" />
@@ -157,10 +186,10 @@ export const DayCloseModal: React.FC<Props> = ({
 
           {/* Lo registrado hoy */}
           <div>
-            <h4 className="font-bold text-xs text-[#0f172a] mb-2">Lo que registraste hoy</h4>
+            <h4 className="font-bold text-xs text-[#0f172a] mb-2">Lo que cargaste hoy</h4>
             {rows.length === 0 ? (
               <p className="text-xs text-[#94a3b8] py-3 px-3 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-center">
-                Aún no hay tiempo registrado hoy.
+                Aún no has cargado horas hoy.
               </p>
             ) : (
               <ul className="divide-y divide-[#f1f5f9] rounded-xl border border-[#e2e8f0] overflow-hidden">
@@ -176,6 +205,34 @@ export const DayCloseModal: React.FC<Props> = ({
               </ul>
             )}
           </div>
+
+          {meetings.length > 0 && onLogMeeting && (
+            <div>
+              <h4 className="font-bold text-xs text-[#0f172a] mb-2">Tus reuniones de hoy</h4>
+              <ul className="space-y-1.5">
+                {meetings.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] text-xs">
+                    <p className="font-semibold text-[#0f172a] min-w-0 flex-1 basis-40">{m.title}</p>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {onMissedMeeting && (
+                        <button type="button" onClick={() => onMissedMeeting(m)} className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-[#475569] hover:bg-white cursor-pointer">
+                          No fui
+                        </button>
+                      )}
+                      {onAdjustMeeting && (
+                        <button type="button" onClick={() => onAdjustMeeting(m)} className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-[#475569] hover:bg-white cursor-pointer">
+                          Duró otro tiempo
+                        </button>
+                      )}
+                      <button type="button" onClick={() => onLogMeeting(m)} className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-[#501f92] bg-white hover:bg-[#f5f3ff] border border-[#e9d5ff] cursor-pointer">
+                        Cargar {durationLabel(m.durationMinutes)}
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Tareas de hoy sin tiempo */}
           {suggestedTasks.length > 0 && (
@@ -210,7 +267,7 @@ export const DayCloseModal: React.FC<Props> = ({
             className="px-3 py-2.5 rounded-xl text-xs font-semibold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer transition-colors inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            Agregar tiempo
+            Cargar horas
           </button>
           <button
             type="button"

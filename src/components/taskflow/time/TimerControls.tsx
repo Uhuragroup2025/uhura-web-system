@@ -3,7 +3,7 @@ import { Play, Pause, Square, Clock } from 'lucide-react';
 
 /**
  * Controles del timer, iguales en toda ECO (10 Nov 2026, ronda 2):
- * - Detenido: ▶ Iniciar y 🕒 Cargar tiempo manual.
+ * - Detenido: ▶ Iniciar y 🕒 Cargar horas.
  * - Corriendo: punto rojo que parpadea (está grabando), ⏸ Pausar / ▶ Reanudar y ⏹ Detener.
  * Solo íconos, sin textos ni contadores en cero: el nombre de cada acción va en el
  * tooltip y en aria-label. El tiempo transcurrido se ve en el timer del encabezado.
@@ -65,7 +65,7 @@ export const TimerControls: React.FC<Props> = ({
             </Tip>
           )}
           {onStop && (
-            <Tip label="Detener y registrar tiempo">
+            <Tip label="Detener y cargar horas">
               <button
                 type="button"
                 onClick={onStop}
@@ -90,11 +90,11 @@ export const TimerControls: React.FC<Props> = ({
         </Tip>
       )}
       {onManualLog && (
-        <Tip label="Cargar tiempo manual">
+        <Tip label="Cargar horas">
           <button
             type="button"
             onClick={onManualLog}
-            aria-label="Cargar tiempo manual"
+            aria-label="Cargar horas"
             className={`${base} bg-white hover:bg-[#f8fafc] border-[#e2e8f0] hover:border-[#8a4dff]/40 text-[#501f92]`}
           >
             <Clock className={icon} />

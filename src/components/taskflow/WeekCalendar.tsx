@@ -1,13 +1,36 @@
 import React from 'react';
-import { PartyPopper, Plane } from 'lucide-react';
+import { CalendarClock, Check, PartyPopper, Plane } from 'lucide-react';
 import type { TaskItem } from './types';
 import type { WeekItem } from './schedule/weekPlan';
 import { dueLabel } from './schedule/dayBlocks';
 import { formatWorkedTime } from '../../utils/formatters';
 import type { Tone } from './TaskLook';
 import { DropDay, TaskBlock, type MoveApi } from './MoveTask';
+import { timeLabel } from './meetings/teamMeetings';
+
+/** Una reunión del calendario en su día (§63.3). No se mueve en ECO: se cambia en Google Calendar. */
+export interface DayMeeting { id: string; title: string; time?: string; hours: number; logged?: boolean; open?: () => void }
+
+export const MeetingBlock: React.FC<{ meeting: DayMeeting; small?: boolean; style?: React.CSSProperties; className?: string }> = ({ meeting: m, small, style, className = '' }) => {
+  const body = (
+    <>
+      <span className="flex items-center gap-2 text-xs font-semibold text-[#475569]">
+        {m.logged ? <Check className="w-4 h-4 shrink-0" aria-label="Registrada" /> : <CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />}
+        <span className="flex-1">{m.time ? timeLabel(m.time) : 'Reunión'}</span>
+        <span>{formatWorkedTime(m.hours)}</span>
+      </span>
+      <span className={`block font-medium leading-snug text-[#334155] ${small ? 'text-xs' : 'text-sm'}`}>{m.title}</span>
+    </>
+  );
+  const look = `w-full rounded-xl ${small ? 'p-2' : 'p-2.5'} flex flex-col gap-1 text-left bg-white border border-[#e2e8f0] ${m.logged ? 'opacity-75' : ''} ${className}`;
+  return m.open
+    ? <button type="button" data-meeting={m.id} onClick={m.open} style={style} className={`${look} cursor-pointer hover:border-[#c4b5fd]`}>{body}</button>
+    : <div data-meeting={m.id} style={style} className={look}>{body}</div>;
+};
 
 export interface WeekDay {
+  /** Del calendario conectado, por hora. */
+  meetings?: DayMeeting[];
   iso: string;
   name: string;
   num: number;
@@ -22,6 +45,8 @@ export interface WeekDay {
   /** Ya no cabe más trabajo (80 % de la jornada). */
   full: boolean;
   holiday: boolean;
+  /** Festivo que se trabaja solo para estos clientes (§72.2). */
+  holidayFor?: string;
   /** Todo el día sin jornada: festivo, vacaciones o permiso. */
   absent: boolean;
 }
@@ -34,12 +59,14 @@ const height = (hours: number) => ({ '--h': `${Math.round(hours * PX_PER_HOUR)}p
 export const dayStatus = (d: WeekDay, todayIso: string) =>
   d.absent
     ? ''
+    : d.holidayFor && d.iso >= todayIso && !(d.over > 0)
+    ? `${formatWorkedTime(d.plan)} · Festivo, solo ${d.holidayFor}`
     : d.iso < todayIso
-    ? (d.done > 0 ? `${formatWorkedTime(d.done)} registradas` : 'Sin registro')
+    ? (d.done > 0 ? `${formatWorkedTime(d.done)} cargadas` : 'Sin horas')
     : d.over > 0
     ? `${formatWorkedTime(d.over)} de más`
     : d.iso === todayIso && d.done * 60 >= 1
-    ? [d.pending > 0.05 && `${formatWorkedTime(d.pending)} por hacer`, `${formatWorkedTime(d.done)} registradas`].filter(Boolean).join(', ')
+    ? [d.pending > 0.05 && `${formatWorkedTime(d.pending)} por hacer`, `${formatWorkedTime(d.done)} cargadas`].filter(Boolean).join(', ')
     : d.plan > 0
     ? `${formatWorkedTime(d.plan)}${d.full ? ', lleno' : ''}`
     : 'Sin tareas';
@@ -81,6 +108,8 @@ export const WeekCalendar: React.FC<{
               {d.holiday ? 'Festivo' : 'No disponible'}
             </div>
           )}
+
+          {d.meetings?.map((m) => <MeetingBlock key={m.id} meeting={m} style={height(m.hours)} className="lg:min-h-[var(--h)]" />)}
 
           {d.items.map((x) => {
             const lateNote = x.done ? null : lateNoteOf(x.id, d.iso);

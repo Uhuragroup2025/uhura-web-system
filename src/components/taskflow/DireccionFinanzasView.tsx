@@ -783,7 +783,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
           <p className="text-[10.5px] text-[#94a3b8]">Facturado sin IVA; anuladas no cuentan y las notas crédito restan. Las comisiones se liquidan sobre lo facturado.</p>
         </div>
 
-        {/* MARGEN AGREGADO (§34.33): facturado − costo de las horas registradas. Sin costo por persona. */}
+        {/* MARGEN AGREGADO (§34.33): facturado − costo de las horas cargadas. Sin costo por persona. */}
         <div data-tour="finanzas-margen" className="p-3.5 sm:p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] space-y-2" aria-label="Margen agregado">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-[#0f172a] flex items-center gap-2 flex-wrap">Margen agregado por proyecto (desde que ECO está en uso)
@@ -821,7 +821,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
             </p>
           )}
           <p className="text-[10.5px] text-[#94a3b8]">
-            Margen = facturado sin IVA − costo de las horas registradas. Lo facturado en USD o MXN se valora a la tasa con la que se cotizó; la diferencia frente a la tasa de la factura se muestra aparte. El costo de cada hora sale del salario que Administración registra en la ficha de la persona (÷ 150 h); aquí no se muestra el costo de nadie. «Sin costos»: todavía no hay salarios registrados para quienes trabajaron en el proyecto. «Parcial»: algunas horas aún no tienen costo.
+            Margen = facturado sin IVA − costo de las horas cargadas. Lo facturado en USD o MXN se valora a la tasa con la que se cotizó; la diferencia frente a la tasa de la factura se muestra aparte. El costo de cada hora sale del salario que Administración registra en la ficha de la persona (÷ 150 h); aquí no se muestra el costo de nadie. «Sin costos»: todavía no hay salarios registrados para quienes trabajaron en el proyecto. «Parcial»: algunas horas aún no tienen costo.
           </p>
         </div>
 
@@ -839,7 +839,7 @@ export const DireccionFinanzasView: React.FC<DireccionFinanzasViewProps> = ({
             </p>
           ))}
           {coverageAreas.length === 0 ? (
-            <p className="text-[11px] text-[#64748b]">En estos meses ningún líder registró horas en tareas de otro rol.</p>
+            <p className="text-[11px] text-[#64748b]">En estos meses ningún líder cargó horas en tareas de otro rol.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">

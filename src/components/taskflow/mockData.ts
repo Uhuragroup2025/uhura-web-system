@@ -293,6 +293,8 @@ function seedTask(p: SeedProject, t: {
   description?: string;
   /** «Se habilita cuando termine…» */
   dependsOn?: string[];
+  /** «Todo el mes»: una parte cada día y se repite el mes siguiente. */
+  wholeMonth?: boolean;
 }): TaskItem {
   const done = t.status === 'Done';
   const logs = (t.logs || []).map(([who, h, d]) => seedLog(t.id, p, t.title, who, h, d));
@@ -341,6 +343,8 @@ function seedTask(p: SeedProject, t: {
     timeLogs: logs,
     dependsOnTaskIds: t.dependsOn,
     dependencyTaskId: t.dependsOn?.[0],
+    spreadEvenly: t.wholeMonth,
+    repeatsMonthly: t.wholeMonth,
     tags: []
   } as TaskItem;
 }
@@ -362,7 +366,14 @@ const battsaverTasks: TaskItem[] = [
   seedTask(SEED_BATT, { id: 't-bs-2', title: 'Mapa del sitio y flujo de compra', role: 'Product Lead', who: P.paola, hours: 8, start: '2026-11-04', due: '2026-11-06', status: 'Done', frente: 'Arquitectura de la tienda aprobada', deliverableId: 'del-batt-1', logs: [[P.paola, 5, '2026-11-04'], [P.paola, 3, '2026-11-05']] }),
   // Entregable 2 · Diseño de la tienda aprobado por el cliente (en curso)
   seedTask(SEED_BATT, { id: 't-bs-3', title: 'Wireframes y flujo de checkout', role: 'Digital Designer', who: P.laura, hours: 12, start: '2026-11-09', due: '2026-11-12', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 10, '2026-11-11'], [P.oscar, 2, '2026-11-12']] }),
-  seedTask(SEED_BATT, { id: 't-bs-4', title: 'UI kit y vistas en Figma', role: 'Digital Designer', who: P.laura, hours: 16, start: '2026-11-13', due: '2026-11-20', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 6, '2026-11-17'], [P.paola, 1.5, '2026-11-18'], [P.laura, 8, '2026-11-19']] }),
+  // Devuelta dos veces, para ver «Ajustes» en la tarea y en el proyecto (§65)
+  {
+    ...seedTask(SEED_BATT, { id: 't-bs-4', title: 'UI kit y vistas en Figma', role: 'Digital Designer', who: P.laura, hours: 16, start: '2026-11-13', due: '2026-11-20', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.laura, 6, '2026-11-17'], [P.paola, 1.5, '2026-11-18'], [P.laura, 8, '2026-11-19']] }),
+    reworks: [
+      { id: 'rwk-bs-4-1', taskId: 't-bs-4', origin: 'internal', roundNumber: 0, reason: 'Faltan los estados de error del formulario.', requestedBy: 'Paola Monsalve', date: '2026-11-19', estimatedHours: 2, loggedBefore: 11 },
+      { id: 'rwk-bs-4-2', taskId: 't-bs-4', origin: 'client', roundNumber: 1, reason: 'Pide el menú con las categorías a la vista.', requestedBy: 'Paola Monsalve', date: '2026-11-20', estimatedHours: 2, loggedBefore: 13.5 }
+    ]
+  },
   seedTask(SEED_BATT, { id: 't-bs-5', title: 'Banners y piezas gráficas de la tienda', role: 'Creative Designer', who: P.saraLagos, hours: 10, start: '2026-11-19', due: '2026-11-24', status: 'Done', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2', logs: [[P.saraLagos, 9, '2026-11-24']] }),
   seedTask(SEED_BATT, { id: 't-bs-6', title: 'Prototipo navegable y QA interno', role: 'Digital Designer', who: P.laura, hours: 6, start: D(0), due: D(1), status: 'To Do', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2' }),
   seedTask(SEED_BATT, { id: 't-bs-12', title: 'Ajustes del diseño tras la revisión del cliente', role: 'Digital Designer', who: P.laura, hours: 8, start: D(3), due: D(4), status: 'To Do', frente: 'Diseño de la tienda aprobado', deliverableId: 'del-batt-2' }),
@@ -374,7 +385,14 @@ const battsaverTasks: TaskItem[] = [
   seedTask(SEED_BATT, { id: 't-bs-10', title: 'QA de compra de punta a punta', role: 'Product Lead', who: P.catalina, hours: 4, start: '2026-12-11', due: '2026-12-11', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
   seedTask(SEED_BATT, { id: 't-bs-11', title: 'Salida a producción y capacitación', role: 'Product Lead', who: P.paola, hours: 6, start: '2026-12-17', due: '2026-12-18', status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
   // Sin responsable: se ve en la semana del equipo para probar cómo se asigna arrastrando (§48.2)
-  seedTask(SEED_BATT, { id: 't-bs-13', title: 'Textos de la página de envíos', role: 'Content Creator', hours: 3, start: D(1), due: D(3), status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' })
+  seedTask(SEED_BATT, { id: 't-bs-13', title: 'Textos de la página de envíos', role: 'Content Creator', hours: 3, start: D(1), due: D(3), status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4' }),
+  // Lista para «Enviar al cliente» (§70): entregada a tiempo, y otra depende de ella
+  {
+    ...seedTask(SEED_BATT, { id: 't-bs-14', title: 'Diseño del correo de compra', role: 'Digital Designer', who: P.laura, hours: 3, start: D(-2), due: D(-1), status: 'In Progress', frente: 'Tienda publicada', deliverableId: 'del-batt-4', logs: [[P.laura, 3, D(-1)]] }),
+    status: 'Review',
+    deliverables: [{ id: 'del-bs-14', taskId: 't-bs-14', title: 'Diseño del correo de compra', notes: 'Correo de confirmación en escritorio y celular.', submittedAt: D(-1), submittedIso: `${D(-1)}T16:00:00-05:00`, submittedBy: P.laura.name, status: 'submitted' }]
+  },
+  seedTask(SEED_BATT, { id: 't-bs-15', title: 'Montar el correo de compra', role: 'Front-End Dev', who: P.oscar, hours: 2, start: D(5), due: D(6), status: 'To Do', frente: 'Tienda publicada', deliverableId: 'del-batt-4', dependsOn: ['t-bs-14'] })
 ];
 
 // 2) Fee mensual: septiembre y octubre cerrados, noviembre en curso. Cada mes se publica la parrilla
@@ -396,6 +414,7 @@ const feeMonth = (key: string, rows: FeeRow[]) => rows.map(([slug, title, who, h
     logs: executed > 0 ? [[who, executed, due]] : []
   }));
 const yamNov = (t: Omit<Parameters<typeof seedTask>[1], 'cycleKey'>) => seedTask(SEED_YAM, { ...t, cycleKey: '2026-11' });
+const yamDec = (t: Omit<Parameters<typeof seedTask>[1], 'cycleKey'>) => seedTask(SEED_YAM, { ...t, cycleKey: '2026-12' });
 const yamahaFeeTasks: TaskItem[] = [
   ...feeMonth('2026-09', [
     ['plan', 'Planeación de la parrilla', P.nayeliz, 4, '2026-09-01', '2026-09-03', 'Done', 4],
@@ -422,14 +441,60 @@ const yamahaFeeTasks: TaskItem[] = [
   yamNov({ id: 't-yam-reporte-2026-11', title: 'Reporte y comité del mes', role: 'Product Lead', who: P.paola, hours: 2, start: '2026-11-30', due: '2026-11-30', status: 'To Do', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla' }),
   // Entregable · Campaña de Navidad al aire (cascada: banners → landing → pauta)
   yamNov({ id: 't-yam-nav-copys', title: 'Copys de la campaña de Navidad', role: 'Content Creator', who: P.esmeralda, hours: 3, start: '2026-11-23', due: '2026-11-24', status: 'Done', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', logs: [[P.esmeralda, 2, '2026-11-23'], [P.esmeralda, 1, '2026-11-24']] }),
-  yamNov({ id: 't-yam-nav-banners', title: 'Banners de la campaña de Navidad', role: 'Digital Designer', who: P.laura, hours: 6, start: D(-1), due: D(0), status: 'In Progress', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', logs: [[P.laura, 2, D(-1)]] }),
-  yamNov({ id: 't-yam-nav-landing', title: 'Montar la landing de Navidad', role: 'Front-End Dev', who: P.oscar, hours: 4, start: D(1), due: D(1), status: 'To Do', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-banners'] }),
-  yamNov({ id: 't-yam-nav-pauta', title: 'Prender la pauta de Navidad', role: 'Community Manager', who: P.saraRivera, hours: 3, start: D(2), due: D(2), status: 'To Do', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-landing', 't-yam-nav-banners'] }),
+  yamDec({ id: 't-yam-nav-banners', title: 'Banners de la campaña de Navidad', role: 'Digital Designer', who: P.laura, hours: 6, start: D(-1), due: D(0), status: 'In Progress', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', logs: [[P.laura, 2, D(-1)]] }),
+  yamDec({ id: 't-yam-nav-landing', title: 'Montar la landing de Navidad', role: 'Front-End Dev', who: P.oscar, hours: 4, start: D(1), due: D(1), status: 'To Do', priority: 'High', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-banners'] }),
+  yamDec({ id: 't-yam-nav-pauta', title: 'Prender la pauta de Navidad', role: 'Community Manager', who: P.saraRivera, hours: 3, start: D(2), due: D(2), status: 'To Do', frente: 'Campaña de Navidad al aire', deliverableId: 'del-yam-navidad', dependsOn: ['t-yam-nav-landing', 't-yam-nav-banners'] }),
   // Entregable · Ajustes y solicitudes del mes (lo suelto, para que cuente sin mezclarse)
-  yamNov({ id: 't-yam-ajustes-2026-11', title: 'Ajustes de piezas pedidos por el cliente', role: 'Creative Designer', who: P.saraLagos, hours: 2, start: '2026-11-24', due: '2026-11-25', status: 'Done', frente: 'Ajustes y solicitudes del mes', deliverableId: 'del-yam-ajustes', logs: [[P.saraLagos, 2, '2026-11-25']] })
+  yamNov({ id: 't-yam-ajustes-2026-11', title: 'Ajustes de piezas pedidos por el cliente', role: 'Creative Designer', who: P.saraLagos, hours: 2, start: '2026-11-24', due: '2026-11-25', status: 'Done', frente: 'Ajustes y solicitudes del mes', deliverableId: 'del-yam-ajustes', logs: [[P.saraLagos, 2, '2026-11-25']] }),
+  // Diciembre (en curso): la parrilla otra vez y la campaña de Navidad de arriba
+  yamDec({ id: 't-yam-plan-2026-12', title: 'Planeación de la parrilla', role: 'Digital Content Specialist', who: P.nayeliz, hours: 3, start: '2026-12-01', due: '2026-12-02', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.nayeliz, 3, '2026-12-02']] }),
+  yamDec({ id: 't-yam-copys-2026-12', title: 'Copys de la parrilla', role: 'Content Creator', who: P.esmeralda, hours: 6, start: '2026-12-03', due: '2026-12-09', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', logs: [[P.esmeralda, 6, '2026-12-09']] }),
+  yamDec({ id: 't-yam-piezas-2026-12', title: 'Diseño de piezas de la parrilla', role: 'Creative Designer', who: P.juanCamilo, hours: 10, start: '2026-12-10', due: '2026-12-16', status: 'Done', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', dependsOn: ['t-yam-copys-2026-12'], logs: [[P.juanCamilo, 10, '2026-12-16']] }),
+  yamDec({ id: 't-yam-comunidad-2026-12', title: 'Publicación y comunidad', role: 'Community Manager', who: P.saraRivera, hours: 5, start: '2026-12-01', due: D(2), status: 'In Progress', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', wholeMonth: true, logs: [[P.saraRivera, 1, '2026-12-11'], [P.saraRivera, 1, '2026-12-28']] }),
+  // «Publicación» y «Revisión» son de todo el mes: una parte cada día (§48.7). «Revisión» no tiene persona, para probar cómo se asigna
+  yamDec({ id: 't-yam-pauta-2026-12', title: 'Revisión diaria de la pauta', role: 'Trafficker Media', hours: 3, start: D(0), due: D(2), status: 'To Do', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla', wholeMonth: true }),
+  yamDec({ id: 't-yam-reporte-2026-12', title: 'Reporte y comité del mes', role: 'Product Lead', who: P.paola, hours: 2, start: '2026-12-30', due: '2026-12-31', status: 'To Do', frente: 'Parrilla del mes publicada', deliverableId: 'del-yam-parrilla' })
 ];
 
-export const initialTasks: TaskItem[] = [...battsaverTasks, ...yamahaFeeTasks];
+// 3) Proyecto interno por meses: lo que sí es una tarea (cursos, retos). Las reuniones van aparte (§56.7)
+const SEED_RITUALES: SeedProject = { id: 'prj-uhu-5', name: 'Rituales del equipo', clientName: 'UHURA Group', projectType: 'fee_monthly' };
+const internalTasks: TaskItem[] = ([
+  ['reto', 'Reto de innovación de diciembre', 'Product Lead', P.paola, 3, '2026-12-10', '2026-12-17'],
+  ['curso', 'Curso de Shopify', 'Front-End Dev', P.oscar, 4, '2026-12-14', '2026-12-18'],
+  // Próximos días de Paola, para probar «Si alcanzas» en Mi Día (§62)
+  ['ideas', 'Ideas para el reto de enero', 'Product Lead', P.paola, 2, D(1), D(1), 'To Do'],
+  ['agenda', 'Agenda de la capacitación de enero', 'Product Lead', P.paola, 1.5, D(3), D(4), 'To Do']
+] as [string, string, string, SeedPerson, number, string, string, 'To Do'?][]).map(([slug, title, role, who, hours, start, due, open]) => ({
+  ...seedTask(SEED_RITUALES, { id: `t-rit-${slug}`, title, role, who, hours, start, due, status: open || 'Done', frente: 'Diciembre 2026', deliverableId: 'del-uhu-2026-12', cycleKey: '2026-12', logs: open ? [] : [[who, hours, due]] }),
+  categoryType: 'internal' as const,
+  repeatsMonthly: slug === 'reto'
+}));
+
+// Una tarea que depende de otra que llegó tarde, y horas apartadas para ajustes (§64): 12 h, 8 para hacerla y 4 para ajustes
+const guideSeed = { frente: 'Diciembre 2026', deliverableId: 'del-uhu-2026-12', cycleKey: '2026-12' };
+const delayTasks: TaskItem[] = [
+  {
+    ...seedTask(SEED_RITUALES, { ...guideSeed, id: 't-rit-textos', title: 'Textos de la guía de bienvenida', role: 'Content Creator', who: P.esmeralda, hours: 4, start: D(-4), due: D(-2), status: 'Done', logs: [[P.esmeralda, 4, D(0)]] }),
+    completedAt: `${D(0)}T09:00:00-05:00`, categoryType: 'internal'
+  },
+  {
+    ...seedTask(SEED_RITUALES, { ...guideSeed, id: 't-rit-diseno', title: 'Diseño de la guía de bienvenida', role: 'Creative Designer', who: P.juanCamilo, hours: 12, start: D(-1), due: D(3), status: 'To Do', dependsOn: ['t-rit-textos'] }),
+    adjustmentReserveHours: 4, categoryType: 'internal',
+    reviewers: [{ name: P.relacionClientes.name, initials: P.relacionClientes.initials, avatarBg: P.relacionClientes.avatarBg, role: P.relacionClientes.role }], reviewersManual: true
+  },
+  // Entregada a tiempo y sin aprobar: al aprobarla hoy, el atraso es de la revisión (§64.2)
+  {
+    ...seedTask(SEED_RITUALES, { ...guideSeed, id: 't-rit-correo', title: 'Correo de bienvenida', role: 'Content Creator', who: P.esmeralda, hours: 2, start: D(-4), due: D(-2), status: 'In Progress', logs: [[P.esmeralda, 2, D(-3)]] }),
+    status: 'Review', categoryType: 'internal',
+    deliverables: [{ id: 'del-rit-correo', taskId: 't-rit-correo', title: 'Correo de bienvenida', notes: 'Texto final del correo.', submittedAt: D(-3), submittedIso: `${D(-3)}T16:00:00-05:00`, submittedBy: P.esmeralda.name, status: 'submitted' }]
+  },
+  {
+    ...seedTask(SEED_RITUALES, { ...guideSeed, id: 't-rit-envio', title: 'Programar el correo de bienvenida', role: 'Community Manager', who: P.saraRivera, hours: 1, start: D(-1), due: D(3), status: 'To Do', dependsOn: ['t-rit-correo'] }),
+    categoryType: 'internal'
+  }
+];
+
+export const initialTasks: TaskItem[] = [...battsaverTasks, ...yamahaFeeTasks, ...internalTasks, ...delayTasks];
 
 
 export const orbitUpcomingMilestones: UpcomingMilestone[] = [
@@ -909,7 +974,7 @@ const TEAM: UserItem[] = [
     avatarBg: 'bg-[#f43f5e]',
     avatarUrl: '/assets/team/sara-maria-lagos.webp',
     role: 'Member',
-    status: 'Active',
+    status: 'Inactive',
     tasksCount: 7,
     joinedDate: '12 Feb 2026',
     capacityHours: 40,
@@ -1023,13 +1088,14 @@ export const initialAbsenceEvents: TeamAbsenceEvent[] = [
     userName: 'Ejecutiva de Relación con clientes',
     type: 'vacation',
     title: 'Vacaciones programadas — Relación con clientes',
-    startDate: '2026-10-21',
-    endDate: '2026-10-28',
+    // Ausencia inventada, siempre alrededor de hoy: para ver «Reemplazar por…» en «Diseño de la guía de bienvenida» (§33.4)
+    startDate: D(-1),
+    endDate: D(4),
     allDay: true,
     impactHoursPerDay: 8.0,
     status: 'active',
     source: 'google_calendar',
-    externalCalendarEventId: 'gcal-evt-lu-vac-2026-10',
+    externalCalendarEventId: 'gcal-evt-rc-ejemplo',
     externalCalendarId: 'ausencias@uhuragroup.com',
     lastSyncedAt: '2026-10-18T12:00:00Z',
     notes: 'Vacaciones de ley. Coordinar traspaso de cuentas y proyectos en curso.'

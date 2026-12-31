@@ -13,10 +13,10 @@ const STORAGE_KEY = 'eco:hubspot-connected';
 const EVENT = 'eco:hubspot-connection';
 
 // Producción ya tiene HubSpot conectado (4 Dic 2026): el prototipo arranca conectado.
-// Solo queda desconectado si se apagó a propósito en el Simulador QA.
+// Si se apaga en el Simulador QA, dura mientras la pestaña esté abierta: así nadie se queda sin ver la etapa (30 Dic 2026).
 const read = (): boolean => {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== 'false';
+    return window.sessionStorage.getItem(STORAGE_KEY) !== 'false';
   } catch {
     return true;
   }
@@ -24,7 +24,7 @@ const read = (): boolean => {
 
 export function setHubSpotConnected(connected: boolean) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, String(connected));
+    window.sessionStorage.setItem(STORAGE_KEY, String(connected));
   } catch {
     /* sin almacenamiento: el cambio dura hasta recargar */
   }

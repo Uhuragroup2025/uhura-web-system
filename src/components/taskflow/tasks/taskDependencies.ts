@@ -12,11 +12,13 @@
  *   4. Mientras espera: en Mi Día va en «En espera» (no en lo de hoy) y la tarea dice «En espera de: …».
  *   5. La agenda no la ubica antes del día hábil siguiente a la entrega de la última que espera (o a hoy, si
  *      esa ya se venció). Si se corre y no alcanza su fecha, sale el aviso de siempre.
+ *      Si la anterior espera al cliente, cuenta el día en que él debe responder (§70).
  *   6. No bloquea del todo: si alguien la inicia antes, ECO avisa y deja seguir.
  */
 import type { TaskItem } from '../types';
 import { addBusinessDays } from '../health/projectHealthEngine';
 import { todayLocalIso } from '../schedule/scheduleEngine';
+import { isWithClient } from './clientWait';
 
 export const isTaskFinished = (t?: Pick<TaskItem, 'completed' | 'status'> | null) =>
   Boolean(t && (t.completed || t.status === 'Done' || t.status === 'completed'));
@@ -58,7 +60,7 @@ export const isWaitingOnDependencies = (t: TaskItem, all: TaskItem[]) => !isTask
 /** «Landing (Laura) · Creativos de pauta (Diego)» */
 export const waitingLabel = (t: TaskItem, all: TaskItem[]) =>
   pendingPredecessors(t, all)
-    .map((p) => `${p.title}${p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}`)
+    .map((p) => isWithClient(p) ? `${p.title} (el cliente)` : `${p.title}${p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}`)
     .join(' · ');
 
 const iso = (v?: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '');
@@ -68,7 +70,7 @@ export function earliestStartAfterDependencies(t: TaskItem, all: TaskItem[], tod
   const own = iso(t.scheduledDate) || iso(t.dueDate);
   const pending = pendingPredecessors(t, all);
   if (pending.length === 0) return own;
-  const lastDue = pending.map((p) => iso(p.dueDate) || iso(p.scheduledDate) || todayIso).reduce((a, b) => (a > b ? a : b), todayIso);
+  const lastDue = pending.map((p) => (isWithClient(p) ? iso(p.clientReview!.expectedDate) : '') || iso(p.dueDate) || iso(p.scheduledDate) || todayIso).reduce((a, b) => (a > b ? a : b), todayIso);
   const after = addBusinessDays(lastDue < todayIso ? todayIso : lastDue, 1);
   return own && own > after ? own : after;
 }

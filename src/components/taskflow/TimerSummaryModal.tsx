@@ -42,7 +42,7 @@ export const TimerSummaryModal: React.FC<TimerSummaryModalProps> = ({
 }) => {
   if (!isOpen || !data) return null;
 
-  // 1. Session formatted (friendly label: "Registrado ahora")
+  // 1. Session formatted (friendly label: "Cargado ahora")
   const sessionFormatted = formatFriendlyTime(data.sessionSeconds);
 
   // 2. Budgeted seconds vs Total registered
@@ -112,7 +112,7 @@ export const TimerSummaryModal: React.FC<TimerSummaryModalProps> = ({
             </div>
             <div>
               <h3 id="timer-summary-title" className="font-bold text-sm text-white">
-                Tiempo registrado
+                Horas cargadas
               </h3>
               <p className="text-[11px] text-[#94a3b8]">
                 El tiempo ya se sum&oacute; a esta tarea.
@@ -144,12 +144,12 @@ export const TimerSummaryModal: React.FC<TimerSummaryModalProps> = ({
             </p>
           </div>
 
-          {/* Resumen: Registrado ahora & Tiempo disponible */}
+          {/* Resumen: Cargado ahora & Tiempo disponible */}
           <div className="grid grid-cols-2 gap-3">
-            {/* Registrado ahora */}
+            {/* Cargado ahora */}
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#f2ecfb] to-[#faf7fd] border border-[#8a4dff]/30 text-center space-y-1">
               <span className="text-xs font-bold text-[#501f92] block">
-                Registrado ahora
+                Cargado ahora
               </span>
               <div className="font-mono text-xl font-black text-[#501f92] tracking-tight">
                 {sessionFormatted}

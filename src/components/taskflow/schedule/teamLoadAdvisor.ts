@@ -12,8 +12,8 @@
  *      (`placeByCapacity`) y reporta las que no caben, con «Asignar a…».
  *   2. Proyecto en curso: tarjeta «Carga del equipo» en el Resumen (`suggestLoadRebalance`).
  *   3. Al asignar o cambiar el colaborador de una tarea (nueva tarea y detalle de la tarea):
- *      `checkAssignment` avisa si la persona ya pasa el 80 % de su jornada en esos días y ofrece
- *      alternativas; se puede asignar igual.
+ *      `checkAssignment` avisa si a la persona no le cabe ni con la jornada completa y ofrece alternativas;
+ *      si pasa del 80 %, solo dice que queda llena (§71). Se puede asignar igual.
  *   4. Alcance de New Business: `withUpcomingUtilization` da la ocupación real de las próximas
  *      4 semanas para proponer, entre varias personas del mismo rol, a la que tiene más espacio.
  *
@@ -52,11 +52,11 @@
  */
 import { inReview } from './dayBlocks';
 import type { TaskItem, TeamAbsenceEvent, TimeLog, UserItem } from '../types';
-import { agendaWork, teamLoggedHours } from '../tasks/taskEngine';
+import { agendaWork, makeHours, teamLoggedHours } from '../tasks/taskEngine';
 import { allocateTaskHours, businessDaysInRange, DEFAULT_DAILY_CAPACITY, PLANNING_RATIO, todayLocalIso } from './scheduleEngine';
 import { hasAffineRole, isEligibleTeamMember, matchesQuotedRole } from '../newbusiness/teamCandidates';
 import { makeUserResolver } from '../projects/teamFromTasks';
-import { planPersonAgenda, type AgendaResult, type AgendaTask } from './personalAgenda';
+import { planPersonAgenda, type AgendaResult, type AgendaTask, dayRoom } from './personalAgenda';
 import { earliestStartAfterDependencies } from '../tasks/taskDependencies';
 import { logIsoDate } from '../time/dayStreak';
 
@@ -108,7 +108,9 @@ export function personWork(t: TaskItem, keyOf: (p: Named) => string, key: string
   const shares = new Map<string, number>();
   const work = agendaWork(t);
   if (!t.adjustment && t.assigneeAllocations?.length) {
-    t.assigneeAllocations.forEach((a) => { const k = keyOf({ id: a.userId, name: a.userName }); if (k) shares.set(k, (shares.get(k) || 0) + (a.estimatedHours || 0)); });
+    // Las horas repartidas son las de toda la tarea: lo apartado para ajustes se descuenta a cada quien por igual (§64.1)
+    const part = t.budgetedHours > 0 ? makeHours(t) / t.budgetedHours : 1;
+    t.assigneeAllocations.forEach((a) => { const k = keyOf({ id: a.userId, name: a.userName }); if (k) shares.set(k, (shares.get(k) || 0) + (a.estimatedHours || 0) * part); });
   } else {
     const owners = new Set([t.assignee, ...(t.collaborators || []), ...(t.assigneeIds || []).map((id) => ({ id }))].map(keyOf).filter(Boolean));
     owners.forEach((k) => shares.set(k, work.hours / owners.size));
@@ -133,6 +135,9 @@ export function buildLoadContext(params: { allTasks: TaskItem[]; users: UserItem
   const cap = params.dailyCapacity || DEFAULT_DAILY_CAPACITY;
   const today = todayLocalIso();
   const personKey = makeKeyOf(params.users);
+  /** Festivos de la persona: valen en los proyectos que no eligieron calendario (§72.2). */
+  const calendars = new Map(params.users.map((u) => [u.id, u.workCalendar]));
+  const calendarOf = (key: string, own?: 'CO' | 'MX') => own || calendars.get(key) || 'CO';
   const keyOf = (name?: string) => personKey({ name });
   // La jornada sale del perfil (§34.18)
   const weekly = new Map(params.users.map((u) => [u.id, u.capacityHours]));
@@ -143,15 +148,23 @@ export function buildLoadContext(params: { allTasks: TaskItem[]; users: UserItem
     businessDaysInRange(a.startDate, a.endDate).forEach((d) => perDay.set(d, Math.min(dayOf(a.userId), (perDay.get(d) || 0) + (a.allDay ? dayOf(a.userId) : a.impactHoursPerDay || dayOf(a.userId)))));
     absenceHours.set(a.userId, perDay);
   });
+  // Reuniones del calendario conectado (§63.3): vienen con la persona, para que todos los avisos usen lo mismo
+  const meetingDays = new Map(params.users.map((u) => [u.id, u.meetingDays]));
+  const meetingOn = (key: string, d: string) => meetingDays.get(key)?.[d];
   const capacityOfBase = (key: string, d: string) => Math.max(0, dayOf(key) - (absenceHours.get(key)?.get(d) || 0));
   // Lo que cada persona ya trabajó hoy ocupa su día, sea en sus tareas o de apoyo (regla 9 de la agenda)
   const workedToday = new Map<string, number>();
+  // Y cuánto fue en cada tarea: a la repartida se le resta de su parte de hoy (§48.1)
+  const workedOnTask = new Map<string, number>();
   const seenLogs = new Set<string>();
-  [...(params.timeLogs || []), ...params.allTasks.flatMap((t) => t.timeLogs || [])].forEach((l) => {
+  [...(params.timeLogs || []), ...params.allTasks.flatMap((t) => (t.timeLogs || []).map((l) => (l.taskId ? l : { ...l, taskId: t.id })))].forEach((l) => {
     if (seenLogs.has(l.id) || l.isDeleted || logIsoDate(l) !== today) return;
     seenLogs.add(l.id);
     const key = personKey({ id: l.userId, name: l.userName });
-    if (key) workedToday.set(key, (workedToday.get(key) || 0) + (l.durationSeconds || 0) / 3600);
+    if (!key) return;
+    const hours = (l.durationSeconds || 0) / 3600;
+    workedToday.set(key, (workedToday.get(key) || 0) + hours);
+    workedOnTask.set(`${key}|${l.taskId}`, (workedOnTask.get(`${key}|${l.taskId}`) || 0) + hours);
   });
   const workedOf = (key: string) => workedToday.get(key) || 0;
   // Regla 2: agenda de cada persona (prioridad, luego entrega), no cada tarea por su cuenta
@@ -169,36 +182,38 @@ export function buildLoadContext(params: { allTasks: TaskItem[]; users: UserItem
       if (!work) return;
       taskById.set(t.id, t);
       const list = tasksByKey.get(key) || [];
-      list.push({ id: t.id, hours: work.hours, loggedHours: work.logged, plannedDay: t.plannedDay, start, due: iso(t.dueDate) || start, priority: String(t.priority || ''), spread: Boolean(t.spreadEvenly) });
+      list.push({ id: t.id, calendar: calendarOf(key, t.holidayCalendar), hours: work.hours, loggedHours: work.logged, plannedDay: t.plannedDay, plannedDayHours: t.plannedDayHours, start, due: iso(t.dueDate) || start, priority: String(t.priority || ''), spread: Boolean(t.spreadEvenly), actualByDay: new Map([[today, workedOnTask.get(`${key}|${t.id}`) || 0]]) });
       tasksByKey.set(key, list);
     });
   });
   const agendas = new Map<string, AgendaResult>();
-  tasksByKey.forEach((list, key) => agendas.set(key, planPersonAgenda(list, { capacityOf: (d) => capacityOfBase(key, d), todayIso: today, workedToday: workedOf(key) })));
+  tasksByKey.forEach((list, key) => agendas.set(key, planPersonAgenda(list, { capacityOf: (d) => capacityOfBase(key, d), todayIso: today, workedToday: workedOf(key), meetingsOn: (d) => meetingOn(key, d) })));
   const load = new Map<string, Map<string, number>>();
   agendas.forEach((a, key) => load.set(key, a.byDay));
   const reserved = new Map<string, Map<string, number>>();
   const capacityOf = capacityOfBase;
-  const used = (key: string, d: string) => (load.get(key)?.get(d) || 0) + (reserved.get(key)?.get(d) || 0) + (d === today ? workedOf(key) : 0);
+  const used = (key: string, d: string) => (load.get(key)?.get(d) || 0) + (reserved.get(key)?.get(d) || 0) + (d === today ? workedOf(key) - (meetingOn(key, d)?.logged || 0) : 0);
+  /** Lo que se puede planear ese día, sin las reuniones que no caben en la parte libre. */
+  const roomOf = (key: string, d: string, ratio = PLANNING_RATIO) => dayRoom(capacityOf(key, d), ratio, meetingOn(key, d)?.hours);
   const isAbsent = (key: string, d: string) => (absenceHours.get(key)?.get(d) || 0) > 0;
   const reserve = (key: string, days: string[], hours: number) => {
     const perDay = reserved.get(key) || new Map<string, number>();
     let remaining = hours;
     days.forEach((d) => {
       if (remaining <= 0) return;
-      const take = Math.min(remaining, Math.max(0, capacityOf(key, d) * PLANNING_RATIO - used(key, d)));
+      const take = Math.min(remaining, Math.max(0, roomOf(key, d) - used(key, d)));
       if (take > 0) perDay.set(d, (perDay.get(d) || 0) + take);
       remaining -= take;
     });
     reserved.set(key, perDay);
   };
-  const agendaOf = (key: string): AgendaResult => agendas.get(key) || { byTask: new Map(), byDay: new Map(), pending: new Map(), pendingByTask: new Map(), spentToday: workedOf(key), late: [] };
+  const agendaOf = (key: string): AgendaResult => agendas.get(key) || { byTask: new Map(), byDay: new Map(), pending: new Map(), pendingByTask: new Map(), spentToday: workedOf(key), late: [], tight: new Map() };
   const tasksOf = (key: string): AgendaTask[] => tasksByKey.get(key) || [];
-  return { cap, keyOf, workedOf, capacityOf, used, isAbsent, reserve, agendaOf, tasksOf, taskById, agendas };
+  return { cap, keyOf, calendarOf, workedOf, capacityOf, meetingOn, roomOf, used, isAbsent, reserve, agendaOf, tasksOf, taskById, agendas };
 }
 export type LoadContext = ReturnType<typeof buildLoadContext>;
 
-const pct = (ctx: LoadContext, key: string, d: string) => (ctx.capacityOf(key, d) > 0 ? Math.round((ctx.used(key, d) / ctx.capacityOf(key, d)) * 100) : 999);
+const pct = (ctx: LoadContext, key: string, d: string) => (ctx.capacityOf(key, d) > 0 ? Math.round(((ctx.used(key, d) + (ctx.meetingOn(key, d)?.hours || 0)) / ctx.capacityOf(key, d)) * 100) : 999);
 
 /** Reglas 6–8: todas las personas activas para una ventana, en orden de sugerencia. */
 export function rankCandidates(ctx: LoadContext, params: { users: UserItem[]; role: string; windowStart: string; windowEnd: string; excludeKey?: string }): CandidateOption[] {
@@ -211,7 +226,7 @@ export function rankCandidates(ctx: LoadContext, params: { users: UserItem[]; ro
       const fit: Fit = params.role && matchesQuotedRole(u, params.role) ? 'own' : params.role && hasAffineRole(u, params.role) ? 'affine' : 'cover';
       // Libre = lo que se puede planear (hasta el 80 % de su jornada), igual que la agenda
       // Redondeado por día, igual que Capacidad
-      const free = window.reduce((acc, d) => acc + Number(Math.max(0, ctx.capacityOf(u.id, d) * PLANNING_RATIO - ctx.used(u.id, d)).toFixed(1)), 0);
+      const free = window.reduce((acc, d) => acc + Number(Math.max(0, ctx.roomOf(u.id, d) - ctx.used(u.id, d)).toFixed(1)), 0);
       const peakPct = window.length ? Math.max(...window.map((d) => pct(ctx, u.id, d))) : 0;
       return { user: u, fit, freeHours: Number(free.toFixed(1)), peakPct };
     })
@@ -226,6 +241,8 @@ export interface AssignmentCheck {
   fits: boolean;
   /** Horas que no alcanzan antes de la entrega. */
   missingHours: number;
+  /** Cabe, pero la persona pasa del 80 % de su jornada en esos días: queda llena, sin alerta (§71). */
+  fillsUp: boolean;
   /** Tareas de la persona que, con esta, ya no alcanzan antes de su entrega. */
   displaced: { id: string; title: string; due: string }[];
   alternatives: CandidateOption[];
@@ -236,18 +253,19 @@ export interface AssignmentCheck {
  * Se agenda la tarea nueva junto con las suyas, por prioridad. Avisa si no cabe, si está ausente o si,
  * por ser más prioritaria, deja a otra tarea suya sin alcanzar su entrega. Sugiere personas del rol con espacio.
  */
-export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; personName: string; role: string; start: string; due: string; hours: number; priority?: string; todayIso?: string; spread?: boolean }): AssignmentCheck | null {
+export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; personName: string; role: string; start: string; due: string; hours: number; priority?: string; todayIso?: string; spread?: boolean; calendar?: 'CO' | 'MX' }): AssignmentCheck | null {
   const key = ctx.keyOf(params.personName);
   const today = params.todayIso || todayLocalIso();
   const start = isIso(params.start) ? (params.start > today ? params.start : today) : today;
   const due = isIso(params.due) && params.due >= start ? params.due : start;
   if (!key || !(params.hours > 0)) return null;
-  const window = businessDaysInRange(start, due);
+  const calendar = ctx.calendarOf(key, params.calendar);
+  const window = businessDaysInRange(start, due, calendar);
   const base = ctx.agendaOf(key);
   // La nueva va al final entre las de igual prioridad y entrega: solo pasa delante si es más prioritaria
   const withNew = planPersonAgenda(
-    [...ctx.tasksOf(key), { id: '~nueva', hours: params.hours, start, due, priority: params.priority, spread: params.spread }],
-    { capacityOf: (d) => ctx.capacityOf(key, d), todayIso: today, workedToday: ctx.workedOf(key) }
+    [...ctx.tasksOf(key), { id: '~nueva', calendar, hours: params.hours, start, due, priority: params.priority, spread: params.spread }],
+    { capacityOf: (d) => ctx.capacityOf(key, d), todayIso: today, workedToday: ctx.workedOf(key), meetingsOn: (d) => ctx.meetingOn(key, d) }
   );
   const newLate = withNew.late.find((l) => l.id === '~nueva');
   const baseLate = new Set(base.late.map((l) => l.id));
@@ -258,11 +276,13 @@ export function checkAssignment(ctx: LoadContext, params: { users: UserItem[]; p
     .map((d) => ({ date: d, pct: pct(ctx, key, d) }))
     .filter((x) => x.pct >= BUSY_DAY_RATIO * 100);
   const peakPctWithTask = window.length
-    ? Math.max(...window.map((d) => (ctx.capacityOf(key, d) > 0 ? Math.round((((withNew.byDay.get(d) || 0) + (d === today ? withNew.spentToday : 0)) / ctx.capacityOf(key, d)) * 100) : 999)))
+    ? Math.max(...window.map((d) => (ctx.capacityOf(key, d) > 0 ? Math.round((((withNew.byDay.get(d) || 0) + (d === today ? withNew.spentToday : 0) + (ctx.meetingOn(key, d)?.hours || 0)) / ctx.capacityOf(key, d)) * 100) : 999)))
     : 0;
   const absent = window.every((d) => ctx.isAbsent(key, d));
   const fits = !newLate;
-  const result = { busyDays, peakPctWithTask, absent, fits, missingHours: newLate?.missingHours || 0, displaced };
+  const sum = (m: Map<string, number>) => Array.from(m.values()).reduce((a, b) => a + b, 0);
+  const fillsUp = fits && sum(withNew.tight) > sum(base.tight) + 0.05;
+  const result = { busyDays, peakPctWithTask, absent, fits, fillsUp, missingHours: newLate?.missingHours || 0, displaced };
   if (fits && displaced.length === 0 && !absent) return { ...result, alternatives: [] };
   const alternatives = rankCandidates(ctx, { users: params.users, role: params.role, windowStart: start, windowEnd: due, excludeKey: key })
     .filter((c) => c.fit !== 'cover' && c.freeHours >= params.hours)
@@ -281,7 +301,7 @@ function firstDueThatFits(ctx: LoadContext, key: string, taskId: string, due: st
   const from = due > today ? due : today;
   const limit = new Date(Date.parse(`${from}T00:00:00Z`) + 60 * 86400000).toISOString().slice(0, 10);
   return businessDaysInRange(from, limit).filter((d) => d > due).find((d) => {
-    const plan = planPersonAgenda(mine.map((t) => (t.id === taskId ? { ...t, due: d } : t)), { capacityOf: (x) => ctx.capacityOf(key, x), todayIso: today, workedToday: ctx.workedOf(key) });
+    const plan = planPersonAgenda(mine.map((t) => (t.id === taskId ? { ...t, due: d } : t)), { capacityOf: (x) => ctx.capacityOf(key, x), todayIso: today, workedToday: ctx.workedOf(key), meetingsOn: (x) => ctx.meetingOn(key, x) });
     return !plan.late.some((l) => l.id === taskId || !lateNow.has(l.id));
   });
 }
@@ -313,7 +333,7 @@ export function suggestLoadRebalance(params: {
       const agendaDays = ctx.agendaOf(key).byTask.get(t.id);
       const days = Array.from((agendaDays && agendaDays.size > 0 ? agendaDays : allocateTaskHours(hours, start, due, ctx.cap * PLANNING_RATIO)).keys()).filter((d) => d >= today);
       if (days.length === 0) return;
-      const overHours = days.reduce((acc, d) => acc + Math.max(0, ctx.used(key, d) - ctx.capacityOf(key, d)), 0);
+      const overHours = days.reduce((acc, d) => acc + Math.max(0, ctx.used(key, d) + (ctx.meetingOn(key, d)?.hours || 0) - ctx.capacityOf(key, d)), 0);
       if (overHours <= OVERLOAD_TOLERANCE_HOURS) return;
       const peakPct = Math.max(...days.map((d) => pct(ctx, key, d)));
       const fromAbsent = days.some((d) => ctx.isAbsent(key, d));
@@ -345,42 +365,31 @@ export function suggestLoadRebalance(params: {
 
 /**
  * Ocupación real próxima de cada persona (para sugerir colaboradores en el Alcance de New Business).
- * `utilizedPercent` = (horas de sus tareas abiertas que caen en las próximas `weeks` semanas + horas
- * de ausencias en ese periodo) / (8 h × días hábiles del periodo). Reemplaza el % fijo del perfil:
+ * `utilizedPercent` = (horas por hacer que la agenda pone en las próximas `weeks` semanas + horas
+ * de ausencias en ese periodo) / (su jornada × días hábiles del periodo). Reemplaza el % fijo del perfil:
  * entre dos personas del mismo rol, el Alcance propone a la que tiene más espacio de verdad.
  */
 export function withUpcomingUtilization(
   users: UserItem[],
   tasks: TaskItem[],
   absences: TeamAbsenceEvent[] = [],
-  todayIso = todayLocalIso(),
-  weeks = 4,
-  dailyCapacity = DEFAULT_DAILY_CAPACITY
+  timeLogs: TimeLog[] = [],
+  weeks = 4
 ): UserItem[] {
+  const todayIso = todayLocalIso();
   const end = new Date(todayIso);
   end.setUTCDate(end.getUTCDate() + weeks * 7 - 1);
   const endIso = end.toISOString().slice(0, 10);
   const days = businessDaysInRange(todayIso, endIso);
   if (days.length === 0) return users;
-  const inRange = (d: string) => d >= todayIso && d <= endIso;
-  const resolveId = makeUserResolver(users);
-  const hours = new Map<string, number>();
-  tasks.forEach((t) => {
-    if (!isOpen(t) || t.isArchived || inReview(t)) return; // entregada: ya no ocupa (§47.4)
-    const id = resolveId(t.assignee?.name) || t.assignee?.id;
-    const start = iso(t.scheduledDate);
-    if (!id || !isIso(start)) return;
-    allocateTaskHours(t.budgetedHours || 0, start, iso(t.dueDate) || start, dailyCapacity * PLANNING_RATIO).forEach((h, d) => {
-      if (inRange(d)) hours.set(id, (hours.get(id) || 0) + h);
-    });
+  // La misma agenda de Mi Día y Capacidad: con lo vencido, sin lo ya trabajado y con todas las personas de cada tarea
+  const ctx = buildLoadContext({ allTasks: tasks, users, absences, timeLogs });
+  return users.map((u) => {
+    const daily = (u.capacityHours || DEFAULT_DAILY_CAPACITY * 5) / 5;
+    const pending = ctx.agendaOf(u.id).pending;
+    const busy = days.reduce((sum, d) => sum + (pending.get(d) || 0) + Math.max(0, daily - ctx.capacityOf(u.id, d)) + Math.max(0, ctx.capacityOf(u.id, d) * PLANNING_RATIO - ctx.roomOf(u.id, d)), 0);
+    return { ...u, utilizedPercent: Math.round((busy / (days.length * daily)) * 100) };
   });
-  absences.filter((a) => a.status !== 'cancelled').forEach((a) => {
-    businessDaysInRange(a.startDate, a.endDate).filter(inRange).forEach(() => {
-      hours.set(a.userId, (hours.get(a.userId) || 0) + (a.allDay ? dailyCapacity : a.impactHoursPerDay || 0));
-    });
-  });
-  const capacity = days.length * dailyCapacity;
-  return users.map((u) => ({ ...u, utilizedPercent: Math.round(((hours.get(u.id) || 0) / capacity) * 100) }));
 }
 
 /**

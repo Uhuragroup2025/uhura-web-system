@@ -210,6 +210,17 @@ export function nextVideo(topics: TrainingTopic[], progress: ProgressByVideo = {
   return null;
 }
 
+/** Qué puede aprender si le queda tiempo (§62): lo obligatorio que le falta y, si ya lo vio, lo de consulta. */
+export function suggestedVideo(topics: TrainingTopic[], progress: ProgressByVideo = {}) {
+  const required = nextVideo(topics, progress);
+  if (required) return required;
+  for (const topic of publishedTopics(topics)) {
+    const video = topic.videos.find((v) => !isWatched(progress[v.id]));
+    if (video) return { topic, video };
+  }
+  return null;
+}
+
 /** Convierte un enlace de YouTube, Vimeo, Loom o Drive en la dirección que se puede ver dentro de ECO. */
 export function embedUrl(raw: string): string | null {
   let url: URL;

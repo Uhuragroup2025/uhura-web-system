@@ -8,6 +8,8 @@
  * - Responsable comercial y quien la creó: la ven mientras se dimensiona y mientras cotizan
  *   (y cuando un líder actualizó el alcance después de cotizar).
  * - Si la persona es las dos cosas en la misma negocio, la sigue viendo hasta que se cotice.
+ * - Dirección, aunque no sea la responsable: solo lo que está frenado, es decir, alcance vencido, alcance listo por
+ *   cotizar o propuesta sin enviar. No ve los alcances que van a tiempo (30 Dic 2026).
  * - Ganada, perdida o convertida: no aparece.
  */
 export interface MyDayUser {
@@ -30,7 +32,7 @@ const SCOPE_OPEN = ['discovery', 'quoting'];
 const COMMERCIAL_TURN = ['internal_review', 'quoted'];
 const CLOSED = ['won', 'lost', 'converted'];
 
-export function isOpportunityInMyDay(o: MyDayOpportunity, user: MyDayUser): boolean {
+export function isOpportunityInMyDay(o: MyDayOpportunity, user: MyDayUser, scopeLate = false): boolean {
   if (!['leader', 'commercial', 'executive', 'system_admin'].includes(user.accessLevel)) return false;
   if (CLOSED.includes(o.status)) return false;
   const me = (user.name || '').toLowerCase();
@@ -49,5 +51,6 @@ export function isOpportunityInMyDay(o: MyDayOpportunity, user: MyDayUser): bool
 
   if (isCommercialSide && (scopeOpen || commercialTurn || hasScopeUpdate)) return true;
   if (isScopeLead && scopeOpen) return true;
+  if (user.accessLevel === 'executive' && (commercialTurn || hasScopeUpdate || (scopeOpen && scopeLate))) return true;
   return false;
 }

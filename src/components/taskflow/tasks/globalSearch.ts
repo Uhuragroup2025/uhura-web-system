@@ -6,7 +6,7 @@
  * - Primero lo que sirve para trabajar: lo abierto antes que lo terminado y lo propio antes que lo de otros.
  */
 import type { ProjectSummaryItem, TaskItem } from '../types';
-import { isFinishedTask, isOpenProject, normalizeText, taskProjectName } from '../time/manualLogSearch';
+import { isFinishedTask, isOpenProject, myOpenTasks, normalizeText, taskProjectName } from '../time/manualLogSearch';
 
 export const MAX_PROJECTS = 4;
 export const MAX_TASKS = 8;
@@ -28,7 +28,8 @@ export function searchEverything(
   tasks: TaskItem[],
   projects: ProjectSummaryItem[],
   query: string,
-  isMine: (t: TaskItem) => boolean
+  isMine: (t: TaskItem) => boolean,
+  max = { projects: MAX_PROJECTS, tasks: MAX_TASKS }
 ): GlobalSearchResult {
   const terms = normalizeText(query).split(' ').filter(Boolean);
   if (terms.length === 0) return { projects: [], tasks: [], totalProjects: 0, totalTasks: 0, draft: { title: '' } };
@@ -56,10 +57,18 @@ export function searchEverything(
 
   const open = foundProjects.filter(isOpenProject);
   return {
-    projects: foundProjects.slice(0, MAX_PROJECTS),
-    tasks: foundTasks.slice(0, MAX_TASKS),
+    projects: foundProjects.slice(0, max.projects),
+    tasks: foundTasks.slice(0, max.tasks),
     totalProjects: foundProjects.length,
     totalTasks: foundTasks.length,
     draft: open.length === 1 ? { title: '', project: open[0] } : { title: open.length ? '' : query.trim() }
   };
+}
+
+/** Antes de escribir (§60.1): lo propio por hacer (primero lo empezado, después por fecha) y los proyectos de esas tareas. Si no tiene, los abiertos. */
+export function searchSuggestions(tasks: TaskItem[], projects: ProjectSummaryItem[], isMine: (t: TaskItem) => boolean): Pick<GlobalSearchResult, 'projects' | 'tasks'> {
+  const mine = myOpenTasks(tasks, isMine);
+  const open = projects.filter(isOpenProject);
+  const own = open.filter((p) => mine.some((t) => t.projectId === p.id || taskProjectName(t) === p.name));
+  return { tasks: mine.slice(0, 5), projects: (own.length ? own : open).slice(0, MAX_PROJECTS) };
 }

@@ -628,10 +628,10 @@ Regla: **nada se inventa**. Si no hay datos, la ficha dice «—» o «Sin datos
 | Proyectos (total · activos · cerrados) | Proyectos de ECO del cliente + historial guardado, sin duplicar. Cerrado = con registro de cierre (§11.7), cerrado, completado o archivado. |
 | Valor vendido | Suma del valor vendido en COP de sus proyectos de ECO. Proyectos en USD no se suman (no se convierte). |
 | Margen promedio | Promedio del margen real de los proyectos cerrados que lo tengan. Sin cierres con margen: «—». |
-| Facturación y cartera | «Pendiente de la integración con facturación (Alegra)». ECO no inventa facturado ni por cobrar. |
+| Facturación y cartera | Facturas de Alegra de sus NIT (BACKEND_REQUIREMENTS §34.35). Sin facturas: «—». ECO no inventa facturado ni por cobrar. |
 | Razones sociales y Contactos | Captura manual («Gestionar NITs» / «Gestionar contactos»). |
 | Integraciones | Google Chat; solo `system_admin` (gestiona) y `executive` (consulta). Otros perfiles no ven esta sección. |
-| Salud de la cuenta (4 dimensiones) | **Rentabilidad:** margen promedio (≥ 35 % verde, ≥ 25 % amarillo, menor rojo). **Cartera:** sin datos hasta Alegra. **Cumplimiento:** % de proyectos cerrados entregados a tiempo (desvío ≤ 0 días hábiles); si aún no hay cierres, % de proyectos activos con salud «Saludable» (≥ 85 % verde, ≥ 70 % amarillo). **Recurrencia:** fee activo o 3+ proyectos = verde; 1–2 proyectos = amarillo. |
+| Salud de la cuenta (4 dimensiones) | **Rentabilidad:** margen promedio (≥ 35 % verde, ≥ 25 % amarillo, menor rojo). **Cartera:** 100 menos el doble del % vencido de lo facturado (BACKEND_REQUIREMENTS §59.2); sin facturas, sin datos. **Cumplimiento:** % de proyectos cerrados entregados a tiempo (desvío ≤ 0 días hábiles); si aún no hay cierres, % de proyectos activos con salud «Saludable» (≥ 85 % verde, ≥ 70 % amarillo). **Recurrencia:** fee activo o 3+ proyectos = verde; 1–2 proyectos = amarillo. |
 | Salud general | Se califica solo con **al menos 2 dimensiones con datos**: cualquier rojo = «En riesgo», cualquier amarillo = «Atención», si no «Saludable». Con menos de 2: «Salud: sin datos suficientes». |
 | Radar | Aparece cuando las 4 dimensiones tienen datos; si no, dice cuáles faltan. |
 | Marcas y Notas | Captura manual en la edición del cliente. |
@@ -748,6 +748,8 @@ Entidad persistente para insumos, accesos o gates que condicionan la ruta críti
 - `followUpNotes`: String | null.
 
 #### 11.6 Historial de Reforecast y Atribución (`ProjectScheduleChange`)
+> **30 Dic 2026 (§69 de `BACKEND_REQUIREMENTS.md`):** una sola forma de hacer cada cosa. Se dice «ajuste», el tiempo se «carga», hay una sola ventana «Nueva tarea» y las fechas del proyecto se cambian con «Ajustar». Prevalece sobre lo que sigue.
+>
 > **29 Dic 2026 (§52 de `BACKEND_REQUIREMENTS.md`):** recalcular mueve juntos la entrega, los entregables, las tareas pendientes y el cronograma del cliente. «Reforecast controlado» ahora se llama «Cambiar fechas». Las fechas se pueden cambiar a mano antes de confirmar. Al mover una tarea para más tarde, ECO propone correr también las que dependen de ella y los entregables que siguen (§52.6). El encabezado del proyecto dice «Horas vendidas» y, aparte, las no facturables (§53). «Editar proyecto» tiene los mismos campos que producción, y «Carga del equipo» propone otra entrega cuando la tarea no le cabe a nadie (§54).
 
 - `id`: UUID.
@@ -763,9 +765,9 @@ Entidad persistente para insumos, accesos o gates que condicionan la ruta críti
 - **Un fee es un solo proyecto** con ciclos mensuales; no se crea un proyecto por mes.
 - **Conversión:** por servicio fee se confirma la **vigencia en meses** (precargada de la cotización, editable: 3, 6, 12…) y la política de **horas no usadas**: `No se acumulan` (`none`) · `Pasan al mes siguiente` (`carry_over`) · `Pasan hasta un 25 %` (`contractual_cap`).
 - **Regla general: las horas no usadas no se acumulan.** Trasladarlas es una excepción pactada con el cliente: se propone en la conversión y se **confirma o cambia en «Iniciar proyecto»** (y en «Ajustar»).
-- **Iniciar proyecto:** fija el inicio del contrato y calcula el fin (`inicio + vigencia − 1 día`). Las tareas del alcance son la **plantilla del mes 1** y se reparten en ese mes. No aplica cronograma de rondas.
+- **Preparar el primer mes** (29 Dic 2026; antes «Iniciar proyecto», `BACKEND_REQUIREMENTS.md` §56.6): fija el inicio del contrato y calcula el fin (`inicio + vigencia − 1 día`). Las tareas del alcance son la **plantilla del mes 1** y se reparten en ese mes. No aplica cronograma de rondas.
 - **Ciclo mensual:** bolsa mensual de horas por rol (la del alcance) + horas trasladadas según la política. Cada tarea pertenece a un ciclo (`cycleKey = 'YYYY-MM'`; si falta, se deriva de su fecha).
-- **Tareas recurrentes:** en producción, ECO crea el día 1 de cada mes las tareas del ciclo a partir de la plantilla del mes 1 (sin tiempo, estado ni registros). En el prototipo se hace con «Generar tareas de <mes>».
+- **Tareas recurrentes:** en producción, ECO crea el día 1 de cada mes las tareas del ciclo a partir de la plantilla del mes 1 (sin tiempo, estado ni registros). **Desde el 29 Dic 2026**, quien lidera elige antes cuáles se repiten con «Preparar <mes>» (`BACKEND_REQUIREMENTS.md` §56.6); la creación automática del día 1 queda como respaldo.
 - **Consultar un mes (p. ej. enero):** selector **Ciclo** en el encabezado del proyecto; KPIs, Resumen, Tareas y Matriz se filtran a ese mes. Opción «Contrato completo» para ver todo.
 - **Histórico corto:** el selector y la tabla de Resumen muestran mes anterior, actual y siguiente; el resto queda agrupado por año bajo demanda («Ver los N meses del contrato»). Cada mes es una fila: bolsa (+ trasladadas), ejecutadas, desvío y estado.
 - **Renovación:** aviso 30 días antes del fin del contrato. «Renovar fee» agrega meses (nuevo periodo) con la bolsa mensual acordada y una nota; el histórico se conserva. Si no se renueva, se usa el cierre de proyecto (Módulo 11 §11.7).
@@ -853,7 +855,7 @@ El modal de detalle de tarea representa la experiencia integral de ejecución co
    - Pestaña de Entregables con links de entrega, checklist de criterios de aceptación y marcación de estado.
    - Pestaña de Actividad con auditoría inmutable de cambios de estado, reasignaciones y registros de tiempo.
 
-7. **Registro Formal de Retrabajos / Rondas de Ajuste (`TaskRework`):** ⚠ *Cambio (29 Dic 2026, `BACKEND_REQUIREMENTS.md` §55.2): no se pide ningún nombre, lo registra quien está en sesión; solo el feedback del cliente lleva número de ronda.*
+7. **Registro Formal de Retrabajos / Rondas de Ajuste (`TaskRework`):** ⚠ *Cambio (30 Dic 2026, `BACKEND_REQUIREMENTS.md` §65): se registra solo al «Devolver», con quién lo pide, el motivo y el tiempo trabajado; el total vuelve al Resumen del proyecto.* ⚠ *Cambio (29 Dic 2026, `BACKEND_REQUIREMENTS.md` §55.2): no se pide ningún nombre, lo registra quien está en sesión; solo el feedback del cliente lleva número de ronda.*
    - Panel dedicado para auditar iteraciones de ajuste sobre la tarea:
      - **Número de Ronda:** Ronda 1, Ronda 2, Ronda 3...
      - **Origen:** `client` (*Por Cliente · Solicitud de ajuste externo*) vs. `internal` (*QA / Interno · Control de calidad Uhura*).
@@ -1003,7 +1005,7 @@ Captura fidedigna, sin fricción y auditable de las horas realmente invertidas p
 #### 17.1 Propósito
 Pantalla principal de inicio para todo usuario de ECO, diseñada como una bandeja de acción contextual viva que responde en tiempo real a la pregunta: *"¿Quién tiene la siguiente acción?"*. Elimina la dispersión entre dashboards analíticos y listas de tareas desconectadas, organizando el día en tres niveles esenciales:
 
-> **Cambio del 28 Dic 2026 (`BACKEND_REQUIREMENTS.md` §44):** el día va por bloques. Primero «¿Qué tengo que hacer hoy?» («Ahora», «Después», «Si terminas antes»), luego la atención y al final «¿Cómo voy?». Todo a la vista, sin desplegables. Prevalece sobre el orden de abajo. **29 Dic (§51):** los títulos en pregunta se cambian por un saludo, «Requiere tu atención» y la franja de horas.
+> **Cambio del 28 Dic 2026 (`BACKEND_REQUIREMENTS.md` §44):** el día va por bloques. Primero «¿Qué tengo que hacer hoy?» («Ahora», «Después», «Si alcanzas», §62; si una tarea empieza tarde por otra, lo dice, §64.2), luego la atención y al final «¿Cómo voy?». Todo a la vista, sin desplegables. Prevalece sobre el orden de abajo. **29 Dic (§51):** los títulos en pregunta se cambian por un saludo, «Requiere tu atención» y la franja de horas.
 >
 > **Buscador (28 Dic 2026, §45):** el buscador de arriba encuentra tareas y proyectos, y deja crear la tarea que falta con la ventana «Nueva tarea».
 
@@ -1078,7 +1080,7 @@ Mi Día puede mostrar de forma discreta y no invasiva:
   - Si el alcance cambia después de cotizar, se vuelve a marcar listo y Comercial recibe el aviso. La cotización se puede volver a guardar (nueva versión) mientras no esté ganada.
   - «Cronograma y acuerdos» abre en pestaña propia.
   - Detalle y criterios de aceptación: `BACKEND_REQUIREMENTS.md` §31.16.
-- **Seguidores, sin la misma urgencia.** Quien está como seguidor para revisar o estar al tanto ve la tarea en **«Siguiendo»** (bloque plegado en Mi Día y pestaña en Tareas). No cuenta como pendiente, no suma a su carga ni a la bandeja de atención.
+- **Seguidores, sin la misma urgencia.** Quien está como seguidor para revisar o estar al tanto ve la tarea en **«Siguiendo»** (pestaña en Tareas; ya no sale en Mi Día, §69.4 de `BACKEND_REQUIREMENTS.md`). No cuenta como pendiente, no suma a su carga ni a la bandeja de atención.
 - **Mi Día es personal para todos los perfiles (#147 + decisión de Uhura, 07 Nov 2026):** todos, incluida Dirección (`executive`), ven en la atención solo lo que ejecutan o lideran; `leader` además recibe las alertas de los proyectos que lidera. La vista de toda la organización está en Tareas → Equipo y Capacidad → Organización. Las tareas propias **urgentes, que inician hoy o vencen hoy** van de primeras en «¿Qué requiere mi atención?» (#146).
 - **Comercial y líder: lo de sus proyectos permea su día.** Insumos y dependencias del cliente, bloqueos, desvíos de horas y retrabajos llegan a la bandeja «¿Qué requiere mi atención?» (parte superior de Mi Día) solo de los proyectos de los que la persona es responsable (líder del proyecto o responsable de cuenta). Dirección y administración del sistema ven en esa misma bandeja las excepciones de todos los proyectos (además del semáforo de Proyectos y del Tablero de Dirección y Finanzas), pero no las tareas de otros en su lista personal.
 - **Tareas · «Equipo»:** el colaborador no lo ve. Líder y comercial ven las tareas de sus proyectos; Dirección y administración, todas.
@@ -2073,7 +2075,7 @@ export interface TeamAbsenceEvent {
 - **Quién la ve:** `system_admin` gestiona; `executive` consulta; el resto de perfiles no ve la pestaña.
 - **Qué muestra:** estado de la conexión (`Conectado` · `Pendiente de acceso` · `Pausado` · `Error`), nombre del calendario, última sincronización, ausencias importadas y eventos por asociar.
 - **Acciones (`system_admin`):** probar conexión, pausar o reanudar, y resolver **eventos sin persona asociada**: ECO asocia cada evento por el correo del invitado; si no encuentra a nadie del equipo, el evento queda en esta lista para elegir a quién corresponde (la ausencia baja a Capacidad y Mi Día) o ignorarlo.
-- **Cómo se lee el evento:** por el título. «Vacaciones», «Incapacidad», «Permiso» → 8 h/día; «Medio día» → 4 h/día; otro título → «Otra ausencia», 8 h/día. Un evento cancelado anula la ausencia.
+- **Cómo se lee el evento:** por el título. «Vacaciones», «Incapacidad», «Permiso» → 8 h/día; «Medio día» → 4 h/día; otro título → «Otra ausencia», 8 h/día. Un permiso con hora descuenta solo esas horas (29 Dic 2026, `BACKEND_REQUIREMENTS.md` §56.1). Un evento cancelado anula la ausencia.
 - **Sin credenciales en pantalla:** la conexión la hace Indunova con una cuenta de servicio de Google Workspace de solo lectura; no se pegan tokens ni URLs. ECO nunca escribe en el calendario.
 - En el prototipo la conexión y los eventos son simulados. Requisitos técnicos: `BACKEND_REQUIREMENTS.md` §20.
 

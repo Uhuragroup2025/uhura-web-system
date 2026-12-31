@@ -7,7 +7,7 @@ import {
   ProjectReworkRound,
   normalizeProjectType
 } from '../types';
-import { roleBagOverruns } from '../tasks/roleBag';
+import { isWithClient } from '../tasks/clientWait';
 
 /**
  * Tabla simplificada de festivos oficiales colombianos para cómputo de días hábiles.
@@ -39,6 +39,15 @@ const COLOMBIAN_HOLIDAYS_2026: Set<string> = new Set([
   '2027-11-15', '2027-12-08', '2027-12-25'
 ]);
 
+/** Descansos obligatorios de México (Ley Federal del Trabajo). En backend: tabla de festivos por país y año. */
+const MEXICAN_HOLIDAYS: Set<string> = new Set([
+  '2026-01-01', '2026-02-02', '2026-03-16', '2026-05-01', '2026-09-16', '2026-11-16', '2026-12-25',
+  '2027-01-01', '2027-02-01', '2027-03-15', '2027-05-01', '2027-09-16', '2027-11-15', '2027-12-25'
+]);
+export type HolidayCountry = 'CO' | 'MX';
+/** ¿Es festivo con ese calendario? (AAAA-MM-DD) */
+export const isHolidayIn = (iso: string, country: HolidayCountry = 'CO'): boolean => (country === 'MX' ? MEXICAN_HOLIDAYS : COLOMBIAN_HOLIDAYS_2026).has(iso.slice(0, 10));
+
 /** ¿Es festivo en Colombia? (AAAA-MM-DD) */
 export const isColombianHoliday = (iso: string): boolean => COLOMBIAN_HOLIDAYS_2026.has(iso.slice(0, 10));
 
@@ -53,11 +62,11 @@ export function nextColombianHoliday(fromIso: string): string | null {
  */
 // Las fechas ISO (YYYY-MM-DD) se parsean como medianoche UTC: toda la aritmética de días
 // se hace en UTC para no desplazar un día en zonas horarias negativas (Colombia UTC-5).
-export function isBusinessDay(date: Date): boolean {
+export function isBusinessDay(date: Date, country: HolidayCountry = 'CO'): boolean {
   const day = date.getUTCDay();
   if (day === 0 || day === 6) return false; // Fin de semana
   const isoStr = date.toISOString().slice(0, 10);
-  if (COLOMBIAN_HOLIDAYS_2026.has(isoStr)) return false;
+  if (isHolidayIn(isoStr, country)) return false;
   return true;
 }
 
@@ -89,13 +98,13 @@ export function calculateBusinessDays(startDateStr: string, endDateStr: string):
 /**
  * Suma N días hábiles a una fecha dada.
  */
-export function addBusinessDays(startDateStr: string, daysToAdd: number): string {
+export function addBusinessDays(startDateStr: string, daysToAdd: number, country: HolidayCountry = 'CO'): string {
   if (!startDateStr || daysToAdd <= 0) return startDateStr;
   const current = new Date(startDateStr);
   let added = 0;
   while (added < daysToAdd) {
     current.setUTCDate(current.getUTCDate() + 1);
-    if (isBusinessDay(current)) {
+    if (isBusinessDay(current, country)) {
       added++;
     }
   }
@@ -138,11 +147,21 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
 
   // 2. Cálculo de Horas de Presupuesto Ganadas (Avance Ponderado)
   let totalEarnedHours = 0;
+  // Trabajo que va dentro de lo estimado (§57.3): solo para saber si las tareas toman más de lo previsto.
+  // Una tarea entregada cuenta completa; una empezada cuenta lo trabajado, hasta sus horas estimadas.
+  let totalOnPlanHours = 0;
+  const onPlanHours = (t: TaskItem) => {
+    const taskBudget = t.budgetedHours || t.estimatedHours || 0;
+    if (t.completed || t.status === 'Review' || (t.status as string) === 'in_review') return taskBudget;
+    const byProgress = (taskBudget * Math.min(100, Math.max(0, t.progressPercent ?? 0))) / 100;
+    return Math.max(byProgress, Math.min(taskBudget, (t.consumedSeconds || 0) / 3600));
+  };
   if (deliverables.length > 0) {
     deliverables.forEach((del) => {
       const delQuoted = del.totalQuotedHours ?? 0;
       if (del.status === 'completed') {
         totalEarnedHours += delQuoted;
+        totalOnPlanHours += delQuoted;
       } else {
         const delTasks = tasks.filter((t) => t.deliverableId === del.id);
         if (delTasks.length > 0) {
@@ -156,9 +175,11 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
             return sum + (taskBudget * progressRatio);
           }, 0);
           totalEarnedHours += Math.min(delQuoted, tasksEarned);
+          totalOnPlanHours += Math.min(delQuoted, delTasks.reduce((sum, t) => sum + onPlanHours(t), 0));
         } else if (del.progressPercent !== undefined || del.progressPercentage !== undefined) {
           const explicitPct = (del.progressPercent ?? del.progressPercentage ?? 0) / 100;
           totalEarnedHours += (delQuoted * Math.min(1.0, Math.max(0, explicitPct)));
+          totalOnPlanHours += (delQuoted * Math.min(1.0, Math.max(0, explicitPct)));
         }
       }
     });
@@ -172,6 +193,7 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
             : 0.0);
       return sum + (taskBudget * progressRatio);
     }, 0);
+    totalOnPlanHours = tasks.reduce((sum, t) => sum + onPlanHours(t), 0);
   }
 
   // Si todas las tareas y entregables están completados
@@ -190,7 +212,8 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
   const progressPct = Math.round(progressRatio * 100);
   const consumedHours = project.consumedHours ?? 0;
   const hoursPct = totalBudget > 0 ? Math.round((consumedHours / totalBudget) * 100) : 0;
-  const deltaBurn = hoursPct - progressPct;
+  const onPlanPct = totalBudget > 0 ? Math.round(Math.min(1, totalOnPlanHours / totalBudget) * 100) : progressPct;
+  const deltaBurn = hoursPct - Math.max(progressPct, onPlanPct);
 
   // 3. Vector Calendario (Baseline vs Forecast)
   const baselineEnd = project.baselineEndDate || project.endDate || '';
@@ -243,7 +266,7 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
 
   // 5. Vector Fricción Interna y Rondas de Ajuste
   const rAct = tasks.filter((t) => t.isRework && (t.reworkRound ?? 1) >= 2 && !t.completed).length;
-  const tOverdue = tasks.filter((t) => !t.completed && t.dueDate && nowStr > t.dueDate).length;
+  const tOverdue = tasks.filter((t) => !t.completed && !isWithClient(t) && t.dueDate && nowStr > t.dueDate).length;
 
   const includedReworkRounds = config.includedReworkRounds ?? 2;
   const additionalIterationsCount = reworkRounds.filter(
@@ -328,7 +351,7 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
   } else if (additionalIterationsCount >= 3 && deltaBusinessDays > 5) {
     status = 'risk';
     triggeredGuardrail = 'G-R6';
-    primaryReason = `Riesgo por múltiples iteraciones adicionales (${additionalIterationsCount} rondas) y desvío de +${deltaBusinessDays} días`;
+    primaryReason = `${additionalIterationsCount} rondas del cliente por fuera de las incluidas y desvío de +${deltaBusinessDays} días`;
   }
 
   // PASO 2: Guardrails a ATENCIÓN (Attention / Amarillo) si no hubo riesgo
@@ -363,12 +386,12 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
     } else if (additionalIterationsCount >= 1) {
       status = 'attention';
       triggeredGuardrail = 'G-A7';
-      primaryReason = `Horas ${hoursPct}% · Avance ${progressPct}% · Ronda ${config.includedReworkRounds + additionalIterationsCount} de ajustes (Iteración adicional)`;
+      primaryReason = `Horas ${hoursPct}% · Avance ${progressPct}% · Ronda ${config.includedReworkRounds + additionalIterationsCount} del cliente, por fuera de las incluidas`;
     } else if (rAct >= 2 || tOverdue >= 3 || internalAdjustmentsCount >= 2) {
       status = 'attention';
       triggeredGuardrail = 'G-A4';
       primaryReason = rAct >= 2
-        ? `Horas ${hoursPct}% · Avance ${progressPct}% · ${rAct} tareas en retrabajo interno (QA)`
+        ? `Horas ${hoursPct}% · Avance ${progressPct}% · ${rAct} tareas en ajustes internos`
         : `Horas ${hoursPct}% · Avance ${progressPct}% · Deuda operativa (${tOverdue} tareas vencidas)`;
     } else if (hoursPct >= 80 && hoursPct < 100 && progressPct < 80) {
       status = 'attention';
@@ -377,24 +400,7 @@ export function evaluateProjectHealth(input: HealthEvaluationInput): ProjectHeal
     }
   }
 
-  // PASO 2b (§37.10): roles que pasan su bolsa de horas (en fee, la del mes). No se notifica a nadie:
-  // queda visible aquí. Si ya hay otro motivo, va como motivo secundario.
-  const overruns = roleBagOverruns(project, tasks, nowStr);
-  if (overruns.length > 0) {
-    const top = overruns[0];
-    const fmt = (h: number) => `${Math.round(h * 10) / 10} h`;
-    const roleText = top.unquoted
-      ? `${top.roleName} tiene ${fmt(top.plannedHours)} en tareas sin horas aprobadas`
-      : `${top.roleName} pasa su bolsa por ${fmt(top.exceededHours)} (${fmt(top.plannedHours)} de ${fmt(top.quotedHours)})`;
-    const more = overruns.length > 1 ? ` y ${overruns.length - 1} rol(es) más` : '';
-    if (!triggeredGuardrail) {
-      status = 'attention';
-      triggeredGuardrail = 'G-A9';
-      primaryReason = `Horas ${hoursPct}% · Avance ${progressPct}% · ${roleText}${more}`;
-    } else if (!secondaryReason) {
-      secondaryReason = `${roleText}${more}`;
-    }
-  }
+  // Los roles que pasan su bolsa ya no cambian la salud: son un ajuste del plan (§57, `projectAlerts.ts`).
 
   // PASO 3: Fallback a Score Compuesto si ningún guardrail se activó
   if (!triggeredGuardrail) {

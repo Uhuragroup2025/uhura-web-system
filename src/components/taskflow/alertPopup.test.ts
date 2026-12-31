@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import type { OperationalAlert } from './types';
+import { markRead, nextPopup } from './alertPopup';
+
+const al = (id: string, extra: Partial<OperationalAlert> = {}) => ({ id, type: 'COMENTARIO', title: id, description: 'd', recipientUserIds: ['u1'], ...extra }) as OperationalAlert;
+const none = new Set<string>();
+assert.equal(nextPopup([], 'u1', none), null);
+assert.equal(nextPopup([al('a', { recipientUserIds: ['u2'] })], 'u1', none), null, 'los de otra persona no');
+assert.equal(nextPopup([al('a', { read: true })], 'u1', none), null, 'lo leído no vuelve');
+assert.equal(nextPopup([al('a')], 'u1', new Set(['u1|a'])), null, 'sale una sola vez');
+assert.equal(nextPopup([al('a', { recipientUserIds: ['u1', 'u2'] })], 'u2', new Set(['u1|a']))?.title, 'a', 'que le salga a una no se lo quita a la otra');
+assert.equal(nextPopup([al('a', { type: 'REVISIÓN' }), al('b', { type: 'ASIGNACIÓN' })], 'u1', none), null, 'esos solo van a la campana');
+assert.equal(nextPopup([al('a')], 'u1', none)?.action, 'Responder');
+const ok = nextPopup([al('a', { type: 'COMENTARIO', approval: true })], 'u1', none);
+assert.ok(ok?.done && ok.action === 'Ver');
+const many = nextPopup([al('a'), al('b'), al('c', { type: 'COMENTARIO', approval: true })], 'u1', none);
+assert.equal(many?.title, 'Tienes 3 notificaciones nuevas');
+assert.equal(many?.detail, 'c y 2 más');
+assert.deepEqual(many?.ids, ['a', 'b', 'c']);
+const shared = markRead([al('a', { recipientUserIds: ['u1', 'u2'] })], 'u1', () => true);
+assert.deepEqual(shared.map((a) => [a.recipientUserIds, Boolean(a.read)]), [[['u1'], true], [['u2'], false]], 'leerlo una no lo marca para la otra');
+const same = [al('a', { recipientUserIds: ['u2'] })];
+assert.equal(markRead(same, 'u1', () => true), same, 'sin cambios, la misma lista');
+console.log('ok alertPopup');

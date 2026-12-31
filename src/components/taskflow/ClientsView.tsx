@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { computeClientMetrics, HEALTH_STYLE, type AccountHealth } from './clientMetrics';
+import { computeClientMetrics, HEALTH_STYLE, type AccountHealth, type AlertsOf } from './clientMetrics';
+import { invoicesForClient, useAlegra } from './billing/alegraBilling';
+import { projectSnapshot } from './projects/projectSnapshot';
 import type { ProjectVisibility } from './clientMetrics';
-import { ClientProfile, ClientStatus, UserItem, ProjectSummaryItem } from './types';
+import { ClientProfile, ClientStatus, TaskItem, UserItem, ProjectSummaryItem } from './types';
 import { ClientDetailView } from './ClientDetailView';
 import { EditClientModal } from './EditClientModal';
 import { CreateClientModal } from './CreateClientModal';
@@ -24,6 +26,10 @@ import { can, canArchiveClient } from './auth/permissions';
 
 interface ClientsViewProps {
   clients: ClientProfile[];
+  /** Para la salud de cada proyecto: la misma cuenta que en Proyectos (§57). */
+  tasks?: TaskItem[];
+  /** Horas de reuniones de cada proyecto: también gastan las vendidas (§60.4). */
+  meetingHours?: (projectId: string, monthKey?: string) => number;
   projects?: ProjectSummaryItem[];
   /** Solo se cuentan y listan los proyectos que la persona puede ver completos (§39.4). */
   canSeeProject?: ProjectVisibility;
@@ -41,6 +47,8 @@ interface ClientsViewProps {
 
 export const ClientsView: React.FC<ClientsViewProps> = ({
   clients,
+  tasks = [],
+  meetingHours,
   projects = [],
   canSeeProject,
   currentUser,
@@ -54,6 +62,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onUpdateClient,
   onCreateClient
 }) => {
+  const alegra = useAlegra();
+  const alertsOf = useMemo<AlertsOf>(() => {
+    const byId = new Map(projects.map((p) => [p.id, projectSnapshot(p, tasks, { meetingHours }).alerts]));
+    return (p) => byId.get(p.id) || projectSnapshot(p, tasks, { meetingHours }).alerts;
+  }, [projects, tasks, meetingHours]);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(initialSelectedClientId);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | ClientStatus>('all');
@@ -160,6 +173,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           client={selectedClient}
           projects={projects}
           canSeeProject={canSeeProject}
+          alertsOf={alertsOf}
           onBack={handleBackToList}
           onNavigateToDashboard={onNavigateToDashboard}
           onNavigateToProject={onNavigateToProject}
@@ -192,8 +206,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const pausedClients = clients.filter((c) => c.status === 'paused');
   const archivedClients = clients.filter((c) => c.status === 'archived');
   // Métricas reales por cliente (clientMetrics.ts): mismas cifras que la ficha, sin inventar.
-  const metricsById = new Map(clients.map((c) => [c.id, computeClientMetrics(c, projects, canSeeProject)]));
-  const metricsOf = (c: ClientProfile) => metricsById.get(c.id) || computeClientMetrics(c, projects, canSeeProject);
+  const metricsById = new Map(clients.map((c) => [c.id, computeClientMetrics(c, projects, canSeeProject, alertsOf, invoicesForClient([c], c.id, alegra))]));
+  const metricsOf = (c: ClientProfile) => metricsById.get(c.id) || computeClientMetrics(c, projects, canSeeProject, alertsOf, invoicesForClient([c], c.id, alegra));
   const totalProjects = clients.reduce((acc, c) => acc + metricsOf(c).total, 0);
   const atRiskCount = clients.filter((c) => metricsOf(c).health === 'En riesgo').length;
 

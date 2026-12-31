@@ -23,7 +23,7 @@ export const INITIAL_TRAINING_TOPICS: TrainingTopic[] = [
     description: 'Tu día, tus tareas y tus horas en la plataforma.',
     videos: [
       sample('cap-eco-1', 'Mi Día y tus tareas', 6, 'Por dónde empezar cada mañana.'),
-      sample('cap-eco-2', 'Timer y registro de horas', 4, 'Cómo registrar tu tiempo sin que se te escape nada.'),
+      sample('cap-eco-2', 'Timer y cargar horas', 4, 'Cómo cargar tu tiempo sin que se te escape nada.'),
       sample('cap-eco-3', 'Entregar y pedir revisión', 5, 'De «Por hacer» a «Completada», paso a paso.')
     ]
   },

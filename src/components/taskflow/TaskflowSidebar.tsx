@@ -216,6 +216,23 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                   </button>
                 )}
 
+                {canCapacidad && (
+                  <button
+                    data-tour="nav-capacidad" onClick={() => onSelectView('capacidad')}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                      currentView === 'capacidad'
+                        ? 'bg-[#1e113a] text-white font-semibold'
+                        : 'text-[#c9b7ff]/80 hover:bg-[#160c2b] hover:text-white'
+                    }`}
+                    title="Capacidad de Equipo"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Users2 className="w-3.5 h-3.5 text-[#8a4dff]" />
+                      {!collapsed && <span>Capacidad</span>}
+                    </div>
+                  </button>
+                )}
+
                 {canProyectos && (
                   <button
                     data-tour="nav-proyectos" onClick={() => onSelectView('proyectos')}
@@ -246,24 +263,6 @@ export const TaskflowSidebar: React.FC<TaskflowSidebarProps> = ({
                     <div className="flex items-center gap-2.5">
                       <Layers className="w-3.5 h-3.5 text-[#8a4dff]" />
                       {!collapsed && <span>Tareas</span>}
-                    </div>
-                  </button>
-                )}
-
-
-                {canCapacidad && (
-                  <button
-                    data-tour="nav-capacidad" onClick={() => onSelectView('capacidad')}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                      currentView === 'capacidad'
-                        ? 'bg-[#1e113a] text-white font-semibold'
-                        : 'text-[#c9b7ff]/80 hover:bg-[#160c2b] hover:text-white'
-                    }`}
-                    title="Capacidad de Equipo"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Users2 className="w-3.5 h-3.5 text-[#8a4dff]" />
-                      {!collapsed && <span>Capacidad</span>}
                     </div>
                   </button>
                 )}

@@ -1,13 +1,12 @@
 import { isOpportunityInMyDay } from './newbusiness/opportunityMyDay';
+import { clientAskedChanges } from './newbusiness/hubspotStatus';
 import { scopeTimeLeft, useScopeClock } from './newbusiness/scopeDeadline';
 import { streakLabel } from './time/dayStreak';
 import { TeamStreakPanel } from './colonia/TeamStreakPanel';
 import React, { useState, useMemo } from 'react';
 import { callName, formatDate, formatDateRange, formatNearDate, formatWorkedTime } from '../../utils/formatters';
 import { PageHeader } from './PageHeader';
-import { ArrowRight, Calendar, CalendarClock, CalendarDays, Check, CheckCircle2, CircleAlert, Clock, Eye, Hourglass, Inbox, ListTodo, Lock, Receipt, RotateCcw, Target, Timer, X, type LucideIcon,
-  MessageCircle
-} from 'lucide-react';
+import { CalendarClock, CalendarDays, Check, CheckCircle2, Clock, GraduationCap, Inbox, Lock, Receipt, RotateCcw, Target, Timer, X, type LucideIcon } from 'lucide-react';
 import {
   TaskItem,
   ActiveTimerState,
@@ -19,24 +18,30 @@ import {
   TeamAbsenceEvent
 } from './types';
 import { getUserAccessLevel, can } from './auth/permissions';
-import { makePersonMatcher, getTaskRelation, isProjectResponsible, makeTaskProjectResolver, isScheduledForDay, makeTaskComparator, taskScheduleDate } from './auth/taskVisibility';
+import { makePersonMatcher, getTaskRelation, isTaskOwner, isProjectResponsible, makeTaskProjectResolver, isScheduledForDay, makeTaskComparator, taskScheduleDate } from './auth/taskVisibility';
 import { initialUsers, initialAbsenceEvents } from './mockData';
 import { buildLoadContext } from './schedule/teamLoadAdvisor';
+import { delayText, inheritedDelay, inheritedDelayText } from './tasks/taskDelay';
 import { PLANNING_RATIO, todayLocalIso } from './schedule/scheduleEngine';
 import { isWaitingOnDependencies, pendingPredecessors } from './tasks/taskDependencies';
 import { processTeamLifeEvents } from './copilot/teamLifeEngine';
 import { calculateBusinessDays, nextColombianHoliday } from './health/projectHealthEngine';
 import { TeamHumanProfileModal } from './copilot/TeamHumanProfileModal';
 import { UserAvatar } from './UserAvatar';
+import { TeamRadar, type RadarItem } from './TeamRadar';
 import { getOperationalQuote } from './newbusiness/quoteRules';
 import { FirstStepsCard, type FirstStepsCardProps } from './onboarding/FirstStepsCard';
 import { isNewArrival } from './onboarding/welcome';
 import { STREAK_MIN_RATIO } from './time/dayStreak';
 import type { CommentThread } from './tasks/taskComments';
-import { DayBlocksCard } from './DayBlocksCard';
-import { compareForDay, planDayBlocks } from './schedule/dayBlocks';
+import { DayMeetings, type DayMeetingsProps } from './meetings/DayMeetings';
+import { DayBlocksCard, DeliveredList, UnsavedTimeCard, unsavedDelivery } from './DayBlocksCard';
+import { MIN_ROOM_HOURS, compareForDay, planDayBlocks } from './schedule/dayBlocks';
 import { myDayTasks } from './schedule/nextUp';
-import { Group, Row, RowAction, TaskTile, Tile, makeProjectTones } from './TaskLook';
+import { approvalTitle } from './tasks/taskWin';
+import { DoneCheck } from './EcoNotice';
+import { directReports, dueSoonDays, dueSoonText, reportsTo, planNoticeInSight, seesPlanNotices } from './schedule/teamAttention';
+import { Group, PlayAction, Row, RowAction, TaskTile, Tile, makeProjectTones } from './TaskLook';
 
 export interface MiDiaViewProps {
   tasks: TaskItem[];
@@ -72,16 +77,25 @@ export interface MiDiaViewProps {
   onOpenDayClose?: () => void;
   /** Bienvenida, inducción y capacitación (§42.6), mientras le falte algo. */
   firstSteps?: FirstStepsCardProps | null;
+  /** Un video por ver, para cuando le queda tiempo y no hay más tareas (§62). */
+  learn?: { title: string; detail: string; onOpen: () => void } | null;
   /** Comentarios sin leer de sus tareas (§47.2). */
   commentThreads?: CommentThread[];
   /** La tarea que acaba de entregar, hasta que arranque otra (§47.1). */
   justDeliveredId?: string | null;
+  /** El reloj de «Trabajando en esto» está a la vista: el otro cronómetro se esconde (§50.5). */
+  onClockVisible?: (visible: boolean) => void;
+  /** Reuniones de su calendario (§63). */
+  calendar?: DayMeetingsProps;
 }
 
 export const MiDiaView: React.FC<MiDiaViewProps> = ({
   firstSteps,
+  learn,
   commentThreads = [],
   justDeliveredId = null,
+  onClockVisible,
+  calendar,
   tasks,
   currentUser,
   users,
@@ -136,7 +150,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   // - Lo de hoy: solo tareas donde el usuario es responsable de ejecución
   //   (assignee / collaborators) con fecha hoy, ventana en curso o vencida; las que debe
   //   revisar (revisor, o líder del proyecto si no hay revisor) y la del timer activo.
-  // - Seguidores: van a «Siguiendo», sin urgencia ni conteo.
+  // - Seguidores: se ven en Tareas › «Siguiendo», no aquí (§69.4).
   // - Excepciones de equipo (bloqueos, desvíos, insumos): solo de proyectos de los que el
   //   usuario es responsable (líder o responsable de cuenta). Nadie ve las de toda la organización aquí.
   const effectiveUserList = users && users.length > 0 ? users : initialUsers;
@@ -159,25 +173,14 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const todayIsoForTasks = todayLocalIso();
   // Mi Día = solo lo que el cronograma pone para hoy (incluye ventana en curso y vencidas).
   // La prioridad «urgente» no mete una tarea al día: solo la ordena primero.
-  const isTodayOrDue = (t: TaskItem) => isScheduledForDay(t, todayIsoForTasks);
   // Orden de Mi Día = orden de la agenda (27 Nov 2026): vencidas, luego prioridad (Urgente → Baja), luego entrega
   const compareTasks = useMemo(() => compareForDay(todayIsoForTasks), [todayIsoForTasks]);
   const toneOf = useMemo(() => makeProjectTones(tasks), [tasks]);
 
-  // Lo de hoy y «Si terminas antes» (§44), con la misma regla del aviso «Sigue» (§50.6)
+  // Lo de hoy y «Si alcanzas» (§62), con la misma regla del aviso «Sigue» (§50.6)
   const { today: activeUserTasks, upcoming: upcomingTasks } = useMemo(
     () => myDayTasks(tasks, { relationOf: (t) => getTaskRelation(t, identity, matchesMe), activeTaskId: activeTimer?.taskId, todayIso: todayIsoForTasks }),
     [tasks, identity, matchesMe, activeTimer?.taskId, todayIsoForTasks]
-  );
-
-  // Tareas que sigo: informativas, sin urgencia (no suman a pendientes, atención ni capacidad)
-  const followedTasks = useMemo(
-    () =>
-      tasks.filter(
-        (t) => !t.completed && !t.isArchived && getTaskRelation(t, identity, matchesMe) === 'follower' && (isTodayOrDue(t) || t.status === 'Review')
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, identity, matchesMe]
   );
 
   // En espera: mis tareas que se habilitan cuando terminen otras (27 Nov 2026)
@@ -200,7 +203,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       return [];
     }
     const pool = accessLevel === 'collaborator' ? activeUserTasks : tasks.filter((t) => inMyScope(t) || activeUserTasks.includes(t));
-    return pool.filter((t) => !t.completed && !inMyDay.has(t.id) && (t.isRework || (t.reworkRound && t.reworkRound > 0)));
+    // Lo que se devolvió por un ajuste interno ya está en la agenda de quien la hace: no pide nada más (§65.1)
+    return pool.filter((t) => !t.completed && !inMyDay.has(t.id) && t.reworks?.slice(-1)[0]?.origin !== 'internal' && (t.isRework || (t.reworkRound && t.reworkRound > 0)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessLevel, activeUserTasks, tasks, myProjectIds]);
 
@@ -246,26 +250,39 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   );
   const myKey = identity?.id || '';
   const agendaToday = (t: TaskItem) => Number((loadCtx.agendaOf(myKey).byTask.get(t.id)?.get(todayIsoForTasks) || 0).toFixed(1));
-  // No cabe antes de la entrega: las propias y, para quien lidera, las de sus proyectos
+  // No cabe antes de la entrega: las propias y las de su equipo, según el «Líder directo» de cada perfil (§57.4)
+  interface LateTask { task: TaskItem; missingHours: number; due: string; overdue: boolean; mine: boolean; person?: UserItem }
   const lateTasks = useMemo(() => {
-    const out: { task: TaskItem; missingHours: number; due: string; overdue: boolean; mine: boolean; person?: UserItem }[] = [];
+    const out: LateTask[] = [];
     loadCtx.agendas.forEach((ag, key) => {
       ag.late.forEach((l) => {
         const t = loadCtx.taskById.get(l.id);
         if (!t || t.isArchived) return;
         const mine = key === myKey;
-        if (!mine && (accessLevel === 'collaborator' || !inMyScope(t))) return;
-        out.push({ task: t, missingHours: l.missingHours, due: l.due, overdue: l.overdue, mine, person: effectiveUserList.find((u) => u.id === key) });
+        const person = effectiveUserList.find((u) => u.id === key);
+        if (!mine && !reportsTo(person, myKey)) return;
+        out.push({ task: t, missingHours: l.missingHours, due: l.due, overdue: l.overdue, mine, person });
       });
     });
     return out.sort((a, b) => Number(b.mine) - Number(a.mine) || a.due.localeCompare(b.due));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadCtx, myKey, accessLevel, myProjectIds]);
+  }, [loadCtx, myKey, effectiveUserList]);
 
   const lateNoteOf = (taskId: string) => {
     const l = lateTasks.find((x) => x.mine && x.task.id === taskId);
-    return l && !l.overdue && l.missingHours > 0 ? `No alcanza para ${formatNearDate(l.due, todayIsoForTasks)}: faltan ${formatWorkedTime(l.missingHours)}` : null;
+    return l && !l.overdue && l.missingHours > 0 && planNoticeInSight(l.due, todayIsoForTasks) ? `No alcanza para ${formatNearDate(l.due, todayIsoForTasks)}: faltan ${formatWorkedTime(l.missingHours)}` : null;
   };
+
+  // Lo que cabe hoy: 80 % de la jornada, sin ausencias y sin lo que ya se trabajó (§49.1)
+  // Si puso algo en hoy a mano, vale la jornada completa, igual que en Capacidad (§48.1)
+  const pickedToday = activeUserTasks.some((t) => !t.completed && t.plannedDay === todayIsoForTasks && getTaskRelation(t, identity, matchesMe) === 'owner');
+  const roomLeft = (ratio: number) => Math.max(0, loadCtx.roomOf(myKey, todayIsoForTasks, ratio) - (loggedHoursToday - (loadCtx.meetingOn(myKey, todayIsoForTasks)?.logged || 0)));
+  const roomToday = roomLeft(pickedToday ? 1 : PLANNING_RATIO);
+  /** El 80 % es para planear; «no caben» se dice solo si pasa de la jornada completa (§71). */
+  const fullRoomToday = roomLeft(1);
+  /** Entregada con el tiempo sin guardar: esas horas ya se trabajaron aunque falte guardarlas (§62.1). */
+  const unsavedHours = activeTimer && tasks.some((t) => t.id === activeTimer.taskId && (t.completed || t.status === 'Review')) ? activeTimer.elapsedSeconds / 3600 : 0;
+  /** Primer día, después de hoy, en que la agenda pone la tarea. */
+  const agendaDayOf = (t: TaskItem) => [...(loadCtx.agendaOf(myKey).byTask.get(t.id)?.keys() || [])].filter((d) => d > todayIsoForTasks).sort()[0];
 
   // Mi Día por bloques (§44)
   const dayBlocks = planDayBlocks(activeUserTasks, upcomingTasks, {
@@ -273,19 +290,41 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     hoursTodayOf: agendaToday,
     activeTaskId: activeTimer?.taskId,
     todayIso: todayIsoForTasks,
-    tightOf: (t) => Boolean(lateNoteOf(t.id))
+    tightOf: (t) => Boolean(lateNoteOf(t.id)),
+    // Con el día cerrado ya no se le sugiere más trabajo
+    roomHours: isDayClosedToday ? 0 : Math.max(0, roomToday - unsavedHours),
+    dayOf: agendaDayOf
   });
   const pendingToday = (dayBlocks.now ? 1 : 0) + dayBlocks.next.length;
   /** Lo que no me cabe se dice en la misma tarea si ya está en los bloques; en la atención queda lo demás. */
-  const lateAttention = lateTasks.filter((l) => !(l.mine && (inMyDay.has(l.task.id) || [...dayBlocks.soon, ...dayBlocks.ahead].some((b) => b.task.id === l.task.id))));
+  const lateElsewhere = lateTasks.filter((l) => !(l.mine && (inMyDay.has(l.task.id) || [...dayBlocks.soon, ...dayBlocks.ahead].some((b) => b.task.id === l.task.id))));
+  // Por vencer: desde 3 días hábiles antes. Lo propio que ya está en «Ahora», «Después», «Empieza pronto» o «Si alcanzas» no se repite
+  const dueSoon = useMemo(() => {
+    const people = identity ? [identity as UserItem, ...directReports(effectiveUserList, myKey)] : [];
+    return people.flatMap((person): LateTask[] => {
+      const matches = makePersonMatcher(person, effectiveUserList);
+      return tasks
+        .filter((t) => dueSoonDays(t, todayIsoForTasks) !== null && getTaskRelation(t, person, matches) === 'owner')
+        .map((task) => ({
+          task, person, mine: person.id === myKey, overdue: false, due: taskScheduleDate(task)!,
+          missingHours: lateTasks.find((l) => l.task.id === task.id && l.person?.id === person.id)?.missingHours || 0
+        }));
+    });
+  }, [tasks, identity, effectiveUserList, myKey, todayIsoForTasks, lateTasks]);
+  const shownToday = new Set([dayBlocks.now, ...dayBlocks.next, ...dayBlocks.soon, ...dayBlocks.ahead].map((b) => b?.task.id));
+  const dueSoonIds = new Set(dueSoon.map((l) => l.task.id));
+  // Lo vencido y lo que vence en 3 días pide atención. Lo demás que no alcanza es del plan: va aparte y en gris (§57)
+  const lateAttention = [...lateElsewhere.filter((l) => l.overdue), ...dueSoon.filter((l) => !(l.mine && shownToday.has(l.task.id)))]
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || a.due.localeCompare(b.due));
+  const planLate = seesPlanNotices(accessLevel) ? lateElsewhere.filter((l) => !l.overdue && !dueSoonIds.has(l.task.id) && planNoticeInSight(l.due, todayIsoForTasks)) : [];
 
   // New Business que requiere acción (cotizaciones pendientes de aprobación o briefs por dimensionar)
   const newBusinessActions = useMemo(() => {
     if (!['leader', 'commercial', 'executive', 'system_admin'].includes(accessLevel)) {
       return [];
     }
-    return opportunities.filter((o) => isOpportunityInMyDay(o, { id: currentUserId, name: currentUserName, accessLevel }));
-  }, [accessLevel, opportunities, currentUserId, currentUserName]);
+    return opportunities.filter((o) => isOpportunityInMyDay(o, { id: currentUserId, name: currentUserName, accessLevel }, scopeTimeLeft(o, scopeNow).tone === 'late'));
+  }, [accessLevel, opportunities, currentUserId, currentUserName, scopeNow]);
 
   // Formalizaciones administrativas pendientes (proyectos ganados sin NIT o datos de facturación)
   const fiscalPendingActions = useMemo(() => {
@@ -358,8 +397,6 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
   // Con trabajo propio para hoy, la atención va debajo; sin él, es lo primero. Siempre completa, sin desplegar.
 
-  // Lo que cabe hoy: 80 % de la jornada, sin ausencias y sin lo que ya se trabajó (§49.1)
-  const roomToday = Math.max(0, loadCtx.capacityOf(myKey, todayIsoForTasks) * PLANNING_RATIO - loggedHoursToday);
   // Referencia de registro del día = 80 % de la jornada (la misma de la racha y del cierre del día)
   const logGoalHours = Number(((currentUser?.capacityHours ? currentUser.capacityHours / 5 : targetDayHours) * STREAK_MIN_RATIO).toFixed(1));
 
@@ -458,10 +495,11 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   /** Radar: festivo, ausencias, aniversarios y cumpleaños en una sola lista, de lo más cercano a lo más lejano. */
   const inDays = (n: number) => (n === 0 ? '¡Hoy!' : n === 1 ? 'Mañana' : `En ${n} días`);
   const holidayIso = nextColombianHoliday(todayLocalIso());
-  const radarItems: { key: string; days: number; user?: UserItem; name?: string; title: string; when: string }[] = [
+  const datedItems: RadarItem[] = [
     ...(holidayIso
       ? [{
           key: 'festivo',
+          kind: 'holiday' as const,
           days: Math.round((Date.parse(holidayIso) - Date.parse(todayLocalIso())) / 86400000),
           title: 'Se viene semana corta',
           when: `El ${new Date(`${holidayIso}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })} es festivo`
@@ -469,15 +507,21 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       : []),
     ...upcomingVacations.map((v) => ({
       key: `aus-${v.id}`,
+      kind: 'absence' as const,
       days: Math.max(0, v.daysRemaining),
       user: v.user,
       name: v.userName,
       title: `${v.userName} ${v.daysRemaining <= 0 ? 'está ausente' : 'estará ausente'}`,
       when: v.startDate === v.endDate ? formatDate(v.startDate) : `Del ${formatDate(v.startDate)} al ${formatDate(v.endDate)}`
     })),
-    ...upcomingAnniversaries.map((x) => ({ key: `aniv-${x.user.id}`, days: x.daysRemaining, user: x.user, title: `${callName(x.user.name, effectiveUsers)} cumple ${x.years} año${x.years === 1 ? '' : 's'} en Uhura`, when: `${inDays(x.daysRemaining)}, ${x.dateFormatted}` })),
-    ...upcomingBirthdays.map((x) => ({ key: `cumple-${x.user.id}`, days: x.daysRemaining, user: x.user, title: `Cumpleaños de ${callName(x.user.name, effectiveUsers)} 🎂`, when: `${inDays(x.daysRemaining)}, ${x.dateFormatted}` }))
+    ...upcomingAnniversaries.map((x) => ({ key: `aniv-${x.user.id}`, kind: 'anniversary' as const, days: x.daysRemaining, user: x.user, title: `${callName(x.user.name, effectiveUsers)} cumple ${x.years} año${x.years === 1 ? '' : 's'} en Uhura`, when: `${inDays(x.daysRemaining)}, ${x.dateFormatted}` })),
+    ...upcomingBirthdays.map((x) => ({ key: `cumple-${x.user.id}`, kind: 'birthday' as const, days: x.daysRemaining, user: x.user, title: `Cumpleaños de ${callName(x.user.name, effectiveUsers)}`, when: `${inDays(x.daysRemaining)}, ${x.dateFormatted}` }))
   ].sort((a, b) => a.days - b.days);
+  // Primero las personas nuevas que ya hicieron la bienvenida (§42.6)
+  const radarItems: RadarItem[] = [
+    ...newArrivals.map((u) => ({ key: `new-${u.id}`, kind: 'arrival' as const, days: 0, user: u, title: `Llegó ${u.name}`, when: 'Dale la bienvenida' })),
+    ...datedItems
+  ];
 
   // Cuentas de Relación con clientes para coordinar traspasos
   const relationshipAccounts = useMemo(() => {
@@ -490,13 +534,62 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   /** Todo lo de la atención con la misma forma: qué es, qué le pasa y un solo botón. Lo vencido o bloqueado, primero. */
   interface AttentionItem { key: string; icon: LucideIcon; /** Asunto de una persona: su foto en lugar del ícono. */ person?: UserItem; title: string; status: string; detail?: string; late?: boolean; action: string; onOpen: () => void; onStart?: () => void; running?: boolean }
   const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+  /** Tareas vencidas, por vencer o que no alcanzan: un asunto por persona, no uno por tarea (§50.3). */
+  const lateItems = (list: typeof lateTasks): AttentionItem[] => {
+    const groups = new Map<string, typeof lateTasks>();
+    list.forEach((l) => { const key = !l.mine && l.person ? l.person.id : `t-${l.task.id}`; groups.set(key, [...(groups.get(key) || []), l]); });
+    return Array.from(groups.values()).map((g): AttentionItem => {
+      const { task: t, person, mine, overdue, missingHours, due } = g[0];
+      const soon = dueSoonIds.has(t.id);
+      const waits = isWaitingOnDependencies(t, tasks);
+      if (person && g.length > 1) {
+        const late = g.filter((l) => l.overdue).length;
+        const nearDues = g.filter((l) => dueSoonIds.has(l.task.id) && !l.overdue).map((l) => l.due).sort();
+        const near = nearDues.length;
+        return {
+          key: `late-person-${late + near > 0}-${person.id}`,
+          icon: CalendarClock,
+          person,
+          title: person.name,
+          status: late + near > 0
+            ? [late && `${late} ${late === 1 ? 'tarea vencida' : 'tareas vencidas'}`, near && `${near} ${late ? '' : near === 1 ? 'tarea ' : 'tareas '}por vencer`].filter(Boolean).join(' y ')
+            : `${g.length} tareas no le alcanzan`,
+          // Cuáles son se ve en su semana; aquí, solo cuándo vence la primera (§61.2)
+          detail: !late && near > 0 ? `la primera ${dueSoonText(nearDues[0], todayIsoForTasks, formatNearDate).replace('Vence ', '')}` : undefined,
+          late: late > 0,
+          action: 'Ver su semana',
+          onOpen: () => onNavigateToView?.('capacidad', 'equipo')
+        };
+      }
+      const who = (person?.name || t.assignee?.name || '').split(' ')[0];
+      const from = inheritedDelay(t, tasks, todayIsoForTasks);
+      return {
+        key: `late-${t.id}`,
+        icon: CalendarClock,
+        title: t.title,
+        status: overdue ? 'Vencida' : `${mine ? 'No alcanza' : `A ${who} no le alcanza`} para ${formatNearDate(due, todayIsoForTasks)}`,
+        detail: `${mine ? 'te' : overdue ? `a ${who} le` : ''} faltan ${formatWorkedTime(missingHours)}`.trim(),
+        late: overdue,
+        action: mine ? 'Mover fecha' : 'Reasignar o mover',
+        onOpen: () => onOpenTaskDetail(t.id),
+        ...(soon && !overdue && {
+          status: dueSoonText(due, todayIsoForTasks, formatNearDate),
+          detail: join(!mine && `la hace ${who}`, waits ? 'espera otra tarea' : missingHours > 0 && `faltan ${formatWorkedTime(missingHours)}`),
+          onStart: mine && !waits ? () => onStartTimer(t) : undefined,
+          running: activeTimer?.taskId === t.id
+        }),
+        // El atraso es de la tarea anterior: se dice cuál y esta no sale en rojo (§64.2)
+        ...(from && { ...(overdue && { status: 'Por mover' }), detail: inheritedDelayText(from, mine ? undefined : who).replace(/\.$/, ''), late: false })
+      };
+    });
+  };
   const attentionItems: AttentionItem[] = [
     ...clientDependencies.map((dep) => ({
       key: `dep-${dep.id}`,
         icon: Inbox,
       title: dep.title,
-      status: dep.delayDays > 0 ? `Vencido hace ${dep.delayDays} día${dep.delayDays === 1 ? '' : 's'}` : dep.daysLeft === 0 ? 'Se necesita hoy' : `Se necesita en ${dep.daysLeft} día${dep.daysLeft === 1 ? '' : 's'} hábil${dep.daysLeft === 1 ? '' : 'es'}`,
-      detail: join(dep.clientName, dep.blocking && (dep.phaseName ? `frena «${dep.phaseName}»` : 'frena el proyecto')),
+      status: dep.delayDays > 0 ? `Vencido hace ${dep.delayDays} ${dep.delayDays === 1 ? 'día hábil' : 'días hábiles'}` : dep.daysLeft === 0 ? 'Se necesita hoy' : `Se necesita en ${dep.daysLeft} día${dep.daysLeft === 1 ? '' : 's'} hábil${dep.daysLeft === 1 ? '' : 'es'}`,
+      detail: dep.clientName, // qué frena y las notas se leen al abrir (§61.2)
       late: dep.delayDays > 0,
       action: 'Gestionar',
       onOpen: () => { if (onOpenProject) onOpenProject(dep.projectId); else onNavigateToView?.('proyectos'); }
@@ -519,17 +612,25 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
           ? `Ajustar alcance: ${opp.scopeChangeRequest.note}`
           : accessLevel === 'leader'
           ? 'Alcance por armar'
+          : opp.status === 'quoted' && clientAskedChanges((getOperationalQuote(opp)?.commercialStructure || []).map((s) => s.hubspotDealStage))
+          ? 'El cliente pidió ajustes a la propuesta'
           : opp.status === 'quoted' || (opp.status === 'internal_review' && (getOperationalQuote(opp)?.commercialVersions?.length || 0) > 0)
           ? 'Falta enviar la propuesta'
           : opp.status === 'internal_review'
           ? 'Alcance listo, por cotizar'
           : 'En alcance con el líder';
+      // Con el alcance abierto lo tiene el líder; después, Comercial
+      const nbOwner = opp.status === 'discovery' || opp.status === 'quoting' ? opp.leadUserName || opp.commercialOwner : opp.commercialOwner;
       return {
         key: `nb-${opp.id}`,
         icon: Target,
         title: `${opp.prospectAccountName || opp.clientName || 'Nuevo prospecto'}: ${opp.title}`,
         status: left.tone === 'late' ? left.label : status,
-        detail: left.tone === 'late' ? status : left.tone !== 'done' ? left.label : undefined,
+        // Dirección ve lo frenado de otros: dice de quién es
+        detail: join(
+          left.tone === 'late' ? status : left.tone !== 'done' ? left.label : undefined,
+          accessLevel === 'executive' && nbOwner && !nbOwner.toLowerCase().includes((currentUserName || '').toLowerCase()) ? nbOwner : undefined
+        ),
         late: left.tone === 'late',
         action: 'Abrir',
         onOpen: () => {
@@ -543,37 +644,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       };
     }),
     ...reworkTasks.map((t) => ({ key: `rework-${t.id}`, icon: RotateCcw, title: t.title, status: t.reworkRound ? `Ajuste, ronda ${t.reworkRound}` : 'Ajuste', detail: join(t.assignee?.name, t.reworkReason), action: 'Ver ajuste', onOpen: () => onOpenTaskDetail(t.id) })),
-    // Lo que no le alcanza a alguien del equipo: un asunto por persona, no uno por tarea (§50.3)
-    ...Array.from(new Set(lateAttention.filter((l) => !l.mine).map((l) => l.person))).flatMap((person) => {
-      const list = lateAttention.filter((l) => !l.mine && l.person === person);
-      if (!person || list.length < 2) return [];
-      const overdue = list.filter((l) => l.overdue).length;
-      const tight = list.length - overdue;
-      return [{
-        key: `late-person-${person.id}`,
-        icon: CalendarClock,
-        person,
-        title: person.name,
-        status: [overdue && `${overdue} ${overdue === 1 ? 'tarea vencida' : 'tareas vencidas'}`, tight && `${tight} ${tight === 1 ? 'tarea no le alcanza' : 'tareas no le alcanzan'}`].filter(Boolean).join(' y '),
-        detail: list.map((l) => l.task.title).join(', '),
-        late: overdue > 0,
-        action: 'Ver su semana',
-        onOpen: () => onNavigateToView?.('capacidad', 'equipo')
-      }];
-    }),
-    ...lateAttention.filter((l) => l.mine || !l.person || lateAttention.filter((x) => !x.mine && x.person === l.person).length < 2).map(({ task: t, missingHours, due, overdue, mine, person }) => {
-      const who = (person?.name || t.assignee?.name || '').split(' ')[0];
-      return {
-        key: `late-${t.id}`,
-        icon: CalendarClock,
-        title: t.title,
-        status: overdue ? 'Vencida' : `${mine ? 'No alcanza' : `A ${who} no le alcanza`} para ${formatNearDate(due, todayIsoForTasks)}`,
-        detail: `${mine ? 'te' : overdue ? `a ${who} le` : ''} faltan ${formatWorkedTime(missingHours)}`.trim(),
-        late: overdue,
-        action: mine ? 'Mover fecha' : 'Reasignar o mover',
-        onOpen: () => onOpenTaskDetail(t.id)
-      };
-    }),
+    ...lateItems(lateAttention),
     ...overtimeRisks.map((t) => ({
       key: `overtime-${t.id}`, icon: Timer, title: t.title, status: `Lleva ${formatWorkedTime((t.consumedSeconds || 0) / 3600)} de ${formatWorkedTime(t.budgetedHours || 0)}`, detail: t.assignee?.name, action: 'Ajustar', onOpen: () => onOpenTaskDetail(t.id)
     })),
@@ -582,22 +653,19 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
   const attentionBlock = hasAttentionItems && (
     <div data-tour="midia-atencion">
-      <Group icon={CircleAlert} title="Requiere tu atención">
+      <Group title="Requiere tu atención">
         {attentionItems.map((item) => (
           <Row
             key={item.key}
             tile={item.person ? <UserAvatar user={item.person} size="lg" className="w-10 h-10 rounded-xl shrink-0" /> : <Tile icon={item.icon} tone={item.late ? { soft: '#fef2f2', text: '#b91c1c' } : undefined} />}
             title={item.title}
             meta={<><span className={item.late ? 'text-[#b91c1c] font-medium' : undefined}>{item.status}</span>{item.detail && ` · ${item.detail}`}</>}
+            oneLine
+            chevron={!item.onStart}
+            label={`${item.title}. ${join(item.status, item.detail)}. ${item.action}`}
             onOpen={item.onOpen}
-            action={
-              <span className="flex gap-1.5 shrink-0">
-                {item.onStart && (
-                  <RowAction onClick={item.onStart} disabled={item.running} title="Cuenta el tiempo de preventa" label={`Iniciar ${item.title}`}>{item.running ? 'En curso' : 'Iniciar'}</RowAction>
-                )}
-                <RowAction onClick={item.onOpen} label={`${item.action}: ${item.title}`}>{item.action}</RowAction>
-              </span>
-            }
+            inlineAction
+            action={item.onStart && <PlayAction onClick={item.onStart} disabled={item.running} title={item.title} />}
           />
         ))}
       </Group>
@@ -609,18 +677,45 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     </div>
   );
 
+  const planBlock = planLate.length > 0 && (
+    <Group title="Próximos días" quiet testId="day-plan">
+      {lateItems(planLate).map((item) => (
+        <Row
+          key={item.key}
+          tile={item.person ? <UserAvatar user={item.person} size="lg" className="w-10 h-10 rounded-xl shrink-0" /> : <Tile icon={item.icon} />}
+          title={item.title}
+          meta={[item.status, item.detail].filter(Boolean).join(' · ')}
+          oneLine
+          chevron
+          label={`${item.title}. ${join(item.status, item.detail)}. ${item.action}`}
+          onOpen={item.onOpen}
+        />
+      ))}
+    </Group>
+  );
+
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches';
+  /** Lo de hoy no cabe: lo dice el saludo y el enlace de la derecha lleva a moverlo (§61.1). */
+  const over = dayBlocks.totalHours - fullRoomToday;
+  const dayIsOver = Boolean(dayBlocks.now) && over > 0.05;
+  const FINISHED = 'Terminaste tus tareas de hoy';
+  const hasRoom = dayBlocks.freeHours >= MIN_ROOM_HOURS;
+  /** Sin nada más por hacer ni por adelantar, y con tiempo: aprender algo (§62). «Tus primeros pasos» ya lo ofrece. */
+  const showLearn = Boolean(learn) && !firstSteps && hasRoom && !dayBlocks.now && dayBlocks.soon.length + dayBlocks.ahead.length === 0;
   const daySummary = (() => {
     const d = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
-    const tooMuch = dayBlocks.totalHours > roomToday + 0.05;
+    const nothing = isExecutive && activeUserTasks.length === 0 && upcomingTasks.length === 0 ? 'No tienes tareas propias para hoy' : 'No tienes tareas para hoy';
+    const load = dayBlocks.now
+      ? `${pendingToday === 1 ? '1 tarea' : `${pendingToday} tareas`}${dayBlocks.totalHours > 0 ? `, ${formatWorkedTime(dayBlocks.totalHours)}` : ''}`
+      : ownBlockedTasks.length > 0 ? 'Lo de hoy está bloqueado'
+      : dayBlocks.delivered.length > 0 ? FINISHED
+      : loggedHoursToday > 0 && roomToday <= 0.05 ? 'Por hoy ya está' : nothing;
     return (
       <span data-testid="day-summary">
-        {d.charAt(0).toUpperCase()}{d.slice(1)}.
-        {dayBlocks.now && ` Tienes ${pendingToday === 1 ? 'una tarea' : `${pendingToday} tareas`}${dayBlocks.totalHours > 0 ? `, ${formatWorkedTime(dayBlocks.totalHours)}` : ''}.`}
-        {dayBlocks.now && tooMuch && (roomToday > 0.05 ? ` Hoy te caben ${formatWorkedTime(roomToday)}${loggedHoursToday > 0.05 ? ' más' : ''}.` : ' Tu día ya está lleno.')}
-        {dayBlocks.now && tooMuch && onNavigateToView && (
-          <button type="button" onClick={() => onNavigateToView('capacidad', 'mi-semana')} className="ml-1.5 font-medium text-[#501f92] underline underline-offset-2 cursor-pointer relative before:absolute before:-inset-y-3 before:inset-x-0 before:content-['']">Mover una tarea</button>
+        {d.charAt(0).toUpperCase()}{d.slice(1)} · {load === FINISHED ? <><span className="font-medium text-[#047857]">{load}</span>{hasRoom && ` · te quedan ${formatWorkedTime(dayBlocks.freeHours)}`}</> : load}
+        {dayIsOver && (
+          <span className="text-[#b45309]"> · {fullRoomToday > 0.05 ? `${formatWorkedTime(over)} no caben` : 'tu día ya está lleno'}</span>
         )}
       </span>
     );
@@ -628,27 +723,41 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
   const justDelivered = justDeliveredId ? tasks.find((t) => t.id === justDeliveredId && (t.completed || t.status === 'Review')) || null : null;
 
+  const unsaved = unsavedDelivery(dayBlocks, activeTimer);
+  /** Nada que hacer ni que resolver: una sola frase en vez de la pantalla vacía (§61.1). */
+  const allClear = !dayBlocks.now && !hasAttentionItems && !unsaved && !firstSteps && !showLearn && commentThreads.length + planLate.length + waitingTasks.length + dayBlocks.soon.length + dayBlocks.ahead.length + dayBlocks.delivered.length === 0;
+
   /** Lo que alguien escribió y no he leído. Se quita solo al abrir la tarea. */
   const commentRows = commentThreads.map((c) => ({ ...c, task: tasks.find((t) => t.id === c.taskId) })).filter((c) => c.task);
-  const commentsBlock = commentRows.length > 0 && (
-    <Group icon={MessageCircle} title="Comentarios nuevos" testId="day-comments">
-      {commentRows.map(({ taskId, last, count, task }) => (
-        <Row
-          key={taskId}
-          tile={<TaskTile task={task!} tone={toneOf(task!)} />}
-          title={`${last.author.split(' ')[0]}: ${last.text}`}
-          meta={`${task!.title}${count > 1 ? ` · ${count} sin leer` : ''}`}
-          onOpen={() => onOpenTaskDetail(taskId)}
-          action={<RowAction onClick={() => onOpenTaskDetail(taskId)} label={`Responder en ${task!.title}`}>Responder</RowAction>}
-        />
-      ))}
-    </Group>
+  /** Le aprobaron lo suyo (§66.2): con su propio título, para que no se confunda con un comentario. */
+  const isPraise = (c: (typeof commentRows)[number]) => Boolean(c.last.approval) && isTaskOwner(c.task!, identity, matchesMe);
+  const commentRow = ({ taskId, last, count, task }: (typeof commentRows)[number]) => (
+    <Row
+      key={taskId}
+      tile={last.approval ? <DoneCheck className="w-10 h-10" /> : <TaskTile task={task!} tone={toneOf(task!)} />}
+      title={last.approval ? approvalTitle(last.author, task!.title, last.approval.first, last.approval.byClient) : `${last.author.split(' ')[0]}: ${last.text}`}
+      meta={[last.approval ? last.approval.praise || task!.projectName : task!.title, count > 1 ? `${count} sin leer` : ''].filter(Boolean).join(' · ')}
+      oneLine={!last.approval}
+      chevron
+      onOpen={() => onOpenTaskDetail(taskId)}
+    />
   );
+  /** Un solo grupo para lo que pasó en mis tareas (§69.4): primero lo que me aprobaron, después lo que escribieron. */
+  const news = [...commentRows.filter(isPraise), ...commentRows.filter((c) => !isPraise(c))];
+  const newsBlock = news.length > 0 && <Group title="Novedades" testId="day-news">{news.map(commentRow)}</Group>;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Un saludo y una línea: qué día es, cuánto hay y si no cabe (§51.2) */}
-      <PageHeader title={`${greeting}, ${currentUserName.split(' ')[0]}`} description={daySummary} />
+      <PageHeader
+        title={`${greeting}, ${currentUserName.split(' ')[0]}`}
+        description={daySummary}
+        actions={onNavigateToView && (
+          <button type="button" onClick={() => onNavigateToView('capacidad', 'mi-semana')} className="inline-flex items-center gap-2 min-h-11 sm:px-3 rounded-xl text-sm font-medium text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer">
+            <CalendarDays className="w-4 h-4" aria-hidden="true" /> {dayIsOver ? 'Mover una tarea' : 'Ver mi semana'}
+          </button>
+        )}
+      />
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#0f172a] text-white text-xs font-semibold shadow-xl border border-white/10 animate-in slide-in-from-bottom-2">
@@ -662,107 +771,73 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
       {/* ==================================================================== */}
       <div className="max-w-7xl mx-auto flex flex-col xl:flex-row gap-6 items-start">
         {/* COLUMNA PRINCIPAL DE EJECUCIÓN (NIVELES 1, 2 Y 3) */}
-        <div className="flex-1 min-w-0 space-y-8 w-full">
+        <div className="flex-1 min-w-0 space-y-9 w-full">
 
           {firstSteps && <FirstStepsCard {...firstSteps} />}
 
-          {commentsBlock}
+          {newsBlock}
+
+          {unsaved && activeTimer && <UnsavedTimeCard task={unsaved} seconds={activeTimer.elapsedSeconds} solid={!dayBlocks.now} onSave={onStopTimer} />}
+
+          {calendar && <DayMeetings {...calendar} currentUserId={currentUserId} />}
 
           {!dayBlocks.now && attentionBlock}
 
-          {/* NIVEL 2: ¿QUÉ TENGO QUE HACER HOY? (PROTAGONISTA) */}
-          <div data-tour="midia-hoy" className="space-y-4">
-            <h2 className="sr-only">Lo de hoy</h2>
+          {/* NIVEL 2: ¿QUÉ TENGO QUE HACER HOY? (PROTAGONISTA). Lo que no hay se dice en la línea del saludo (§61.1) */}
+          {(dayBlocks.now || dayBlocks.soon.length + dayBlocks.ahead.length > 0) && (
+            <div data-tour="midia-hoy">
+              <h2 className="sr-only">Lo de hoy</h2>
+              <DayBlocksCard
+                blocks={dayBlocks}
+                todayIso={todayIsoForTasks}
+                activeTimer={activeTimer}
+                toneOf={toneOf}
+                lateNoteOf={lateNoteOf}
+                inheritedOf={(t) => { const x = inheritedDelay(t, tasks, todayIsoForTasks); return x && inheritedDelayText(x).replace(/\.$/, ''); }}
+                onStartTimer={onStartTimer}
+                onPauseResumeTimer={onPauseResumeTimer}
+                onStopTimer={onStopTimer}
+                onOpenTask={onOpenTaskDetail}
+                justDelivered={justDelivered}
+                currentUserId={currentUserId}
+                onClockVisible={onClockVisible}
+              />
+            </div>
+          )}
 
-            {/* Caso Executive sin tareas asignadas */}
-            {isExecutive && activeUserTasks.length === 0 && upcomingTasks.length === 0 ? (
-              <div className="p-6 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] text-center space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-[#ecfdf5] text-[#059669] flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-5 h-5" />
-                </div>
-                <h3 className="text-sm font-bold text-[#0f172a]">
-                  No tienes tareas propias para hoy
-                </h3>
-                <p className="text-sm text-[#475569] max-w-md mx-auto">
-                  Mi Día muestra solo lo tuyo. Para ver la operación de toda la organización, entra a Tareas → Equipo o a Capacidad → Organización.
-                </p>
-                {onNavigateToView && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateToView('tareas')}
-                    className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-xl text-sm font-semibold text-[#501f92] hover:bg-[#f5f3ff] cursor-pointer"
-                  >
-                    Ver tareas del equipo <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                {!dayBlocks.now && dayBlocks.delivered.length === 0 && (
-                  <div className="p-4 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] text-center">
-                    <p className="text-sm text-[#475569]">
-                      {ownBlockedTasks.length > 0 ? 'Lo tuyo de hoy está bloqueado: míralo arriba, en «Requiere tu atención».' : loggedHoursToday > 0 && roomToday <= 0.05 ? `Por hoy ya está: llevas ${formatWorkedTime(loggedHoursToday)}. Lo que falta sigue el próximo día hábil.` : 'No tienes tareas para hoy.'}
-                    </p>
-                  </div>
-                )}
-                <DayBlocksCard
-                  blocks={dayBlocks}
-                  todayIso={todayIsoForTasks}
-                  activeTimer={activeTimer}
-                  toneOf={toneOf}
-                  lateNoteOf={lateNoteOf}
-                  onStartTimer={onStartTimer}
-                  onPauseResumeTimer={onPauseResumeTimer}
-                  onStopTimer={onStopTimer}
-                  onOpenTask={onOpenTaskDetail}
-                  justDelivered={justDelivered}
-                  currentUserId={currentUserId}
-                />
-              </>
-            )}
-            {onNavigateToView && (
-              <div className="flex flex-wrap gap-x-6 gap-y-1">
-                <button type="button" onClick={() => onNavigateToView('capacidad', 'mi-semana')} className="inline-flex items-center gap-2 min-h-11 text-sm font-medium text-[#501f92] hover:underline cursor-pointer">
-                  <CalendarDays className="w-4 h-4" aria-hidden="true" /> Ver mi semana
-                </button>
-                <button type="button" onClick={() => onNavigateToView('tareas')} className="inline-flex items-center gap-2 min-h-11 text-sm font-medium text-[#501f92] hover:underline cursor-pointer">
-                  <ListTodo className="w-4 h-4" aria-hidden="true" /> Ver todas mis tareas
-                </button>
-              </div>
-            )}
-
-            {/* En espera: se habilitan cuando terminen otras tareas; llega «Ya puedes empezar» */}
-            {waitingTasks.length > 0 && (
-              <Group icon={Hourglass} title="En espera" hint="ECO te avisa cuando puedas empezar." quiet>
-                {waitingTasks.map((t) => (
-                  <Row
-                    key={t.id}
-                    tile={<TaskTile task={t} tone={toneOf(t)} />}
-                    title={t.title}
-                    meta={<>Empieza cuando termine {pendingPredecessors(t, tasks).map((p) => `«${p.title}»${p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}`).join(' y ')}</>}
-                    onOpen={() => onOpenTaskDetail(t.id)}
-                  />
-                ))}
-              </Group>
-            )}
-
-            {/* Siguiendo: tareas donde soy seguidor. Informativas, sin urgencia ni conteo. */}
-            {followedTasks.length > 0 && (
-              <Group icon={Eye} title="Siguiendo" quiet>
-                {followedTasks.map((t) => (
-                  <Row
-                    key={t.id}
-                    tile={<TaskTile task={t} tone={toneOf(t)} />}
-                    title={t.title}
-                    meta={[t.assignee?.name && `La hace ${t.assignee.name}`, t.projectName || t.board, t.status === 'Review' && 'en revisión'].filter(Boolean).join(' · ')}
-                    onOpen={() => onOpenTaskDetail(t.id)}
-                  />
-                ))}
-              </Group>
-            )}
-          </div>
+          {showLearn && learn && (
+            <Group title="¿Qué tal si aprendes algo?" quiet testId="day-learn">
+              <Row tile={<Tile icon={GraduationCap} tone={{ soft: '#ede9fe', text: '#501f92' }} />} title={learn.title} meta={learn.detail} chevron onOpen={learn.onOpen} label={`Ver el video ${learn.title}. ${learn.detail}`} />
+            </Group>
+          )}
 
           {dayBlocks.now && attentionBlock}
+
+          {planBlock}
+
+          {/* En espera: se habilitan cuando terminen otras tareas; llega «Ya puedes empezar» */}
+          {waitingTasks.length > 0 && (
+            <Group title="En espera" quiet>
+              {waitingTasks.map((t) => (
+                <Row
+                  key={t.id}
+                  tile={<TaskTile task={t} tone={toneOf(t)} />}
+                  title={t.title}
+                  meta={<>Empieza cuando termine {pendingPredecessors(t, tasks).map((p) => `«${p.title}»${p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}${delayText(p, todayIsoForTasks) ? `, que ${delayText(p, todayIsoForTasks)!.toLowerCase()}` : ''}`).join(' y ')}</>}
+                  onOpen={() => onOpenTaskDetail(t.id)}
+                />
+              ))}
+            </Group>
+          )}
+
+          {allClear && (
+            <div data-testid="day-all-clear" className="py-16 flex flex-col items-center gap-3 text-center">
+              <CheckCircle2 className="w-9 h-9 text-[#059669]" strokeWidth={1.5} aria-hidden="true" />
+              <p className="text-lg font-semibold tracking-tight text-[#0f172a]">Todo al día</p>
+            </div>
+          )}
+
+          <DeliveredList tasks={dayBlocks.delivered} onOpenTask={onOpenTaskDetail} />
 
           {/* NIVEL 3: ¿CÓMO VOY? (BALANCE COMPACTO, TIMER, CARGA RÁPIDA Y LOGS DE HOY) */}
           {!isExecutive && (
@@ -796,45 +871,11 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         {/* SIDEBAR DERECHO: RADAR DEL EQUIPO (PRÓXIMAS VACACIONES Y CULTURA) */}
         {/* ==================================================================== */}
         <aside className="w-full xl:w-84 shrink-0 space-y-4">
-          {/* Radar del equipo (§44.4): una sola lista de texto simple, sin tarjetas de colores */}
-          <section className="p-1 xl:px-4 xl:pt-0">
-            <h2 className="text-base font-semibold text-[#0f172a]">Radar del equipo</h2>
-            <ul className="mt-1">
-              {/* Personas nuevas que ya hicieron la bienvenida (§42.6) */}
-              {newArrivals.map((u) => (
-                <li key={`new-${u.id}`}>
-                  <button
-                    type="button"
-                    onClick={() => { setSelectedTeamUserId(u.id); setViewingArrival(true); setIsHumanProfileModalOpen(true); }}
-                    className="w-full py-2.5 flex items-center gap-3 text-left cursor-pointer group"
-                  >
-                    <UserAvatar user={u} size="md" className="shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block text-sm text-[#0f172a] group-hover:text-[#501f92]">Llegó {u.name} 🎉</span>
-                      <span className="block text-xs text-[#475569]">Dale la bienvenida y conoce su ficha</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {radarItems.map((item) => (
-                <li key={item.key} className="py-2.5 flex items-center gap-3">
-                  {item.user || item.name
-                    ? <UserAvatar user={item.user} name={item.name} size="md" className="shrink-0" />
-                    : <Calendar className="w-5 h-5 mx-1.5 text-[#64748b] shrink-0" aria-hidden="true" />}
-                  <span className="min-w-0">
-                    <span className="block text-sm text-[#0f172a]">{item.title}</span>
-                    <span className="block text-xs text-[#475569]">{item.when}</span>
-                  </span>
-                </li>
-              ))}
-              {newArrivals.length + radarItems.length === 0 && <li className="py-3 text-sm text-[#475569]">Sin ausencias ni fechas especiales por ahora.</li>}
-            </ul>
-            {onNavigateToView && (
-              <button type="button" onClick={() => onNavigateToView('la-colonia')} className="mt-1 min-h-11 inline-flex items-center gap-1.5 text-sm font-medium text-[#501f92] hover:underline cursor-pointer">
-                Ir a La Colonia <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </section>
+          <TeamRadar
+            items={radarItems}
+            onOpenPerson={(item) => { setSelectedTeamUserId(item.user!.id); setViewingArrival(item.kind === 'arrival'); setIsHumanProfileModalOpen(true); }}
+            onOpenColonia={onNavigateToView ? () => onNavigateToView('la-colonia') : undefined}
+          />
 
           {/* En racha: aparece sola cuando alguien cumple la racha (o el equipo la tiene) */}
           <TeamStreakPanel variant="card" users={users || []} timeLogs={timeLogs} absenceEvents={absenceEvents || []} currentUser={currentUser} />

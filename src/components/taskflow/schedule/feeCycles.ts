@@ -12,7 +12,8 @@
  *  - Renovación: añade meses a la vigencia (nuevo periodo) con la bolsa mensual acordada.
  *  - Aviso de renovación: 30 días antes del fin del contrato.
  */
-import type { FeeRolloverPolicy, ProjectMonthlyCycle, TaskItem } from '../types';
+import type { FeeRolloverPolicy, ProjectMonthlyCycle, ProjectSummaryItem, TaskItem } from '../types';
+import { normalizeProjectType } from '../types';
 import { todayLocalIso } from './scheduleEngine';
 
 export const ROLLOVER_CAP_RATIO = 0.25;
@@ -73,7 +74,7 @@ export function cycleLabel(startIso: string, endIso: string): string {
  * Ciclo al que pertenece una tarea. Primero su `cycleKey`; si no lo tiene, se deriva de su fecha:
  * con el inicio del contrato, por el ciclo real (23 Nov – 22 Dic → '2026-11'); sin él, por el mes.
  */
-export function taskCycleKey(t: Pick<TaskItem, 'cycleKey' | 'scheduledDate' | 'dueDate' | 'date'>, contractStartIso?: string | null): string {
+export function taskCycleKey(t: Partial<Pick<TaskItem, 'cycleKey' | 'scheduledDate' | 'dueDate' | 'date'>>, contractStartIso?: string | null): string {
   if (t.cycleKey) return t.cycleKey;
   const iso = (t.scheduledDate || t.dueDate || t.date || '').slice(0, 10);
   if (!contractStartIso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return monthKeyOf(iso);
@@ -103,6 +104,8 @@ export function buildFeeCycles(params: {
   rolloverOverrides?: Record<string, FeeRolloverPolicy>;
   /** Bolsa nueva desde un mes (§54.3). Vale hasta la siguiente renovación, que trae la suya. */
   hourChanges?: Array<{ from: string; hours: number }>;
+  /** Horas de reuniones registradas en ese mes: también gastan la bolsa (§60.4). */
+  meetingHours?: (monthKey: string) => number;
 }): ProjectMonthlyCycle[] {
   const policyFor = (key: string): FeeRolloverPolicy | undefined => params.rolloverOverrides?.[key] ?? params.rolloverPolicy;
   const today = (params.todayIso || new Date().toISOString()).slice(0, 10);
@@ -123,7 +126,7 @@ export function buildFeeCycles(params: {
       const startDate = cycleStartDate(params.contractStartDate, offset);
       const endDate = dayBefore(cycleStartDate(params.contractStartDate, offset + 1));
       const status: ProjectMonthlyCycle['status'] = endDate < today ? 'closed' : startDate <= today ? 'active' : 'upcoming';
-      const executed = Number((executedBy.get(key) || 0).toFixed(1));
+      const executed = Number(((executedBy.get(key) || 0) + (params.meetingHours?.(key) || 0)).toFixed(1));
       const quoted = (params.hourChanges || []).filter((c) => c.from >= periodStart && c.from <= key).sort((a, b) => a.from.localeCompare(b.from)).pop()?.hours ?? period.monthlyHours;
       const policyIn = policyFor(key);
       const rolloverIn = policyIn && policyIn !== 'none' ? carry : 0;
@@ -151,6 +154,36 @@ export function buildFeeCycles(params: {
     }
   });
   return cycles;
+}
+
+/** Los meses de un proyecto: la vigencia con sus renovaciones, al día de hoy. */
+export function projectCycles(prj: ProjectSummaryItem, tasks: TaskItem[], todayIso?: string, meetingHours?: (monthKey: string) => number): ProjectMonthlyCycle[] {
+  const known = prj.monthlyCycles || [];
+  if (normalizeProjectType(prj.projectType) !== 'fee_monthly' || !prj.contractStartDate || !prj.contractMonths) return known;
+  const renewals = prj.contractRenewals || [];
+  const addedMonths = renewals.reduce((sum, r) => sum + r.addedMonths, 0);
+  return buildFeeCycles({
+    contractStartDate: prj.contractStartDate,
+    periods: [
+      { months: Math.max(1, prj.contractMonths - addedMonths), monthlyHours: prj.budgetedHours },
+      ...renewals.map((r) => ({ months: r.addedMonths, monthlyHours: r.monthlyHours }))
+    ],
+    rolloverPolicy: prj.rolloverPolicy,
+    rolloverOverrides: prj.rolloverOverrides,
+    hourChanges: prj.monthlyHourChanges,
+    tasks,
+    generatedKeys: known.filter((c) => c.tasksGenerated).map((c) => c.monthKey),
+    todayIso,
+    meetingHours
+  });
+}
+
+/** Primer día del mes de un contrato: el 4 de enero si empezó un día 4, no el 1. */
+export function monthStartDate(monthKey: string, contractStartIso?: string | null): string {
+  if (!contractStartIso) return `${monthKey}-01`;
+  const [y, m] = monthKey.split('-').map(Number);
+  const [cy, cm] = contractStartIso.split('-').map(Number);
+  return cycleStartDate(contractStartIso, y * 12 + m - (cy * 12 + cm));
 }
 
 /**
@@ -181,6 +214,8 @@ export function generateCycleTasks(templateTasks: TaskItem[], fromKey: string, t
     managementSeconds: 0,
     timeLogs: [],
     reworks: [],
+    adjustment: undefined,
+    clientReview: undefined,
     isBlocked: false,
     isRework: false,
     scheduledDate: shift(t.scheduledDate) || `${toKey}-01`,

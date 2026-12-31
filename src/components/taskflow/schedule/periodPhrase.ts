@@ -9,6 +9,8 @@ export interface PeriodNumbers {
   logged: number;
   /** Lo que falta por hacer en el periodo. */
   pending: number;
+  /** De lo que falta, cuánto es de reuniones del calendario (§63.3). */
+  meetings?: number;
   /** Lo que todavía se puede planear desde hoy. */
   free: number;
   /** Lo que pasa de la jornada desde hoy. */
@@ -28,12 +30,14 @@ export function periodPhrase(when: string, n: PeriodNumbers, who: 'me' | 'other'
   const logged = n.logged >= MINUTE;
   const pending = n.pending >= MINUTE;
 
+  const meets = (n.meetings || 0) >= MINUTE ? ` (${formatWorkedTime(n.meetings!)} en reuniones)` : '';
+
   const load = logged && pending
-    ? `${when} ${has} ${formatWorkedTime(n.logged + n.pending)}: ${formatWorkedTime(n.logged)} registradas y ${formatWorkedTime(n.pending)} por hacer.`
+    ? `${when} ${has} ${formatWorkedTime(n.logged + n.pending)}: ${formatWorkedTime(n.logged)} cargadas y ${formatWorkedTime(n.pending)} por hacer${meets}.`
     : pending
-    ? `${when} ${has} ${formatWorkedTime(n.pending)} por hacer.`
+    ? `${when} ${has} ${formatWorkedTime(n.pending)} por hacer${meets}.`
     : logged
-    ? `${when} ${me ? 'llevas' : 'lleva'} ${formatWorkedTime(n.logged)} registradas y nada por hacer.`
+    ? `${when} ${me ? 'llevas' : 'lleva'} ${formatWorkedTime(n.logged)} cargadas y nada por hacer.`
     : `${when} no ${has} tareas.`;
 
   if (n.closed) return load;

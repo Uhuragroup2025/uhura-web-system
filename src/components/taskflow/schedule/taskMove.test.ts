@@ -27,6 +27,8 @@ check('la que todavía alcanza no se mueve', !s.taskDates.reporte);
 check('sin dependencia, no se mueve', !s.taskDates.suelta);
 check('lo entregado y «Todo el mes» no se mueven', !s.taskDates.entregada && !s.taskDates.continua);
 check('la que se movió no sale en la lista', !s.tasks.some((t) => t.id === 'banners'));
+check('dice cuál se movió, con la fecha que tenía', s.moved?.id === 'banners' && s.moved.from === '2026-12-29' && s.moved.to === '2026-12-31', s.moved);
+check('cada una dice a cuál espera', s.tasks.find((t) => t.id === 'landing')?.waitsFor === 'banners' && s.tasks.find((t) => t.id === 'pauta')?.waitsFor === 'landing', s.tasks);
 check('en un fee no cambia la entrega ni el proyecto', s.deliveryTo === s.deliveryFrom && Object.keys(s.patch).length === 0);
 check('adelantar no mueve nada', move('2026-12-28') === null);
 check('una fecha que ya pasó no recalcula', planTaskMove({ project: fee, tasks: [task('banners', '2026-12-10', '2026-12-11'), task('x', '2026-12-14', '2026-12-14', ['banners'])], todayIso: T, taskId: 'banners', scheduledDate: '2026-12-15', dueDate: '2026-12-16' }) === null);

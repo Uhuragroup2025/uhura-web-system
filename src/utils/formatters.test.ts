@@ -2,7 +2,7 @@
  * Pruebas de cifras de dinero (§35.14). Script plano con asserts:
  *   npx tsx src/utils/formatters.test.ts
  */
-import { formatMillions, isOutOfExpectedRange } from './formatters';
+import { formatMillions, isOutOfExpectedRange, formatClock } from './formatters';
 import { parseDecimalText } from '../components/taskflow/ui/MoneyInput';
 
 let passed = 0;
@@ -42,6 +42,8 @@ check('216 mil millones vs meta del mes → pedir confirmar', isOutOfExpectedRan
 check('valor razonable no pide confirmar', !isOutOfExpectedRange(250_000_000, mes));
 check('sin valor esperado no pide confirmar', !isOutOfExpectedRange(810_000, undefined));
 check('valor vacío no pide confirmar', !isOutOfExpectedRange(0, mes));
+
+check('reloj antes y después de una hora', formatClock(725) === '12:05' && formatClock(3725) === '1:02:05');
 
 console.log(`${passed} ok, ${failed} fallaron`);
 if (failed) process.exit(1);

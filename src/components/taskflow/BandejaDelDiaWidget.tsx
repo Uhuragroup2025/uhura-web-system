@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, Plus, Building2, Trash2, Link2 } from 'lucide-react';
 import { TimeLog } from './types';
-import { formatWorkedTime } from '../../utils/formatters';
+import { formatDate, formatWorkedTime } from '../../utils/formatters';
 
 interface BandejaDelDiaWidgetProps {
   timeLogs: TimeLog[];
@@ -51,8 +51,8 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
   const badgeText = percentFilled >= 80
     ? '✓ Disponibilidad Cubierta'
     : percentFilled >= 50
-    ? '⚡ Registro en Progreso'
-    : '⏱️ Sesiones Registradas';
+    ? '⚡ Cronómetro en marcha'
+    : '⏱️ Horas cargadas';
 
   return (
     <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-2xl border border-[#e2e8f0] shadow-xs space-y-5 sm:space-y-6">
@@ -66,7 +66,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
             <span className="text-xs text-[#64748b]">• Hoy, {new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
           </div>
           <h2 className="text-base sm:text-lg font-bold text-[#0f172a] mt-1 tracking-tight">
-            Timeline de Horas Registradas vs. Disponibilidad ({configuredDailyHours.toFixed(1)}h)
+            Timeline de Horas cargadas vs. Disponibilidad ({configuredDailyHours.toFixed(1)}h)
           </h2>
         </div>
 
@@ -86,7 +86,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-[#0f172a]">
-              Total Registrado: <strong className="font-mono text-sm">{formatWorkedTime(totalHours)} / {formatWorkedTime(configuredDailyHours)}</strong>
+              Total cargado: <strong className="font-mono text-sm">{formatWorkedTime(totalHours)} / {formatWorkedTime(configuredDailyHours)}</strong>
             </span>
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}`}>
               {badgeText}
@@ -121,7 +121,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
         {timeLogs.length === 0 ? (
           <div className="p-8 text-center border-2 border-dashed border-[#e2e8f0] rounded-2xl">
             <Clock className="w-8 h-8 text-[#94a3b8] mx-auto mb-2" />
-            <p className="text-xs font-medium text-[#64748b]">Aún no has registrado horas hoy.</p>
+            <p className="text-xs font-medium text-[#64748b]">Aún no has cargado horas hoy.</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -151,7 +151,7 @@ export const BandejaDelDiaWidget: React.FC<BandejaDelDiaWidgetProps> = ({
                     )}
 
                     <div className="flex items-center gap-3 text-[11px] text-[#94a3b8]">
-                      <span>{log.date}</span>
+                      <span>{/^\d{4}-\d{2}-\d{2}/.test(log.date || '') ? formatDate(log.date) : log.date}</span>
                       {log.startTime && log.endTime && (
                         <span>• {log.startTime} - {log.endTime}</span>
                       )}

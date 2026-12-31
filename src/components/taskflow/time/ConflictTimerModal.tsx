@@ -101,7 +101,7 @@ export const ConflictTimerModal: React.FC<ConflictTimerModalProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#43197a] text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 text-[#d4ff4a] fill-[#d4ff4a]" />
-            <span>Detener, registrar e iniciar</span>
+            <span>Detener, cargar e iniciar</span>
           </button>
         </div>
       </div>

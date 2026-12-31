@@ -20,6 +20,7 @@
  * El proyecto nace «Por iniciar», sin entregables ni tareas. Cuando el líder arma el alcance, «Iniciar
  * proyecto» programa las fechas de cada tarea con el mismo motor que un proyecto convertido desde New Business.
  */
+import { monthLabel } from './schedule/feeCycles';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ClientProfile,
@@ -30,7 +31,6 @@ import {
   ProjectTeamMember,
   ProjectType,
   QuoteProposal,
-  STANDARD_UHURA_ROLES,
   TaskItem,
   UserItem
 } from './types';
@@ -40,11 +40,11 @@ import { getScopeWeeks, resolveServiceArea } from './newbusiness/teamCandidates'
 import { CATALOG_2026 } from './templates/catalog2026';
 import { buildDefaultSteps, computePhaseSchedule, rebalanceToTarget } from './schedule/clientTimeline';
 import { businessDaysInRange } from './schedule/scheduleEngine';
-import { formatDate, formatMillions } from '../../utils/formatters';
-import { MoneyInput } from './ui/MoneyInput';
+import { formatDate } from '../../utils/formatters';
 import { InfoTip } from './ui/InfoTip';
 import { ProjectResponsiblesField } from './projects/ProjectResponsiblesField';
-import { X, Briefcase, ChevronLeft, ChevronRight, CalendarDays, Layers, Plus, Trash2, Clock } from 'lucide-react';
+import { ProjectCardTitle, projectCard, projectField, projectHoursGrid, projectLabel, ProjectTypeField, ProjectValueField, RoleHoursRows, RoleHoursSummary, RolloverField } from './projects/ProjectFormFields';
+import { X, Briefcase, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSubmitOnce } from './ui/useSubmitOnce';
 
 export interface NewProjectPayload {
@@ -405,8 +405,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   if (!isOpen) return null;
 
-  const field = 'w-full h-9 px-3 rounded-xl border border-[#cbd5e1] bg-white text-xs text-[#0f172a] focus:outline-none focus:border-[#501f92]';
-  const label = 'block text-xs font-bold text-[#334155] mb-1';
+  const field = projectField;
+  const label = projectLabel;
   const steps = [
     { n: 1, t: 'Proyecto' },
     { n: 2, t: 'Horas y fechas' }
@@ -490,45 +490,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  {/* Título a la izquierda e «Interno · no facturable» a la derecha, en la misma línea */}
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className={label.replace('mb-1', '')}>¿Qué tipo de proyecto es? *</span>
-                    <span className="inline-flex items-center gap-1 text-xs text-[#334155]">
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                        <input type="checkbox" checked={nonBillable} onChange={(e) => setNonBillable(e.target.checked)} className="w-3.5 h-3.5 accent-[#501f92] cursor-pointer" />
-                        <span className="font-semibold">Interno · no facturable</span>
-                      </label>
-                      <InfoTip label="Interno · no facturable">Proyecto de UHURA Group que no se cobra (Gerencia, Administrativo, Rituales…). Sin rondas de ajuste ni insumos del cliente, y la carpeta de Drive es opcional.</InfoTip>
-                    </span>
-                  </div>
-                  {/* Control segmentado de la altura de un campo; la explicación de cada tipo va en su «i» */}
-                  <div role="radiogroup" aria-label="Tipo de proyecto" className="grid grid-cols-2 h-9 p-0.5 rounded-xl border border-[#cbd5e1] bg-[#f8fafc]">
-                    {([
-                      ['fixed_project', 'Proyecto único', 'Tiene inicio y entrega, sea del área que sea: una web, un chatbot, una estrategia SEO, una campaña de Navidad… Se planea con el alcance, las semanas de producción y las aprobaciones del cliente.'],
-                      ['fee_monthly', 'Fee mensual', 'Servicio continuo por meses, con una bolsa de horas cada mes: soporte y mantenimiento web, administración de parrillas, SEO mensual… Sin fecha de entrega ni rondas de ajuste: los ajustes del día a día salen de la bolsa de horas.']
-                    ] as const).map(([value, text, help]) => {
-                      const active = projectType === value;
-                      return (
-                        <div
-                          key={value}
-                          role="radio"
-                          aria-checked={active}
-                          tabIndex={active ? 0 : -1}
-                          onClick={() => setProjectType(value)}
-                          onKeyDown={(e) => {
-                            if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setProjectType(value); }
-                            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setProjectType(value === 'fixed_project' ? 'fee_monthly' : 'fixed_project'); }
-                          }}
-                          className={`inline-flex items-center justify-center gap-1 rounded-[10px] text-xs font-semibold cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#501f92]/40 ${active ? 'bg-white text-[#501f92] shadow-xs ring-1 ring-[#501f92]/30' : 'text-[#64748b] hover:text-[#0f172a]'}`}
-                        >
-                          <span>{text}</span>
-                          <InfoTip label={text}>{help}</InfoTip>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <ProjectTypeField value={projectType} onChange={setProjectType} nonBillable={nonBillable} onNonBillableChange={setNonBillable} />
                 <div>
                   <label className={label} htmlFor="np-drive">
                     Carpeta de Drive {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
@@ -568,9 +530,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           {step === 2 && (
             <div className="space-y-4">
               {/* Horas vendidas y horas por rol (§37.12): lo que Comercial sabe al crear el proyecto */}
-              <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
-                <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><Clock className="w-4 h-4 text-[#501f92]" /> {nonBillable ? 'Horas estimadas' : 'Horas aprobadas'}</p>
-                <div className="grid grid-cols-1 md:grid-cols-[13rem_minmax(0,1fr)] gap-x-6 gap-y-4 items-start">
+              <div className={projectCard}>
+                <ProjectCardTitle icon="hours">{nonBillable ? 'Horas estimadas' : 'Horas aprobadas'}</ProjectCardTitle>
+                <div className={projectHoursGrid}>
                 <div>
                   <label className={label} htmlFor="np-sold">
                     {hoursLabel}{isFee ? ' al mes' : ''} {nonBillable ? <span className="font-normal text-[#94a3b8]">(opcional)</span> : '*'}
@@ -609,69 +571,17 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="space-y-2">
-                  {roleRows.map((row, idx) => (
-                    <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-2">
-                      <select
-                        aria-label={`Rol ${idx + 1}`}
-                        value={row.role}
-                        onChange={(e) => setRoleRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, role: e.target.value } : r)))}
-                        className={field}
-                      >
-                        <option value="">Elige un rol…</option>
-                        {[...STANDARD_UHURA_ROLES, ...(row.role && !(STANDARD_UHURA_ROLES as readonly string[]).includes(row.role) ? [row.role] : [])].map((r) => (
-                          <option key={r} value={r}>{r}</option>
-                        ))}
-                      </select>
-                      <input
-                        aria-label={`Horas de ${row.role || `rol ${idx + 1}`}`}
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        inputMode="decimal"
-                        value={row.hours}
-                        onChange={(e) => setRoleRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, hours: e.target.value } : r)))}
-                        placeholder="h"
-                        className={field}
-                      />
-                      <button type="button" aria-label="Quitar rol" onClick={() => setRoleRows((rows) => rows.filter((r) => r.key !== row.key))} className="p-2 rounded-lg text-[#94a3b8] hover:text-[#dc2626] hover:bg-[#fef2f2] cursor-pointer shrink-0">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button type="button" onClick={() => setRoleRows((rows) => [...rows, { key: `r-${Date.now()}-${rows.length}`, role: '', hours: '' }])} className="inline-flex items-center gap-1 text-xs font-bold text-[#501f92] hover:underline cursor-pointer">
-                      <Plus className="w-3.5 h-3.5" /> Agregar rol
-                    </button>
-                    {roleBudgetRows.length > 0 && (
-                      <span className={`text-[11px] font-semibold ${soldHours > 0 && roleHoursTotal > soldHours + 0.05 ? 'text-[#dc2626]' : 'text-[#64748b]'}`}>
-                        {soldHours > 0
-                          ? roleHoursTotal > soldHours + 0.05
-                            ? `Las horas por rol (${roleHoursTotal} h) pasan las ${nonBillable ? 'estimadas' : 'vendidas'} (${soldHours} h)`
-                            : `Repartidas ${roleHoursTotal} de ${soldHours} h${soldHours - roleHoursTotal > 0.05 ? ` · sin repartir ${Number((soldHours - roleHoursTotal).toFixed(1))} h` : ''}`
-                          : `${roleHoursTotal} h por rol`}
-                      </span>
-                    )}
-                  </div>
-                  </div>
+                  <RoleHoursRows rows={roleRows} onChange={setRoleRows} summary={<RoleHoursSummary roleHours={roleHoursTotal} total={soldHours} nonBillable={nonBillable} />} />
                 </div>
                 </div>
               </div>
 
               {!nonBillable && (
-                <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-2">
-                  <label className={label} htmlFor="np-valor">
-                    {isFee ? 'Valor mensual del fee (COP, sin IVA)' : 'Valor del proyecto (COP, sin IVA)'}
-                    <InfoTip label="Valor del proyecto">Con él se calcula el margen y lo que falta por facturar. Si el proyecto ya venía en curso antes de ECO, escribe solo lo que <b>falta por ejecutar y facturar</b>, con las horas que faltan: así no sale con margen del 100 %.</InfoTip>
-                  </label>
-                  {/* Pesos con los puntos que se ponen solos y su lectura en millones (§35.14) */}
-                  <MoneyInput id="np-valor" value={projectValueCop ? Number(projectValueCop) : undefined} onValueChange={(v) => setProjectValueCop(v === undefined ? '' : String(v))} placeholder="Ej.: 45.000.000" className={field} />
-                  {Number(projectValueCop) > 0 && <p className="text-[11px] text-[#64748b]">= {formatMillions(Number(projectValueCop))}{isFee && contractMonths > 1 ? ` al mes · ${formatMillions(Number(projectValueCop) * contractMonths)} en ${contractMonths} meses` : ''}</p>}
-                </div>
+                <ProjectValueField id="np-valor" isFee={isFee} months={contractMonths} value={projectValueCop ? Number(projectValueCop) : undefined} onChange={(v) => setProjectValueCop(v === undefined ? '' : String(v))} />
               )}
               {isFee ? (
                 <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
-                  <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><CalendarDays className="w-4 h-4 text-[#501f92]" /> Contrato</p>
+                  <ProjectCardTitle icon="dates">Contrato</ProjectCardTitle>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
                       <label className={label}>Fecha de inicio *</label>
@@ -681,20 +591,13 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                       <label className={label}>Meses del contrato *</label>
                       <input type="number" min={1} max={36} value={contractMonths} onChange={(e) => setContractMonths(Number(e.target.value))} className={field} />
                     </div>
-                    <div>
-                      <label className={label}>Horas no usadas del mes</label>
-                      <select value={rolloverPolicy} onChange={(e) => setRolloverPolicy(e.target.value as FeeRolloverPolicy)} className={field}>
-                        <option value="none">No pasan al mes siguiente (regla general)</option>
-                        <option value="carry_over">Pasan todas (pactado con el cliente)</option>
-                        <option value="contractual_cap">Pasan hasta el 25 % (pactado)</option>
-                      </select>
-                    </div>
+                    <RolloverField id="np-rollover" value={rolloverPolicy} onChange={setRolloverPolicy} />
                   </div>
                   <p className="text-[11px] text-[#64748b]">Cada mes abre su ciclo con {hasScope ? 'las tareas del alcance' : 'las tareas que arme el líder'} y su bolsa de {soldHours > 0 ? soldHours : totalHours} h. Los ajustes del día a día con el cliente salen de esa bolsa: no hay rondas.</p>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-[#e2e8f0] p-4 space-y-4">
-                  <p className="font-extrabold text-sm text-[#0f172a] flex items-center gap-2"><CalendarDays className="w-4 h-4 text-[#501f92]" /> Fechas</p>
+                  <ProjectCardTitle icon="dates">Fechas</ProjectCardTitle>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
                       <label className={label}>Fecha de inicio *</label>
@@ -767,7 +670,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   <div><dt className="text-[#64748b]">{hoursLabel}</dt><dd className="font-bold text-[#0f172a]">{soldHours > 0 ? soldHours : totalHours} h{isFee ? ' / mes' : ''}{roleBudgetRows.length > 0 ? ` · ${roleBudgetRows.length} rol${roleBudgetRows.length === 1 ? '' : 'es'}` : ''}</dd></div>
                   <div className="col-span-2 sm:col-span-4"><dt className="text-[#64748b]">Alcance</dt><dd className="font-bold text-[#0f172a]">{hasScope ? `${quote.deliverables.length} entregables · ${taskCount} tareas · ${totalHours} h${isFee ? ' / mes' : ''}` : 'Lo arma cada líder en Proyecto › Tareas (catálogo o a la medida)'}</dd></div>
                 </dl>
-                <p className="mt-3 text-[11px] text-[#64748b]">El proyecto nace «Por iniciar». Revisa que las horas y las personas tengan sentido y luego pulsa «Iniciar proyecto»: ahí se programa cada tarea.</p>
+                <p className="mt-3 text-[11px] text-[#64748b]">El proyecto nace «Por iniciar». Revisa que las horas y las personas tengan sentido y luego pulsa {isFee ? `«Preparar ${startDate ? monthLabel(startDate.slice(0, 7)).split(' ')[0].toLowerCase() : 'el primer mes'}»: ahí eliges las tareas del mes y sus fechas.` : '«Iniciar proyecto»: ahí se programa cada tarea.'}</p>
               </div>
             </div>
           )}

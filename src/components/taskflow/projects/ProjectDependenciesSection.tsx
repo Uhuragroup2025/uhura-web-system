@@ -19,6 +19,9 @@ import {
 } from 'lucide-react';
 import { calculateBusinessDays } from '../health/projectHealthEngine';
 import { dependencyDeleteBlock } from '../deletePermissions';
+import { withFollowUp, withReceived } from './clientInputs';
+import { FollowUpDialog, FollowUpList } from './InputDialogs';
+import { todayLocalIso } from '../schedule/scheduleEngine';
 
 interface ProjectDependenciesSectionProps {
   project: ProjectSummaryItem;
@@ -46,9 +49,7 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
 
   // Modal states
   const [isNewDependencyModalOpen, setIsNewDependencyModalOpen] = useState(false);
-  const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
-  const [selectedDependencyForFollowUp, setSelectedDependencyForFollowUp] = useState<ProjectDependency | null>(null);
-  const [followUpNoteText, setFollowUpNoteText] = useState('');
+  const [notingId, setNotingId] = useState<string | null>(null);
 
   // Form states
   const [newDepTitle, setNewDepTitle] = useState('');
@@ -74,44 +75,16 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
 
   const handleMarkReceived = (depId: string) => {
     if (!onUpdateProject) return;
-    const updated = dependencies.map((d) => {
-      if (d.id === depId) {
-        return {
-          ...d,
-          status: 'received' as const,
-          receivedAt: new Date().toISOString(),
-          completedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return d;
-    });
-    const updatedProject = { ...project, dependencies: updated };
+    const updatedProject = withReceived(project, depId);
     onUpdateProject(updatedProject);
     // Si llegó después de la fecha acordada y bloquea, se pregunta si se recalcula el cronograma
     onDependencyReceived?.(depId, updatedProject);
   };
 
-  const handleSaveFollowUp = () => {
-    if (!onUpdateProject || !selectedDependencyForFollowUp) return;
-    const updated = dependencies.map((d) => {
-      if (d.id === selectedDependencyForFollowUp.id) {
-        return {
-          ...d,
-          lastFollowUpAt: new Date().toISOString(),
-          followUpNotes: followUpNoteText.trim() || 'Seguimiento registrado con el cliente',
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return d;
-    });
-    onUpdateProject({
-      ...project,
-      dependencies: updated
-    });
-    setIsFollowUpModalOpen(false);
-    setSelectedDependencyForFollowUp(null);
-    setFollowUpNoteText('');
+  const handleSaveFollowUp = (note: string) => {
+    if (!onUpdateProject || !notingId) return;
+    onUpdateProject(withFollowUp(project, notingId, note, currentUser?.name));
+    setNotingId(null);
   };
 
   const handleCreateDependency = (e: React.FormEvent) => {
@@ -209,7 +182,7 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
             </div>
           ) : (
             filteredDependencies.map((dep) => {
-              const todayStr = new Date().toISOString().slice(0, 10);
+              const todayStr = todayLocalIso();
               const isOverdue = dep.status === 'pending' && dep.expectedDate && todayStr > dep.expectedDate;
               const delayDays = isOverdue ? calculateBusinessDays(dep.expectedDate, todayStr) : 0;
 
@@ -262,18 +235,9 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
                       <div className="flex items-center gap-3 text-[11px] text-[#64748b] mt-0.5 flex-wrap">
                         <span>Esperado: <strong className="text-[#334155]">{formatDate(dep.expectedDate)}</strong></span>
                         <span>Seguimiento: <strong className="text-[#334155]">{dep.followUpOwnerName || 'Client Relationship'}</strong></span>
-                        {dep.lastFollowUpAt && (
-                          <span className="text-[#059669] font-medium">
-                            Última gestión: {formatDate(dep.lastFollowUpAt)}
-                          </span>
-                        )}
                       </div>
 
-                      {dep.followUpNotes && (
-                        <p className="text-[11px] text-[#475569] mt-1 italic bg-black/5 px-2 py-0.5 rounded-lg">
-                          "{dep.followUpNotes}"
-                        </p>
-                      )}
+                      <div className="mt-2 empty:hidden"><FollowUpList dep={dep} /></div>
                     </div>
                   </div>
 
@@ -283,16 +247,12 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
                       <>
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedDependencyForFollowUp(dep);
-                            setFollowUpNoteText(dep.followUpNotes || '');
-                            setIsFollowUpModalOpen(true);
-                          }}
+                          onClick={() => setNotingId(dep.id)}
                           className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#f8fafc] border border-[#cbd5e1] text-[#475569] text-xs font-semibold cursor-pointer shadow-2xs flex items-center gap-1.5"
-                          title="Registrar nota de seguimiento o contacto con cliente"
+                          title="Qué se habló con el cliente. Se suma a las notas anteriores"
                         >
                           <MessageSquare className="w-3.5 h-3.5 text-[#501f92]" />
-                          <span>Gestionar</span>
+                          <span>Agregar nota</span>
                         </button>
 
                         <button
@@ -302,7 +262,7 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
                           title="Marcar como recibido del cliente"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>Marcar recibido</span>
+                          <span>Ya llegó</span>
                         </button>
                       </>
                     )}
@@ -503,68 +463,9 @@ export const ProjectDependenciesSection: React.FC<ProjectDependenciesSectionProp
         </div>
       )}
 
-      {/* MODAL: SEGUIMIENTO DE DEPENDENCIA */}
-      {isFollowUpModalOpen && selectedDependencyForFollowUp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white text-[#0f172a] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#e2e8f0] space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-[#f1f5f9] pb-3">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-[#501f92]" />
-                <h3 className="text-base font-extrabold text-[#0f172a]">Gestionar insumo del cliente</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsFollowUpModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-[#f1f5f9] text-[#94a3b8] hover:text-[#0f172a] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-2xl bg-[#f8fafc] border border-[#e2e8f0]">
-                <p className="font-extrabold text-[#0f172a]">{selectedDependencyForFollowUp.title}</p>
-                <div className="flex items-center gap-2 text-[11px] text-[#64748b] mt-1">
-                  <span>Fecha esperada: <strong>{formatDate(selectedDependencyForFollowUp.expectedDate)}</strong></span>
-                  {selectedDependencyForFollowUp.blocking && (
-                    <span className="text-[#dc2626] font-bold">· Bloqueante</span>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#334155] mb-1">
-                  Nota de Gestión / Respuesta del Cliente:
-                </label>
-                <textarea
-                  rows={3}
-                  value={followUpNoteText}
-                  onChange={(e) => setFollowUpNoteText(e.target.value)}
-                  placeholder="Ej: Se envió correo y recordatorio por WhatsApp. El cliente confirma entrega mañana a primera hora..."
-                  style={{ color: '#0f172a', backgroundColor: '#ffffff', WebkitTextFillColor: '#0f172a' }}
-                  className="w-full px-3 py-2 rounded-xl border border-[#cbd5e1] bg-white text-[#0f172a] text-xs focus:outline-none focus:border-[#501f92]"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#f1f5f9]">
-              <button
-                type="button"
-                onClick={() => setIsFollowUpModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#475569] text-xs font-bold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveFollowUp}
-                className="px-4 py-2 rounded-xl bg-[#501f92] hover:bg-[#381566] text-white text-xs font-bold cursor-pointer shadow-xs"
-              >
-                Guardar Nota
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Nota de seguimiento: la misma ventana de «Por resolver» en el Resumen (§57.6) */}
+      {notingId && dependencies.some((d) => d.id === notingId) && (
+        <FollowUpDialog dep={dependencies.find((d) => d.id === notingId)!} onSave={handleSaveFollowUp} onClose={() => setNotingId(null)} />
       )}
     </div>
   );

@@ -324,6 +324,7 @@ type TaskPeople = {
   collaborators?: PersonRef[];
   followers?: PersonRef[];
   reviewers?: PersonRef[];
+  reviewCover?: { person: PersonRef };
   createdByUserId?: string;
 };
 
@@ -358,7 +359,7 @@ export function isInTask(user: UserItem | null | undefined, task: TaskPeople | n
   if (!user || !task) return false;
   const me = personKey(user.name);
   if ((task.assigneeIds || []).includes(user.id) || (task.createdByUserId && task.createdByUserId === user.id)) return true;
-  return [task.assignee, task.reviewer, task.projectLead, ...(task.collaborators || []), ...(task.followers || []), ...(task.reviewers || [])]
+  return [task.assignee, task.reviewer, task.projectLead, ...(task.collaborators || []), ...(task.followers || []), ...(task.reviewers || []), task.reviewCover?.person]
     .some((p) => Boolean(me) && personKey(p?.name) === me);
 }
 

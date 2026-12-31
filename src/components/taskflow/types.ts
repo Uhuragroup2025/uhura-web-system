@@ -128,6 +128,8 @@ export interface ProjectDeliverable {
   status: 'pending' | 'in_progress' | 'review' | 'completed' | 'cancelled';
   startDate?: string;
   dueDate?: string;
+  /** Proyecto por meses: el mes para el que se creó («2027-01»). Los otros meses no lo muestran, salvo que tengan tareas ahí (§56.6). */
+  monthKey?: string;
   roleBudgets: DeliverableRoleBudget[];
   // Rollups calculados y avance explícito:
   totalQuotedHours?: number;   // rollup: suma de roleBudgets[].quotedHours
@@ -257,6 +259,9 @@ export type DependencyOwnerType = 'client' | 'uhura';
 
 export type DependencyStatus = 'pending' | 'received' | 'overdue' | 'waived';
 
+/** Una nota de seguimiento con el cliente. No se edita: se agrega otra. */
+export interface DependencyFollowUp { id: string; at: string; byName?: string; note: string }
+
 export interface ProjectDependency {
   id: string;
   projectId: string;
@@ -282,6 +287,8 @@ export interface ProjectDependency {
   lastFollowUpAt?: string | null;
   nextFollowUpDate?: string | null;
   followUpNotes?: string | null;
+  /** Todas las notas de seguimiento (§57.6). `followUpNotes` y `lastFollowUpAt` guardan la última. */
+  followUps?: DependencyFollowUp[];
   delayBusinessDays?: number;
   /** Quién lo agregó (26 Nov 2026): puede eliminarlo mientras no esté recibido. */
   createdByUserId?: string;
@@ -516,6 +523,8 @@ export interface ProjectSummaryItem {
   rolloverOverrides?: Record<string, FeeRolloverPolicy>;
   currentMonthCycle?: string;
   monthlyCycles?: ProjectMonthlyCycle[];
+  /** Meses que alguien ya preparó (YYYY-MM): no se vuelven a crear (§56.6). */
+  preparedMonths?: string[];
   
   // Vectores para análisis y alertas (Indunova)
   riskVectors?: {
@@ -597,7 +606,8 @@ export interface TaskBlockerInfo {
 }
 
 export type ReworkOrigin = 'client' | 'internal';
-export type ReworkRootCause = 'client_feedback' | 'scope_change' | 'internal_error';
+/** Motivo de los registros viejos: ya no se pregunta ni se usa (§65.1). */
+export type ReworkRootCause = 'client_feedback' | 'scope_change' | 'internal_error' | 'internal_change';
 
 export interface TaskRework {
   id: string;
@@ -607,6 +617,8 @@ export interface TaskRework {
   /** Causa raíz: depende del origen (cliente: feedback o cambio de alcance; interno: error de QA). */
   rootCause?: ReworkRootCause;
   roundNumber: number; // Ronda 1, Ronda 2, etc.
+  /** Fee mensual: el ajuste sale de la bolsa del mes, no es una ronda (§34.6, §65.1). */
+  monthlyBag?: boolean;
   reason: string;
   /** Nombre de quien lo registró: lo pone ECO con la sesión (§55.2). En registros viejos es texto libre. */
   requestedBy: string;
@@ -615,6 +627,8 @@ export interface TaskRework {
   hoursSpent?: number;
   /** Horas que se reservan para el ajuste. */
   estimatedHours?: number;
+  /** Horas del equipo ya registradas al devolverla: desde ahí se cuenta lo trabajado en el retrabajo (§65.2). */
+  loggedBefore?: number;
   resolved?: boolean;
 }
 
@@ -644,7 +658,11 @@ export type TimeLogSource = 'timer' | 'manual';
 
 export interface TimeLogItem {
   id: string;                         // UUID inmutable
-  taskId: string;                     // FK -> Task (OBLIGATORIO: siempre sobre tarea)
+  taskId: string;                     // FK -> Task (siempre sobre tarea; si es una reunión, el id de la reunión)
+  /** Tiempo de una reunión del equipo (§56.7). */
+  meetingId?: string;
+  /** Registro de un 1 a 1: solo estas personas ven su nombre; las demás ven «Reunión». */
+  privateTo?: string[];
   userId?: string;                    // FK -> User que ejecutó el trabajo
   budgetedRoleId?: string;            // Derivado inmutable de task.budgetedRoleId (o task.budgetedRole)
   durationSeconds: number;            // Entero exacto en segundos
@@ -738,7 +756,11 @@ export interface TaskComment {
   reactions?: TaskCommentReaction[];
   isEdited?: boolean;
   editedAt?: string;
+  /** Es una aprobación (§66.2): si fue a la primera y lo que quiso decir quien la aprobó. */
+  approval?: TaskApproval;
 }
+
+export interface TaskApproval { first: boolean; praise?: string; /** Aprobó el cliente (§70). */ byClient?: boolean }
 
 /**
  * Tipos canónicos de actividad e historial de auditoría de tareas
@@ -894,15 +916,28 @@ export interface TaskItem {
    * antes de su fecha límite. Las actividades del alcance del fee nacen en «Todo el mes»; cada ciclo lo copia.
    */
   spreadEvenly?: boolean;
+  /** «Preparar febrero» (§56.6): la próxima vez viene marcada. Las creadas a mano en el mes nacen sin esto. */
+  repeatsMonthly?: boolean;
+  /**
+   * Festivos de su proyecto (§72.2). Lo calcula ECO a partir del proyecto; no se guarda en la tarea.
+   */
+  holidayCalendar?: 'CO' | 'MX';
   /**
    * Día elegido a mano en el calendario (§48, AAAA-MM-DD): la agenda la pone ahí primero y lo que no quepa sigue
    * los días siguientes. No cambia la entrega. Cuando ese día pasa, la tarea vuelve a la regla normal.
    */
   plannedDay?: string;
+  /** Repartida (§48.1): horas que van en ese día; el resto sigue desde el siguiente. Vacío = todas las que quepan. */
+  plannedDayHours?: number;
   /** Lo último que otra persona cambió del plan de quien la hace: se la asignó, la movió de día o pidió ajustes (§48). */
   planChange?: { kind: 'assigned' | 'moved' | 'adjusted'; byId?: string; byName: string; at: string };
   /** Ajuste en curso (§48.4): horas del ajuste y las que la tarea ya llevaba al pedirlo. Se quita al volver a entregar. */
   adjustment?: { hours: number; loggedBefore: number };
+  /**
+   * Horas apartadas para ajustes (§64.1): parte de `budgetedHours`. La agenda no las pone en ningún día; entran solo
+   * cuando alguien pide un ajuste. Vacío = todas las horas son para hacerla.
+   */
+  adjustmentReserveHours?: number;
   id: string;
   title: string;
   description?: string;
@@ -937,6 +972,10 @@ export interface TaskItem {
   /** Quién la aprobó y cuándo (queda en la Actividad de la tarea). */
   approvedBy?: string;
   approvedAt?: string;
+  /** «Enviar al cliente» (§70): aprobada por nosotros, falta su respuesta. Se conserva al completarla y se borra al devolverla. */
+  clientReview?: { sentAt: string; sentBy: string; /** AAAA-MM-DD en que debe responder. */ expectedDate: string };
+  /** Reemplazo temporal de quien revisa (§33.4): `person` revisa por `forNames` hasta `until` (inclusive). Después vuelve solo. */
+  reviewCover?: { person: NonNullable<TaskItem['reviewer']>; forNames: string[]; until: string };
   /** true si alguien eligió los revisores a mano en la tarea: el cambio del proyecto no la toca. */
   reviewersManual?: boolean;
   requiresValidation?: boolean; // Deprecated - replaced by requiresReview
@@ -961,6 +1000,9 @@ export interface TaskItem {
    * Se crea una tarea por persona, cada una con todas las horas; todas comparten este id para verse juntas.
    */
   participantGroupId?: string;
+  /** Tarea que salió de una reunión (§56.7): es normal, solo guarda de dónde viene. */
+  meetingId?: string;
+  meetingTitle?: string;
   assigneeAllocations?: TaskAssigneeAllocation[]; // Decisión 3: Distribución de esfuerzo por colaborador
   managerAssignee?: {
     name: string;
@@ -1064,6 +1106,8 @@ export interface ActiveTimerState {
   startTime: number; // Date.now() timestamp
   startedAtISO?: string; // ISO string
   elapsedSeconds: number;
+  /** Arrancó después de entregar: sigue contando. Sin esto, el de una tarea entregada queda en pausa (§44.3). */
+  afterDelivery?: boolean;
   isPaused: boolean; // conservado para compatibilidad suave
   role?: string;
   deliverableId?: string;
@@ -1097,6 +1141,8 @@ export interface UserItem {
   tasksCount: number;
   joinedDate: string;
   capacityHours?: number;
+  /** Reuniones por día, de su calendario conectado (§63.3). Lo calcula ECO; no se guarda en el perfil. */
+  meetingDays?: Record<string, { hours: number; logged: number }>;
   workCalendar?: 'CO' | 'MX';          // Calendario laboral (festivos que descuentan capacidad)
   workCalendarSince?: string | null;   // Vigente desde (las semanas anteriores no se recalculan)
   profileHistory?: UserProfileAuditEntry[]; // Previsualización; el historial autoritativo es del backend
@@ -1282,6 +1328,8 @@ export interface OperationalAlert {
   recipientUserIds?: string[];
   /** Al hacer clic se abre esta tarea. */
   taskId?: string;
+  /** Le aprobaron una tarea (§66.2). */
+  approval?: boolean;
   /** Al hacer clic se abre la cotización de este negocio (aviso de margen, 4 Dic 2026). */
   opportunityId?: string;
   /** Pestaña del negocio que se abre al hacer clic (por defecto, la cotización). */

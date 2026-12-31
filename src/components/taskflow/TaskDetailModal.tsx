@@ -1,10 +1,15 @@
+import { addBusinessDays } from './health/projectHealthEngine';
 import { dependencyIdsOf, dependencyOptions, isTaskFinished, pendingPredecessors, predecessorsOf } from './tasks/taskDependencies';
 import { DependsOnPicker } from './tasks/DependsOnPicker';
-import { causeFor, isClientRound, nextClientRound, reworkLabel, reworkMessage } from './tasks/rework';
-import { makePersonMatcher } from './auth/taskVisibility';
+import { isClientRound, nextClientRound, reworkLabel, reworkMessage, reworkTotals, reworkWorkedHours } from './tasks/rework';
+import { ClientWaitForm } from './tasks/ClientWaitForm';
+import { clientWaitText, isWithClient } from './tasks/clientWait';
+import { ReturnTaskForm, type ReturnTaskData } from './tasks/ReturnTaskForm';
+import { makePersonMatcher, taskReviewers } from './auth/taskVisibility';
+import { coverFrom, reviewerGap } from './tasks/reviewerCover';
 import { BlockerControl } from './BlockerControl';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { formatDate, formatDayMonth, formatWorkedTime } from '../../utils/formatters';
+import { callName, formatDate, formatDayMonth, formatNearDate, formatWorkedTime } from '../../utils/formatters';
 import { TimerControls } from './time/TimerControls';
 import { EmojiPopover } from './ui/EmojiPopover';
 import {
@@ -16,6 +21,7 @@ import {
   CheckCircle2,
   Calendar,
   Link2,
+  Hourglass,
   Send,
   Plus,
   Building2,
@@ -73,10 +79,9 @@ import {
   ProjectPhase,
   TaskBlockerInfo,
   TaskRework,
-  ReworkOrigin,
   ProjectDeliverable,
   TaskCommentAttachment,
-  TaskCommentReaction,
+  TaskCommentReaction, TaskApproval,
   STANDARD_UHURA_ROLES,
   TaskActivityLogEntry,
   TaskActivityType,
@@ -95,7 +100,12 @@ import { UserAvatar } from './UserAvatar';
 import { userRoleLabel } from './userRoleLabel';
 import { todayLocalIso } from './schedule/scheduleEngine';
 import { can, isInTask } from './auth/permissions';
-import { getTaskStatusLabel } from './tasks/taskEngine';
+import { getTaskStatusLabel, makeHours, reserveHours, reserveLeft } from './tasks/taskEngine';
+import { AdjustmentReserveField, reserveProblem } from './tasks/AdjustmentReserveField';
+import { delayText, inheritedDelay, inheritedDelayText } from './tasks/taskDelay';
+import { approvedFirstTime } from './tasks/taskWin';
+import { PraiseStrip } from './tasks/PraiseStrip';
+import { pendingHours } from './schedule/dayBlocks';
 
 export interface TeamMemberProfile {
   name: string;
@@ -141,6 +151,8 @@ export interface FormattedLink {
   url: string;
 }
 
+const approvalText = (first: boolean, byClient = false) => `✅ ${byClient ? 'El cliente aprobó' : 'Aprobó'} la tarea${first ? ' a la primera' : ''}.`;
+
 export interface ChatMessage {
   id: string;
   authorName: string;
@@ -157,6 +169,7 @@ export interface ChatMessage {
   reactions?: TaskCommentReaction[];
   isEdited?: boolean;
   editedAt?: string;
+  approval?: TaskApproval;
 }
 
 export type TaskPlacementPatch = Partial<Pick<TaskItem, 'deliverableId' | 'frente' | 'phase' | 'fase' | 'dependsOnTaskIds' | 'dependencyTaskId' | 'dependencyTaskTitle'>>;
@@ -177,7 +190,13 @@ interface TaskDetailModalProps {
     taskId: string,
     rework: Omit<TaskRework, 'id' | 'taskId' | 'date'>
   ) => void;
-  onUpdateBudgetHours?: (taskId: string, newHours: number) => void;
+  /** Tarea de un proyecto interno: no hay cliente que pida cambios (§65.1). */
+  isInternalTask?: boolean;
+  /** Tarea de un fee mensual: los ajustes del cliente salen de la bolsa del mes, sin rondas (§65.1). */
+  isFeeTask?: boolean;
+  includedReworkRounds?: number;
+  /** `reserve`: horas de esas que se apartan para ajustes (§64.1). */
+  onUpdateBudgetHours?: (taskId: string, newHours: number, reserve?: number) => void;
   onUpdateTaskStatus?: (taskId: string, newStatus: TaskStatus) => void;
   onUpdateTaskPriority?: (taskId: string, newPriority: TaskPriority) => void;
   onUpdateDates?: (taskId: string, startDate: string, dueDate: string, dueText?: string) => void;
@@ -215,15 +234,19 @@ interface TaskDetailModalProps {
   /** Revisores de la tarea (término único «Revisor», §33.4). */
   onUpdateReviewers?: (taskId: string, reviewers: NonNullable<TaskItem['reviewer']>[]) => void;
   /** Abre la tarea directo en una sección (p. ej. desde Mi Día). */
-  focusSection?: 'entregables' | null;
+  focusSection?: 'entregables' | 'devolver' | null;
   /** Después de entregar (Mi Día cierra la tarea y muestra la que sigue, §47.1). */
   onDelivered?: (taskId: string) => void;
   /** Pregunta corta de ECO, debajo del encabezado (§47.3). */
   notice?: React.ReactNode;
   /** Revisión (§33.4): «Sin revisión» y revisores elegidos a mano. */
-  onUpdateReviewSettings?: (taskId: string, patch: { requiresReview?: boolean; reviewersManual?: boolean }) => void;
-  /** Aprobar o pedir ajustes: deja quién aprobó y marca los entregables. */
-  onReviewDecision?: (taskId: string, decision: 'approved' | 'changes', by: string, note?: string) => void;
+  onUpdateReviewSettings?: (taskId: string, patch: { requiresReview?: boolean; reviewersManual?: boolean; reviewCover?: TaskItem['reviewCover'] }) => void;
+  /** Deja quién aprobó y marca la entrega. */
+  onApprove?: (taskId: string, by: string) => void;
+  /** «Enviar al cliente» (§70) o cambiar el día en que debe responder. */
+  onSendToClient?: (taskId: string, expectedDate: string) => void;
+  /** Quien aprobó agregó un mensaje: llega en el mismo aviso de la aprobación (§66.2). */
+  onPraise?: (taskId: string, commentId: string, text: string) => void;
   /** Ausencias del equipo (para avisar si el revisor no está). */
   absenceEvents?: TeamAbsenceEvent[];
   onUpdatePhase?: (taskId: string, phase: ProjectPhase) => void;
@@ -290,7 +313,12 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   onDelivered,
   notice,
   onUpdateReviewSettings,
-  onReviewDecision,
+  onApprove,
+  onSendToClient,
+  onPraise,
+  isInternalTask,
+  includedReworkRounds,
+  isFeeTask = false,
   absenceEvents = initialAbsenceEvents
 }) => {
   // Estados canónicos (`todo`, `in_progress`, `in_review`, `completed`) que usan la conversión de New Business
@@ -315,7 +343,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [stepOfTaskId, setStepOfTaskId] = useState<string>('');
   const [isStepOf, setIsStepOf] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
-  const [changesNote, setChangesNote] = useState('');
+  const [clientFormOpen, setClientFormOpen] = useState(false);
+  /** Recién aprobada: a quién se le puede decir algo, y en qué comentario queda (§66.2). */
+  const [praising, setPraising] = useState<{ taskId: string; commentId: string; first: boolean; names: string[]; byClient?: boolean } | null>(null);
   useEffect(() => {
     if (isOpen && focusSection === 'entregables') setActiveTab('entregables');
   }, [isOpen, focusSection, task?.id]);
@@ -331,6 +361,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || isMenuOpen) return;
       if (changesOpen) { setChangesOpen(false); return; }
+      if (clientFormOpen) { setClientFormOpen(false); return; }
       onClose();
     };
     window.addEventListener('keydown', onKey);
@@ -362,16 +393,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleInput, setTitleInput] = useState('');
 
-  // Rework logging state
-  const [isAddingRework, setIsAddingRework] = useState(false);
-  const [reworkOrigin, setReworkOrigin] = useState<ReworkOrigin>('client');
-  const [reworkReason, setReworkReason] = useState('');
-  const [reworkOutOfScope, setReworkOutOfScope] = useState(false);
-  const [reworkProblem, setReworkProblem] = useState('');
   /** Cambiando de qué depende (§55.3). */
   const [depEditing, setDepEditing] = useState(false);
   useEffect(() => { setDepEditing(false); }, [rawTask?.id]);
-  const [reworkHours, setReworkHours] = useState('1');
 
   // Team Edit Popovers: 'assignee' | 'collaborators' | 'reviewer' | 'requestedBy' | 'budgetedRole' | null
   const [openTeamDropdown, setOpenTeamDropdown] = useState<'assignee' | 'collaborators' | 'reviewer' | 'requestedBy' | 'budgetedRole' | null>(null);
@@ -448,6 +472,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   // Budget inline edit
   const [isEditingBudget, setIsEditingBudget] = useState(false);
   const [budgetValue, setBudgetValue] = useState('');
+  /** Horas apartadas para ajustes (§64.1); null = no se apartan. */
+  const [reserveText, setReserveText] = useState<string | null>(null);
+  /** Horas del ajuste al pedirlo: vienen con lo que queda apartado. */
 
   // Date inline edit
   const [isEditingDates, setIsEditingDates] = useState(false);
@@ -514,7 +541,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       setIsStepOf(false);
       setStepOfTaskId('');
       setChangesOpen(false);
-      setChangesNote('');
+      setClientFormOpen(false);
       setReviewer(task.reviewer);
       setRequestedBy(task.requestedBy || 'Paola Monsalve');
       setBudgetedRole(task.budgetedRole || 'Creative Designer');
@@ -525,13 +552,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       setOpenTeamDropdown(null);
 
       setBudgetValue((task.budgetedHours || 1).toString());
+      setReserveText(task.adjustmentReserveHours ? String(task.adjustmentReserveHours) : null);
       setTitleInput(task.title);
       setIsEditingTitle(false);
-      setIsAddingRework(false);
-      setReworkReason('');
-      setReworkOutOfScope(false);
-      setReworkProblem('');
-      setReworkHours('1');
       setStartDateInput(task.startDate || '');
       setDueDateInput(task.dueDate || '');
 
@@ -573,6 +596,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       setChatMessages(initialMsgs);
     }
   }, [task]);
+  // Llega de una lista al cambiar a mano el estado de algo ya entregado (§65.1). Va después de limpiar la ventana.
+  useEffect(() => {
+    if (isOpen && focusSection === 'devolver') setChangesOpen(true);
+  }, [isOpen, focusSection, task?.id]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -636,9 +663,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             actorName: tl.userName || task.assignee?.name || 'Colaborador',
             actorInitials: tl.userName ? tl.userName.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase() : 'CO',
             actorAvatarBg: '#501f92',
-            timestamp: tl.date || '',
+            timestamp: /^\d{4}-\d{2}-\d{2}/.test(tl.date || '') ? formatDate(tl.date) : tl.date || '',
             // Si registra alguien que no es el colaborador, queda dicho en la actividad (§37.10)
-            description: `Registró ${worked} de ejecución${tl.note ? `: "${tl.note}"` : ''}${isOtherLogger(tl) ? ' · no es el colaborador asignado' : ''}`
+            description: `Cargó ${worked} de ejecución${tl.note ? `: "${tl.note}"` : ''}${isOtherLogger(tl) ? ' · no es el colaborador asignado' : ''}`
           });
         }
       });
@@ -646,7 +673,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
     // Sincronizar retrabajos
     if (task.reworks && task.reworks.length > 0) {
-      task.reworks.forEach((rw) => {
+      task.reworks.forEach((rw, i) => {
         const exists = entries.some((e) => e.id === `rw-${rw.id}`);
         if (!exists) {
           entries.push({
@@ -656,7 +683,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             actorInitials: 'RW',
             actorAvatarBg: '#ea580c',
             timestamp: rw.date || '',
-            description: `Registró un retrabajo de ${formatWorkedTime(rw.estimatedHours || rw.hoursSpent || 0)}: ${rw.reason}`
+            description: `Devolvió la tarea (${reworkLabel(task.reworks!, i)}): ${rw.reason}`
           });
         }
       });
@@ -737,6 +764,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const deliverableName = currentDeliverable?.name || task.frente || task.phase || task.fase;
   const depAll = predecessorsOf(task, tasksList || []);
   const depPending = depAll.filter((p) => !isTaskFinished(p));
+  const late = inheritedDelay(task, tasksList || [], todayLocalIso());
+  const ownDelay = delayText(task, todayLocalIso());
+  const assigneeFirst = task.assignee?.name && !/^(-|sin )/i.test(task.assignee.name) ? task.assignee.name.split(' ')[0] : '';
   // Check dependency status
   const depTask = tasksList?.find(
     (t) =>
@@ -1294,21 +1324,24 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     const step = isStepOf ? tasksList.find((t) => t.id === stepOfTaskId) : undefined;
     if (isStepOf && !step) { showToast('Elige la tarea a la que alimenta este paso'); return; }
 
+    // Se revisa desde hoy: si quien revisa no está hoy y alguien la reemplaza, le llega a esa persona
+    const deliverTo = withCover('Review');
+    const deliverNames = deliverTo.map((r) => r.name.split(' ')[0]).join(', ');
     onAddDeliverable?.(task.id, {
       url: link || uploadedFileName || undefined,
       title: what,
       submittedBy: submitterName,
       notes: what,
       status: 'submitted',
-      taggedReviewer: reviewOn ? (effectiveReviewers[0]?.name || 'Líder del proyecto') : undefined,
-      taggedReviewers: reviewOn ? effectiveReviewers.map((r) => r.name) : undefined,
+      taggedReviewer: reviewOn ? (deliverTo[0]?.name || 'Líder del proyecto') : undefined,
+      taggedReviewers: reviewOn ? deliverTo.map((r) => r.name) : undefined,
       criteriaChecked: criteria.filter((c) => c.completed).map((c) => c.id),
       stepOfTaskId: step?.id,
       stepOfTaskTitle: step?.title
     });
 
     const nextStatus: TaskStatus = reviewOn ? 'Review' : 'Done';
-    logActivity('status_change', reviewOn ? `Entregada a revisión de ${reviewerNames}` : 'Terminada (sin revisión)', task.status, nextStatus);
+    logActivity('status_change', reviewOn ? `Entregada a revisión de ${deliverNames}` : 'Terminada (sin revisión)', task.status, nextStatus);
     onUpdateTaskStatus?.(task.id, nextStatus);
 
     const extra = `${link ? `\n${link}` : uploadedFileName ? `\nArchivo: ${uploadedFileName}` : ''}${step ? `\nPaso de: #${step.title}` : ''}`;
@@ -1319,7 +1352,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       authorInitials: submitterName.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase(),
       authorAvatarBg: 'bg-[#501f92]',
       timestamp: 'Ahora mismo',
-      content: `${reviewOn ? `📦 Entregó a ${effectiveReviewers.map((r) => `@${r.name}`).join(', ') || 'revisión'}.` : '✅ Terminó la tarea.'}\n${what}${extra}`,
+      content: `${reviewOn ? `📦 Entregó a ${deliverTo.map((r) => `@${r.name}`).join(', ') || 'revisión'}.` : '✅ Terminó la tarea.'}\n${what}${extra}`,
       reactions: []
     };
     const updatedMessages = [...chatMessages, deliveryMessage];
@@ -1331,7 +1364,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     setUploadedFileName(null);
     setIsStepOf(false);
     setStepOfTaskId('');
-    showToast(reviewOn ? `Entregada · se avisó a ${reviewerNames || 'el revisor'}` : 'Tarea terminada');
+    showToast(reviewOn ? `Entregada · se avisó a ${deliverNames || 'el revisor'}` : 'Tarea terminada');
     setActiveTab('mensajes');
     onDelivered?.(task.id);
   };
@@ -1339,8 +1372,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   // Save budget
   const handleSaveBudget = () => {
     const num = parseFloat(budgetValue);
+    const reserve = parseFloat((reserveText || '').replace(',', '.')) || 0;
+    if (reserveProblem(num, reserve)) return; // el campo ya dice qué falta
     if (!isNaN(num) && num > 0 && onUpdateBudgetHours) {
-      onUpdateBudgetHours(task.id, num);
+      onUpdateBudgetHours(task.id, num, reserve);
     }
     setIsEditingBudget(false);
     showToast('Horas estimadas actualizadas');
@@ -1423,13 +1458,17 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     matchesCurrentUser(assignee) || collaborators.some((c) => matchesCurrentUser(c));
   // Revisor, término único (§33.4): los revisores de la tarea; si no tiene, el líder del proyecto.
   // Basta uno para aprobar. Los seguidores y colaboradores no ven Aprobar ni Pedir ajustes.
-  const effectiveReviewers = (reviewersList.length
+  const baseReviewers = (reviewersList.length
     ? reviewersList
     : reviewer?.name
     ? [reviewer]
     : projectLead?.name
     ? [projectLead]
     : []) as NonNullable<TaskItem['reviewer']>[];
+  const withCover = (status?: TaskStatus) =>
+    (task ? taskReviewers({ ...task, reviewers: baseReviewers, status: status || task.status }) : baseReviewers) as NonNullable<TaskItem['reviewer']>[];
+  /** Quién revisa, con el reemplazo temporal de quien no está (§33.4). */
+  const effectiveReviewers = withCover();
   const reviewerNames = effectiveReviewers.map((r) => (r?.name || '').split(' ')[0]).filter(Boolean).join(', ');
   const isDireccion = ['executive', 'system_admin'].includes(currentUser?.accessLevel || '');
   /** Renombrar, duplicar o archivar: quien puede crear tareas (líderes, Dirección…) o quien la creó (28 Nov 2026).
@@ -1456,36 +1495,32 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       ));
   const reviewOn = requiresReviewState;
   const canEditDeps = Boolean(task && canManageTask && onUpdatePlacement && !isTaskFinished(task));
+  /** Ya la aprobamos y falta el cliente (§70). */
+  const withClient = Boolean(task && isWithClient(task));
   /** El revisor ya pidió ajustes y la persona aún no vuelve a entregar. */
-  const waitingForChanges = (task?.deliverables || []).slice(-1)[0]?.status === 'changes_requested';
+  const waitingForChanges = Boolean(task?.adjustment);
 
-  // Revisor ausente hoy (vacaciones, incapacidad o permiso): ECO sugiere a otra persona con un clic
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const absenceOf = (name?: string) => {
-    if (!name) return null;
-    const first = name.split(' ')[0].toLowerCase();
-    const u = (users.length ? users : initialUsers).find((x) => x.name.toLowerCase() === name.toLowerCase()) ||
-      (users.length ? users : initialUsers).find((x) => x.name.toLowerCase().startsWith(first));
-    if (!u) return null;
-    return absenceEvents.find((a) => a.userId === u.id && a.status !== 'cancelled' && a.startDate <= todayIso && a.endDate >= todayIso) || null;
+  // Quien revisa no estará el día de la revisión: ECO sugiere a otra persona, que la reemplaza hasta que vuelva (§33.4)
+  const todayIso = todayLocalIso();
+  const reviewerAway = task && reviewOn ? reviewerGap(task, { users: users.length ? users : initialUsers, absences: absenceEvents, today: todayIso }) : null;
+  const awayNames = (reviewerAway?.absent || []).map((r) => r.name.split(' ')[0]).join(' y ');
+  /** El reemplazo que aplica el día de la revisión. */
+  const activeCover = task?.reviewCover && effectiveReviewers.some((r) => r.name === task.reviewCover!.person.name) && !baseReviewers.some((r) => r.name === task.reviewCover!.person.name) ? task.reviewCover : null;
+  const coverForNames = (activeCover?.forNames || []).map((n) => n.split(' ')[0]).join(' y ');
+  const setCover = (cover: TaskItem['reviewCover']) => {
+    if (!task) return;
+    logActivity('reviewer_change', cover
+      ? `Revisa ${cover.person.name} en reemplazo de ${cover.forNames.join(', ')}, hasta el ${formatDate(cover.until)}`
+      : `Se quitó el reemplazo: vuelve a revisar ${(task.reviewCover?.forNames || []).join(', ')}`);
+    onUpdateReviewSettings?.(task.id, { reviewCover: cover });
   };
-  const reviewersAbsent =
-    reviewOn && effectiveReviewers.length > 0 && effectiveReviewers.every((r) => absenceOf(r?.name));
-  const reviewerSubstitute = (() => {
-    if (!reviewersAbsent) return null;
-    if (projectLead?.name && !effectiveReviewers.some((r) => r?.name === projectLead.name) && !absenceOf(projectLead.name)) return projectLead;
-    const role = effectiveReviewers[0]?.role;
-    const m = TEAM_MEMBERS_POOL.find((x) => x.role === role && !effectiveReviewers.some((r) => r?.name === x.name) && !absenceOf(x.name));
-    return m ? { name: m.name, initials: m.initials, avatarBg: m.avatarBg, role: m.role } : null;
-  })();
-  const firstAbsence = reviewersAbsent ? absenceOf(effectiveReviewers[0]?.name) : null;
 
-  const setReviewers = (next: NonNullable<TaskItem['reviewer']>[], manual = true) => {
+  const setReviewers = (next: NonNullable<TaskItem['reviewer']>[], manual = true, keepCover = false) => {
     setReviewersList(next);
     logActivity('reviewer_change', `Revisa: ${next.length ? next.map((r) => r.name).join(', ') : `${projectLead?.name || 'líder del proyecto'} (por defecto)`}`);
     if (task) {
       onUpdateReviewers?.(task.id, next);
-      onUpdateReviewSettings?.(task.id, { reviewersManual: manual && next.length > 0 });
+      onUpdateReviewSettings?.(task.id, { reviewersManual: manual && next.length > 0, ...(keepCover ? {} : { reviewCover: undefined }) });
     }
   };
   const setReviewRequired = (on: boolean) => {
@@ -1508,8 +1543,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   };
 
   /** `prefix` «sys» le llega a los demás como comentario nuevo; un retrabajo ya tiene su propio aviso. */
-  const postMessage = (content: string, roleLabel: string, prefix = 'sys') => {
-    if (!task) return;
+  const postMessage = (content: string, roleLabel: string, prefix = 'sys', extra: Partial<ChatMessage> = {}): string | undefined => {
+    if (!task) return undefined;
     const by = currentUser?.name || 'Equipo';
     const msg: ChatMessage = {
       id: `${prefix}-${Date.now()}`,
@@ -1519,13 +1554,17 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       authorAvatarBg: 'bg-[#501f92]',
       timestamp: 'Ahora mismo',
       content,
-      reactions: []
+      reactions: [],
+      ...extra
     };
     const updated = [...chatMessages, msg];
     setChatMessages(updated);
     onUpdateComments?.(task.id, updated);
+    return msg.id;
   };
 
+  /** Quien la revisa y los responsables del proyecto. Quien la hizo solo puede reabrirla. */
+  const canReturn = isCurrentUserLeadOrFollower || canSetStatus;
   // Un solo botón según el momento (§15.3): Iniciar → Entregar (o Terminar) → Aprobar / Pedir ajustes
   const handleStartTask = () => {
     if (!onUpdateTaskStatus || !task) return;
@@ -1544,29 +1583,59 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const handleApprove = () => {
     if (!onUpdateTaskStatus || !task) return;
     const by = currentUser?.name || 'Revisor';
-    logActivity('status_change', `Aprobada por ${by}`, task.status, 'Done');
-    onReviewDecision?.(task.id, 'approved', by);
+    logActivity('status_change', withClient ? `Aprobada por el cliente (lo registró ${by})` : `Aprobada por ${by}`, task.status, 'Done');
+    onApprove?.(task.id, by);
     onUpdateTaskStatus(task.id, 'Done');
-    postMessage('✅ Aprobó la tarea.', 'Revisó');
-    showToast(`Aprobada. Cuenta para la misión del equipo y para ${assignee.name.split(' ')[0]}`);
+    const first = approvedFirstTime(task);
+    const commentId = postMessage(approvalText(first, withClient), withClient ? 'Registró la respuesta' : 'Revisó', 'sys', { approval: { first, ...(withClient ? { byClient: true } : {}) } });
+    const names = Array.from(new Set([assignee?.name, ...collaborators.map((c) => c?.name)].filter((n): n is string => Boolean(n) && n !== by && !/^sin asignar/i.test(n!)))).map((n) => n.split(' ')[0]);
+    if (commentId && names.length) setPraising({ taskId: task.id, commentId, first, names, byClient: withClient });
+    else showToast('Tarea aprobada');
   };
-  const handleRequestChanges = () => {
-    if (!onUpdateTaskStatus || !task) return;
-    const note = changesNote.trim();
-    if (note.length < 5) { showToast('Escribe qué hay que ajustar'); return; }
-    const by = currentUser?.name || 'Revisor';
-    logActivity('status_change', `Ajustes pedidos por ${by}: ${note}`, 'Review', 'In Progress');
-    onReviewDecision?.(task.id, 'changes', by, note);
-    onUpdateTaskStatus(task.id, 'In Progress');
-    postMessage(`🔁 Pidió ajustes a @${assignee.name}:\n${note}`, 'Revisó');
+  /** Un solo comentario y un solo aviso: el mensaje se suma a la aprobación, no llega aparte. */
+  const handlePraise = (text: string) => {
+    if (!task || !praising) return;
+    const updated = chatMessages.map((m) => (m.id === praising.commentId ? { ...m, content: `${approvalText(praising.first, praising.byClient)} ${text}`, approval: { ...m.approval, first: praising.first, praise: text } } : m));
+    setChatMessages(updated);
+    onUpdateComments?.(task.id, updated);
+    onPraise?.(task.id, praising.commentId, text);
+    showToast(`${praising.names.length > 1 ? 'Lo verán' : `${praising.names[0]} lo verá`} en Mi Día`);
+    setPraising(null);
+  };
+  /** «Enviar al cliente» (§70): nosotros ya la aprobamos. No se completa, para que la siguiente no empiece antes de tiempo. */
+  const handleSendToClient = (expectedDate: string) => {
+    if (!task) return;
+    const day = formatNearDate(expectedDate, todayIso);
+    logActivity('status_change', withClient ? `El cliente responde ${day}` : `Enviada al cliente: responde ${day}`);
+    onSendToClient?.(task.id, expectedDate);
+    if (!withClient) postMessage(`📤 Aprobó la tarea y la envió al cliente. Responde ${day}.`, 'Revisó');
+    setClientFormOpen(false);
+    showToast(withClient ? 'Fecha cambiada' : 'Queda esperando al cliente');
+  };
+  /** «Devolver» (§65): lo firma quien está en sesión. Deja el comentario, el retrabajo y las horas en la agenda. */
+  const handleReturn = ({ origin, reason, hours }: ReturnTaskData) => {
+    if (!task) return;
+    const monthlyBag = isFeeTask && origin === 'client' ? true : undefined;
+    const list = [...(task.reworks || []), { origin, monthlyBag }];
+    onAddRework?.(task.id, {
+      origin,
+      monthlyBag,
+      roundNumber: isClientRound({ origin, monthlyBag }) ? nextClientRound(task.reworks) : 0,
+      reason,
+      requestedBy: currentUser?.name || 'ECO',
+      registeredByUserId: currentUser?.id,
+      estimatedHours: hours
+    });
+    postMessage(reworkMessage(reworkLabel(list, list.length - 1), hours, reason), 'Devolvió', 'rework');
     setChangesOpen(false);
-    setChangesNote('');
-    showToast(`Ajustes enviados a ${assignee.name.split(' ')[0]}`);
+    const person = assignee?.name && assignee.name !== '-' && !/^sin /i.test(assignee.name) ? assignee.name.split(' ')[0] : '';
+    showToast(person && !isCurrentUserCollaborator ? `Devuelta. ${person} ya la tiene en su agenda` : 'Devuelta. Ya está en la agenda');
   };
   const handleReopen = () => {
     if (!onUpdateTaskStatus || !task) return;
     logActivity('status_change', 'Tarea reabierta', 'Done', 'In Progress');
     onUpdateTaskStatus(task.id, 'In Progress');
+    setChangesOpen(false);
     showToast('Tarea reabierta (En proceso)');
   };
 
@@ -1579,38 +1648,24 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
       handleApprove();
       return;
     }
-    if (task.status === 'Review' && next === 'In Progress' && isCurrentUserLeadOrFollower) { setChangesOpen(true); return; }
+    if ((task.status === 'Review' || task.status === 'Done') && (next === 'In Progress' || next === 'To Do') && canReturn) { setChangesOpen(true); return; }
     if (task.status === 'Done' && next === 'In Progress') { handleReopen(); return; }
     onUpdateTaskStatus(task.id, next);
     showToast(`Estado: ${next === 'Done' ? 'Completada' : next === 'Review' ? 'En revisión' : next === 'In Progress' ? 'En proceso' : 'Por hacer'}`);
   };
 
-  /** Retrabajo (§55.2): lo firma quien está en sesión. */
-  const handleSaveRework = () => {
-    if (!task) return;
-    const reason = reworkReason.trim();
-    const hours = parseFloat(reworkHours.replace(',', '.'));
-    if (!reason) { setReworkProblem(reworkOrigin === 'client' ? 'Escribe qué pidió el cliente.' : 'Escribe qué se encontró.'); return; }
-    if (!(hours > 0)) { setReworkProblem('Escribe las horas del ajuste.'); return; }
-    const rootCause = causeFor(reworkOrigin, reworkOutOfScope);
-    const entry = { origin: reworkOrigin, rootCause };
-    const list = [...(task.reworks || []), entry];
-    onAddRework?.(task.id, {
-      ...entry,
-      roundNumber: isClientRound(entry) ? nextClientRound(task.reworks) : 0,
-      reason,
-      requestedBy: currentUser?.name || 'ECO',
-      registeredByUserId: currentUser?.id,
-      estimatedHours: hours,
-      resolved: false
-    });
-    postMessage(reworkMessage(reworkLabel(list, list.length - 1), hours, reason), 'Retrabajo', 'rework');
-    showToast(assignee?.name && assignee.name !== '-' && !/^sin /i.test(assignee.name) ? `Retrabajo registrado. ${assignee.name.split(' ')[0]} ya lo tiene en su agenda` : 'Retrabajo registrado');
-    setIsAddingRework(false);
-    setReworkReason('');
-    setReworkOutOfScope(false);
-    setReworkProblem('');
-  };
+  const returnButton = (
+    <button
+      type="button"
+      onClick={() => { setChangesOpen(!changesOpen); setClientFormOpen(false); }}
+      aria-expanded={changesOpen}
+      className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 font-semibold text-[11px] flex items-center gap-1 transition-all cursor-pointer"
+      title={withClient ? 'Devolverla a quien la hizo con lo que pidió el cliente' : 'Devolverla a quien la hizo con lo que hay que ajustar'}
+    >
+      <RotateCcw className="w-2.5 h-2.5" />
+      <span>{withClient ? 'Pidió cambios' : 'Devolver'}</span>
+    </button>
+  );
 
   return (
     <div
@@ -1933,7 +1988,22 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               </>
             )}
 
-            {task.status === 'Review' && (
+            {withClient && (
+              <>
+                <span className="font-bold px-2 py-0.5 rounded-lg bg-[#e0f2fe] text-[#075985] border border-[#bae6fd] text-[11px] flex items-center gap-1 shrink-0">
+                  <Hourglass className="w-3 h-3" aria-hidden="true" />
+                  <span>ESPERA AL CLIENTE</span>
+                </span>
+                <span className="text-[11px] text-[#0c4a6e] font-medium truncate sm:whitespace-normal">
+                  {clientWaitText(task, todayIso, (iso) => formatNearDate(iso, todayIso))}
+                  {canReturn && (
+                    <button type="button" onClick={() => { setClientFormOpen(!clientFormOpen); setChangesOpen(false); }} className="ml-1.5 font-semibold text-[#501f92] underline underline-offset-2 cursor-pointer">Cambiar fecha</button>
+                  )}
+                </span>
+              </>
+            )}
+
+            {task.status === 'Review' && !withClient && (
               <>
                 <span className="font-bold px-2 py-0.5 rounded-lg bg-[#ede9fe] text-[#501f92] border border-[#c4b5fd] text-[11px] flex items-center gap-1 shrink-0">
                   <Eye className="w-3 h-3 text-[#501f92]" />
@@ -1952,7 +2022,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   <span>🟢 COMPLETADA</span>
                 </span>
                 <span className="text-[11px] text-emerald-900/90 font-medium truncate sm:whitespace-normal">
-                  {task.approvedBy ? <>Aprobada por <strong className="font-semibold">{task.approvedBy.split(' ')[0]}</strong>.</> : 'Completada.'}
+                  {task.clientReview ? 'Aprobada por el cliente.' : task.approvedBy ? <>Aprobada por <strong className="font-semibold">{task.approvedBy.split(' ')[0]}</strong>.</> : 'Completada.'}
                 </span>
               </>
             )}
@@ -1970,7 +2040,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           </div>
 
           {/* Un solo botón según el momento (§15.3) */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="relative flex items-center gap-2 shrink-0">
             {task.status === 'To Do' && isCurrentUserCollaborator && (
               <button
                 type="button"
@@ -2005,17 +2075,33 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 quien revisa no ve ningún botón ni texto: el banner ya dice el estado. */}
 
             {task.status === 'Review' && (
-              isCurrentUserLeadOrFollower ? (
-                <div className="relative flex items-center gap-1.5">
+              withClient ? (canReturn && (
+                <div className="flex items-center gap-1.5">
+                  {returnButton}
                   <button
                     type="button"
-                    onClick={() => setChangesOpen((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 font-semibold text-[11px] flex items-center gap-1 transition-all cursor-pointer"
-                    title="Devolverla a quien la hizo con lo que hay que ajustar"
+                    onClick={handleApprove}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
                   >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                    <span>Devolver</span>
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>El cliente aprobó</span>
                   </button>
+                </div>
+              )) : isCurrentUserLeadOrFollower ? (
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {returnButton}
+                  {!isInternalTask && onSendToClient && (
+                    <button
+                      type="button"
+                      onClick={() => { setClientFormOpen(!clientFormOpen); setChangesOpen(false); }}
+                      aria-expanded={clientFormOpen}
+                      title="Ya la aprobamos nosotros y falta que responda el cliente"
+                      className="px-2 py-1 rounded-lg bg-white hover:bg-[#f5f3ff] text-[#501f92] border border-[#c4b5fd] font-semibold text-[11px] flex items-center gap-1 transition-all cursor-pointer"
+                    >
+                      <Send className="w-2.5 h-2.5" />
+                      <span>Enviar al cliente</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleApprove}
@@ -2024,32 +2110,20 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Aprobar y completar</span>
                   </button>
-                  {changesOpen && (
-                    <div className="absolute right-0 top-full mt-2 z-40 w-72 rounded-2xl border border-[#e2e8f0] bg-white p-3 shadow-xl space-y-2">
-                      <p className="text-[11px] font-bold text-[#0f172a]">¿Qué hay que ajustar?</p>
-                      <textarea
-                        autoFocus
-                        rows={3}
-                        value={changesNote}
-                        onChange={(e) => setChangesNote(e.target.value)}
-                        placeholder="Ej.: El botón de compra debe ir arriba en celular."
-                        className="w-full rounded-xl border border-[#e2e8f0] p-2 text-xs text-[#0f172a] outline-none focus:border-[#501f92] resize-none"
-                      />
-                      <div className="flex justify-end gap-1.5">
-                        <button type="button" onClick={() => setChangesOpen(false)} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer">Cancelar</button>
-                        <button type="button" onClick={handleRequestChanges} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer">Enviar ajustes</button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               ) : (
-                <span className="text-[11px] font-semibold text-[#501f92] bg-[#ede9fe] px-2.5 py-1 rounded-lg border border-[#ddd6fe]">
-                  Esperando a {reviewerNames || 'el revisor'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-[#501f92] bg-[#ede9fe] px-2.5 py-1 rounded-lg border border-[#ddd6fe]">
+                    Esperando a {reviewerNames || 'el revisor'}
+                  </span>
+                  {/* Un responsable del proyecto también puede devolverla (§65); aprobar es de quien revisa */}
+                  {canReturn && returnButton}
+                </div>
               )
             )}
 
-            {task.status === 'Done' && (isCurrentUserCollaborator || isCurrentUserLeadOrFollower || canManageReview) && (
+            {task.status === 'Done' && canReturn && returnButton}
+            {task.status === 'Done' && !canReturn && isCurrentUserCollaborator && (
               <button
                 type="button"
                 onClick={handleReopen}
@@ -2059,23 +2133,47 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 <span>Reabrir</span>
               </button>
             )}
+            {changesOpen && canReturn && (task.status === 'Review' || task.status === 'Done') && (
+              <ReturnTaskForm
+                key={task.id}
+                task={task}
+                initialOrigin={withClient ? 'client' : undefined}
+                isInternal={isInternalTask}
+                isFee={isFeeTask}
+                includedRounds={includedReworkRounds}
+                onCancel={() => setChangesOpen(false)}
+                onSubmit={handleReturn}
+                onJustReopen={task.status === 'Done' ? handleReopen : undefined}
+              />
+            )}
+            {clientFormOpen && task.status === 'Review' && (
+              <ClientWaitForm
+                key={`${task.id}-client`}
+                editing={withClient}
+                minDate={todayIso}
+                initialDate={withClient && task.clientReview!.expectedDate >= todayIso ? task.clientReview!.expectedDate : addBusinessDays(todayIso, 3)}
+                next={(tasksList || []).find((t) => !isTaskFinished(t) && dependencyIdsOf(t).includes(task.id))?.title}
+                onCancel={() => setClientFormOpen(false)}
+                onSubmit={handleSendToClient}
+              />
+            )}
           </div>
         </div>
 
-        {/* Revisor ausente hoy: ECO sugiere a otra persona (§33.4) */}
-        {reviewersAbsent && task.status !== 'Done' && (
+        {/* Quien revisa no estará el día de la revisión: ECO sugiere quién la reemplaza (§33.4) */}
+        {reviewerAway && task.status !== 'Done' && (
           <div className="px-4 sm:px-6 py-2 border-b border-[#fde68a] bg-[#fffbeb] text-[11px] text-[#78350f] flex flex-wrap items-center justify-between gap-2">
             <span>
-              🌴 <strong>{reviewerNames}</strong> no está{firstAbsence ? ` hasta el ${formatDate(firstAbsence.endDate)}` : ' hoy'}.
-              {reviewerSubstitute ? ` ECO sugiere que revise ${reviewerSubstitute.name.split(' ')[0]}.` : ' Elige a otra persona en «Revisa».'}
+              🌴 <strong>{awayNames}</strong> no {reviewerAway.absent.length > 1 ? 'estarán' : 'estará'} para revisar esta tarea: no está hasta el {formatDayMonth(reviewerAway.until)}.
+              {reviewerAway.substitute ? ` ${reviewerAway.substitute.name.split(' ')[0]} puede revisarla mientras tanto.` : ' Elige a otra persona en «Revisa».'}
             </span>
-            {reviewerSubstitute && canManageReview ? (
+            {reviewerAway.substitute && canManageReview ? (
               <button
                 type="button"
-                onClick={() => { setReviewers([reviewerSubstitute as NonNullable<TaskItem['reviewer']>]); showToast(`Ahora revisa ${reviewerSubstitute.name}`); }}
+                onClick={() => { const person = reviewerAway.substitute!; setCover(coverFrom(reviewerAway, person)); showToast(`Revisa ${person.name.split(' ')[0]} hasta el ${formatDayMonth(reviewerAway.until)}`); }}
                 className="px-2.5 py-1 rounded-lg bg-[#78350f] text-white font-bold cursor-pointer"
               >
-                Que revise {reviewerSubstitute.name.split(' ')[0]}
+                Reemplazar por {reviewerAway.substitute.name.split(' ')[0]}
               </button>
             ) : (
               !canManageReview && <span className="font-semibold">ECO le avisó al líder del proyecto.</span>
@@ -2083,6 +2181,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           </div>
         )}
 
+        {praising && praising.taskId === task.id && task.status === 'Done' && (
+          <PraiseStrip key={praising.commentId} firstTime={praising.first} names={praising.names} onSend={handlePraise} onClose={() => setPraising(null)} />
+        )}
         {notice && <div className="px-4 sm:px-6 pt-3 shrink-0">{notice}</div>}
 
         {/* ========================================================= */}
@@ -2881,7 +2982,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         } else if (act.type === 'rework_added') {
                           icon = <RotateCcw className="w-3.5 h-3.5 text-[#ea580c]" />;
                           badgeBg = 'bg-orange-50 text-orange-800 border border-orange-200';
-                          badgeLabel = 'Retrabajo';
+                          badgeLabel = 'Ajuste';
                         } else if (act.type === 'priority_change') {
                           icon = <AlertCircle className="w-3.5 h-3.5 text-[#d97706]" />;
                           badgeBg = 'bg-amber-50 text-amber-800 border border-amber-200';
@@ -3311,7 +3412,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     >
                       <option value="To Do">⚪ Por hacer</option>
                       <option value="In Progress">🟡 En proceso</option>
-                      {(reviewOn || task.status === 'Review') && <option value="Review">🔍 En revisión</option>}
+                      {(reviewOn || task.status === 'Review') && <option value="Review">{withClient ? '⏳ Espera al cliente' : '🔍 En revisión'}</option>}
                       <option value="Done">🟢 Completada</option>
                     </select>
                     <ChevronDown className="w-3.5 h-3.5 text-[#64748b] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
@@ -3358,20 +3459,23 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
               <div className="p-4 rounded-2xl bg-white border border-[#e2e8f0] shadow-2xs space-y-3">
                 {isEditingBudget ? (
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={budgetValue}
-                      onChange={(e) => setBudgetValue(e.target.value)}
-                      className="w-20 px-2 py-1 rounded-lg border border-[#e2e8f0] text-xs font-mono font-bold"
-                    />
-                    <button
-                      onClick={handleSaveBudget}
-                      className="px-3 py-1 rounded-lg bg-[#501f92] text-white font-bold text-xs cursor-pointer"
-                    >
-                      Guardar
-                    </button>
+                  <div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={budgetValue}
+                        onChange={(e) => setBudgetValue(e.target.value)}
+                        className="w-20 px-2 py-1 rounded-lg border border-[#e2e8f0] text-xs font-mono font-bold"
+                      />
+                      <button
+                        onClick={handleSaveBudget}
+                        className="px-3 py-1 rounded-lg bg-[#501f92] text-white font-bold text-xs cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                    </div>
+                    <AdjustmentReserveField total={parseFloat(budgetValue) || 0} value={reserveText} onChange={setReserveText} />
                   </div>
                 ) : (
                   <>
@@ -3448,6 +3552,12 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         )}
                       </div>
                     </div>
+                    {reserveHours(task) > 0 && (
+                      <p data-testid="task-reserve" className="text-xs text-[#475569] leading-snug">
+                        {formatWorkedTime(makeHours(task))} para hacerla y {formatWorkedTime(reserveHours(task))} para ajustes
+                        {Math.abs(reserveLeft(task) - reserveHours(task)) > 0.05 ? ` (quedan ${formatWorkedTime(reserveLeft(task))})` : ''}.
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -3472,8 +3582,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 {isEditingDates ? (
                   <div className="space-y-2">
                     <div>
-                      <label className="text-[10px] text-[#64748b] block mb-0.5">Inicio:</label>
+                      <label className="text-[10px] text-[#64748b] block mb-0.5" htmlFor="td-inicio">Se puede hacer desde</label>
                       <input
+                        id="td-inicio"
                         type="date"
                         value={startDateInput}
                         onChange={(e) => { setStartDateInput(e.target.value); saveDates(e.target.value, dueDateInput); }}
@@ -3481,8 +3592,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-[#64748b] block mb-0.5">Entrega:</label>
+                      <label className="text-[10px] text-[#64748b] block mb-0.5" htmlFor="td-entrega">Entrega máxima</label>
                       <input
+                        id="td-entrega"
                         type="date"
                         value={dueDateInput}
                         onChange={(e) => { setDueDateInput(e.target.value); saveDates(startDateInput, e.target.value); }}
@@ -3490,7 +3602,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                       />
                     </div>
                     {startDateInput && dueDateInput && startDateInput > dueDateInput ? (
-                      <p className="text-[10.5px] font-semibold text-[#dc2626]">La entrega no puede ser antes del inicio.</p>
+                      <p className="text-[10.5px] font-semibold text-[#dc2626]">La entrega máxima no puede ser antes de la fecha en que se puede hacer.</p>
                     ) : datesSaved ? (
                       <p className="text-[10.5px] font-semibold text-[#059669] flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Guardado</p>
                     ) : (
@@ -3504,22 +3616,21 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-[10px] text-[#64748b] block">Inicio</span>
-                      <span className="text-xs font-bold text-[#0f172a] block mt-0.5">
-                        {formatDate(task.startDate || task.scheduledDate, 'Sin programar')}
-                      </span>
+                  <dl className="space-y-1.5 text-xs">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-[#64748b]">Se puede hacer desde</dt>
+                      <dd className="font-bold text-[#0f172a] whitespace-nowrap">{formatDate(task.startDate || task.scheduledDate, 'Sin programar')}</dd>
                     </div>
-
-                    <div>
-                      <span className="text-[10px] text-[#64748b] block">Entrega</span>
-                      <span className="text-xs font-bold text-[#0f172a] block mt-0.5">
-                        {formatDate(task.dueDate, 'Sin programar')}
-                      </span>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-[#64748b]">Entrega máxima</dt>
+                      <dd className="font-bold text-[#0f172a] whitespace-nowrap">{formatDate(task.dueDate, 'Sin programar')}</dd>
                     </div>
-                  </div>
+                  </dl>
                 )}
+                {/* De quién es el atraso (§64.2) */}
+                {!isEditingDates && (late
+                  ? <p data-testid="task-delay" className="mt-2.5 text-xs text-[#475569] leading-snug">{inheritedDelayText(late, isCurrentUserCollaborator ? undefined : assigneeFirst || 'quien la haga')}</p>
+                  : ownDelay && <p data-testid="task-delay" className="mt-2.5 text-xs text-[#b45309] leading-snug">{ownDelay}</p>)}
               </div>
             </div>
 
@@ -3535,7 +3646,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         <React.Fragment key={p.id}>
                           {i > 0 && ' · '}
                           <strong className="text-[#0f172a]">{p.title}</strong>
-                          {p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}
+                          {isWithClient(p) ? ' (el cliente)' : p.assignee?.name && p.assignee.name !== '-' ? ` (${p.assignee.name.split(' ')[0]})` : ''}
                         </React.Fragment>
                       ))}
                       <span className="block text-[11px] text-[#92400e]/80 mt-0.5">Cuando terminen, te llega «Ya puedes empezar».</span>
@@ -3623,7 +3734,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                               return m ? { name: m.name, initials: m.initials, avatarBg: m.avatarBg, role: m.role } : effectiveReviewers.find((r) => r.name === name);
                             })
                             .filter(Boolean) as NonNullable<TaskItem['reviewer']>[];
-                          setReviewers(next);
+                          // Con un reemplazo activo, sumar a alguien no quita a quien vuelve después
+                          const covered = activeCover && selectedNames.includes(activeCover.person.name)
+                            ? baseReviewers.filter((r) => activeCover.forNames.includes(r.name)) : [];
+                          setReviewers(covered.length ? [...covered, ...next.filter((r) => r.name !== activeCover!.person.name)] : next, true, covered.length > 0);
                         }}
                         options={[
                           ...effectiveReviewers
@@ -3652,7 +3766,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                               </div>
                               <span className="text-xs font-semibold text-[#0f172a] truncate">
                                 {effectiveReviewers.length ? effectiveReviewers.map((r) => (r?.name || '').split(' ')[0]).join(', ') : 'Elige quién revisa'}
-                                {!reviewersList.length && projectLead?.name && <span className="font-normal text-[#64748b]"> · líder del proyecto</span>}
+                                {!reviewersList.length && !activeCover && projectLead?.name && <span className="font-normal text-[#64748b]"> · líder del proyecto</span>}
                               </span>
                             </div>
                             <ChevronDown className="w-3.5 h-3.5 text-[#94a3b8] group-hover:text-[#501f92] transition-colors shrink-0" />
@@ -3661,9 +3775,15 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         className="w-full"
                         menuClassName="w-full z-40 max-h-56"
                       />
+                      {activeCover && (
+                        <p className="mt-1 text-[11px] text-[#78350f]">
+                          En reemplazo de {coverForNames} hasta el {formatDayMonth(activeCover.until)}. Después revisa {coverForNames} otra vez.
+                          {canManageReview && <> <button type="button" onClick={() => { setCover(undefined); showToast(`Vuelve a revisar ${coverForNames}`); }} className="font-semibold text-[#501f92] hover:underline cursor-pointer">Quitar reemplazo</button></>}
+                        </p>
+                      )}
                       <p className="mt-1 text-[10px] text-[#64748b]">
                         Aprueba o devuelve. Puede ser cualquier persona de Uhura; basta con que uno apruebe.
-                        {reviewersList.length > 0 && canManageReview && projectLead?.name && (
+                        {reviewersList.length > 0 && !activeCover && canManageReview && projectLead?.name && (
                           <> <button type="button" onClick={() => setReviewers([], false)} className="font-semibold text-[#501f92] hover:underline cursor-pointer">Volver al líder del proyecto</button></>
                         )}
                       </p>
@@ -3759,7 +3879,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                         <div className="flex items-center gap-2 min-w-0">
                           {(() => {
                             const map = new Map<string, typeof assignee>();
-                            if (assignee && assignee.name && assignee.name !== '-') {
+                            if (assignee && assignee.name && assignee.name !== '-' && !/^sin asignar/i.test(assignee.name)) {
                               map.set(assignee.name, assignee);
                             }
                             collaborators.forEach((c) => {
@@ -3812,8 +3932,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                       role={budgetedRole || task.budgetedRole || ''}
                       start={task.scheduledDate || undefined}
                       due={task.dueDate}
-                      hours={Math.max(0, (task.budgetedHours || 0) - (task.consumedSeconds || 0) / 3600)}
+                      hours={pendingHours(task)}
                       priority={String(task.priority || '')}
+                      spread={task.spreadEvenly}
+                      calendar={task.holidayCalendar}
                       tasks={tasksList}
                       users={initialUsers}
                       absences={initialAbsenceEvents}
@@ -4116,120 +4238,33 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             </div>
 
             {canSeeManagement && (<>
-            {/* 5. Retrabajos (Medición de Calidad: Cliente vs Interno) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#0f172a] text-xs flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5 text-[#501f92]" />
-                  <span>Retrabajos</span>
-                  {task.reworks && task.reworks.length > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#fef2f2] text-[#dc2626] border border-[#fecaca]">
-                      {task.reworks.length}
-                    </span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsAddingRework(!isAddingRework)}
-                  className="text-[11px] font-bold text-[#501f92] hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{isAddingRework ? 'Cancelar' : 'Registrar'}</span>
-                </button>
+            {/* 5. Ajustes: historial de «Devolver», con el tiempo trabajado en cada uno (§65.3) */}
+            {(task.reworks || []).length > 0 && (
+            <section aria-labelledby="task-reworks-title" data-testid="task-reworks" className="space-y-2">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <h3 id="task-reworks-title" className="font-bold text-[#0f172a] flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 text-[#501f92]" aria-hidden="true" />
+                  Ajustes
+                </h3>
+                {reworkTotals([task]).hours > 0 && <span className="font-semibold text-[#0f172a]">{formatWorkedTime(reworkTotals([task]).hours)} en total</span>}
               </div>
-
-              <div data-testid="task-reworks" className="p-3.5 rounded-2xl bg-white border border-[#e2e8f0] shadow-2xs space-y-3">
-                {/* Sin campo de nombre: lo registra quien está en sesión (§55.2) */}
-                {isAddingRework && (
-                  <div className="space-y-3">
-                    <div role="group" aria-label="De dónde viene" className="grid grid-cols-2 gap-1.5">
-                      {([['client', 'Lo pidió el cliente'], ['internal', 'Error interno']] as const).map(([origin, text]) => (
-                        <button
-                          key={origin}
-                          type="button"
-                          aria-pressed={reworkOrigin === origin}
-                          onClick={() => { setReworkOrigin(origin); setReworkProblem(''); }}
-                          className={`min-h-9 py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer ${reworkOrigin === origin ? 'bg-[#f5f3ff] text-[#501f92] ring-1 ring-inset ring-[#501f92]' : 'bg-white text-[#475569] border border-[#e2e8f0] hover:bg-[#f8fafc]'}`}
-                        >
-                          {text}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div>
-                      <label htmlFor="rework-reason" className="text-xs font-semibold text-[#334155] block mb-1">{reworkOrigin === 'client' ? 'Qué pidió el cliente' : 'Qué se encontró'}</label>
-                      <textarea
-                        id="rework-reason"
-                        rows={3}
-                        value={reworkReason}
-                        onChange={(e) => { setReworkReason(e.target.value); setReworkProblem(''); }}
-                        placeholder={reworkOrigin === 'client' ? 'Ej.: cambiar los textos del banner' : 'Ej.: el menú no abre en celular'}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#0f172a] placeholder:text-[#64748b] focus:outline-none focus:border-[#501f92] resize-none"
-                      />
-                    </div>
-
-                    {reworkOrigin === 'client' && (
-                      <label className="flex items-start gap-2 text-xs text-[#334155] cursor-pointer">
-                        <input type="checkbox" checked={reworkOutOfScope} onChange={(e) => setReworkOutOfScope(e.target.checked)} className="mt-0.5 w-4 h-4 shrink-0 accent-[#501f92]" />
-                        No estaba en lo cotizado
-                      </label>
-                    )}
-
-                    <div className="flex items-center justify-between gap-3">
-                      <label htmlFor="rework-hours" className="text-xs font-semibold text-[#334155]">Horas para el ajuste</label>
-                      <input
-                        id="rework-hours"
-                        type="number"
-                        step="0.5"
-                        min="0.5"
-                        inputMode="decimal"
-                        value={reworkHours}
-                        onChange={(e) => { setReworkHours(e.target.value); setReworkProblem(''); }}
-                        className="w-20 h-9 px-2 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#0f172a] focus:outline-none focus:border-[#501f92]"
-                      />
-                    </div>
-
-                    <p className="text-xs text-[#475569] leading-snug">
-                      {reworkOrigin === 'internal'
-                        ? 'No gasta rondas del cliente ni se cobra.'
-                        : reworkOutOfScope
-                          ? 'ECO le avisa a Comercial para cotizarlo.'
-                          : `Será la ronda ${nextClientRound(task.reworks)} del cliente en esta tarea.`}
+              {/* El más reciente, primero */}
+              <ul className="divide-y divide-[#f1f5f9] max-h-72 overflow-y-auto px-3.5 rounded-2xl bg-white border border-[#e2e8f0]">
+                {task.reworks!.map((rwk, idx) => ({ rwk, label: reworkLabel(task.reworks!, idx), worked: reworkWorkedHours(task, idx) })).reverse().map(({ rwk, label, worked }) => (
+                  <li key={rwk.id} className="py-2.5 text-xs space-y-0.5">
+                    <p className="flex items-baseline justify-between gap-3 text-[#0f172a]">
+                      <span className="font-semibold">{label}</span>
+                      <span className="shrink-0">{worked === null ? '' : worked < 0.01 ? 'Sin tiempo aún' : formatWorkedTime(worked)}</span>
                     </p>
-                    {reworkProblem && <p role="alert" className="text-xs text-[#b91c1c]">{reworkProblem}</p>}
-
-                    <button
-                      type="button"
-                      onClick={handleSaveRework}
-                      className="w-full min-h-9 rounded-lg bg-[#501f92] hover:bg-[#381566] text-white font-semibold text-xs cursor-pointer"
-                    >
-                      Registrar retrabajo
-                    </button>
-                  </div>
-                )}
-
-                {/* El más reciente, primero */}
-                {task.reworks && task.reworks.length > 0 ? (
-                  <ul className={`divide-y divide-[#f1f5f9] max-h-72 overflow-y-auto pr-1 ${isAddingRework ? 'border-t border-[#f1f5f9]' : ''}`}>
-                    {task.reworks.map((rwk, idx) => ({ rwk, label: reworkLabel(task.reworks!, idx) })).reverse().map(({ rwk, label }) => (
-                      <li key={rwk.id} className="py-2.5 first:pt-1 last:pb-0 text-xs space-y-0.5">
-                        <p className="font-semibold text-[#0f172a]">{label}</p>
-                        <p className="text-[#334155] leading-relaxed whitespace-pre-line">{rwk.reason}</p>
-                        <p className="text-[#475569]">
-                          {[`Registró ${rwk.requestedBy}`, formatWorkedTime(rwk.estimatedHours || rwk.hoursSpent || 0), /^\d{4}-/.test(rwk.date || '') ? formatDayMonth(rwk.date) : rwk.date].filter(Boolean).join(' · ')}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  !isAddingRework && (
-                    <div className="text-center py-2">
-                      <span className="text-xs text-[#475569] block">Sin retrabajos.</span>
-                    </div>
-                  )
-                )}
-              </div>
-            </div>
+                    <p className="text-[#334155] leading-relaxed whitespace-pre-line">{rwk.reason}</p>
+                    <p className="text-[#475569]">
+                      {[`Devolvió ${callName(rwk.requestedBy, users)}`, /^\d{4}-/.test(rwk.date || '') ? formatDayMonth(rwk.date) : rwk.date, `${formatWorkedTime(rwk.estimatedHours || rwk.hoursSpent || 0)} para el ajuste`].filter(Boolean).join(' · ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            )}
             </>)}
           </div>
         </div>

@@ -649,12 +649,12 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   }, []);
 
   // Trigger specific living action (Vida Propia & 10 Poses)
-  const triggerLivingAction = (action: BuckyAction, customText?: string) => {
+  const triggerLivingAction = (action: BuckyAction, customText?: string, silent = false) => {
     if (actionTimeoutRef.current) clearTimeout(actionTimeoutRef.current);
     if (speechTimeoutRef.current) clearTimeout(speechTimeoutRef.current);
 
     setCurrentAction(action);
-    if (soundEnabled && action !== 'idle') {
+    if (soundEnabled && !silent && action !== 'idle') {
       if (action === 'jump') playChime('jump');
       else if (action === 'alert') playChime('alert');
       else if (action === 'walk') playChime('step');
@@ -702,7 +702,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
         duration = 2600;
         break;
       case 'alert':
-        phrase = phrase || `¡Atención${firstNameSuffix}! ⚠️ Revisemos que todas las horas queden bien registradas.`;
+        phrase = phrase || `¡Atención${firstNameSuffix}! ⚠️ Revisemos que todas las horas queden bien cargadas.`;
         duration = 3200;
         break;
       case 'point':
@@ -834,9 +834,9 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
   // Event listener for global ECO Habitat reactions
   useEffect(() => {
     const handleMascotReaction = (e: Event) => {
-      const customEvent = e as CustomEvent<{ action: BuckyAction; phrase: string }>;
+      const customEvent = e as CustomEvent<{ action: BuckyAction; phrase: string; silent?: boolean }>;
       if (customEvent.detail?.action) {
-        triggerLivingAction(customEvent.detail.action, customEvent.detail.phrase);
+        triggerLivingAction(customEvent.detail.action, customEvent.detail.phrase, customEvent.detail.silent);
       }
     };
     window.addEventListener('orbit-mascot-reaction', handleMascotReaction);
@@ -1360,7 +1360,7 @@ const FloatingBeaverCore: React.FC<FloatingBeaverCoreProps> = ({
             <div className={`absolute ${bubblePositionClass} z-50 w-[250px] bg-[#140b24]/95 text-white p-3 rounded-2xl shadow-2xl border border-[#8a4dff]/50 text-xs animate-in zoom-in-95 duration-150 backdrop-blur-md`}>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[#f1f5f9] text-[11px] leading-relaxed">
-                  ¿Cerramos el día{firstNameSuffix}? 🌙 Te muestro lo que registraste y confirmas en un minuto.
+                  ¿Cerramos el día{firstNameSuffix}? 🌙 Te muestro lo que cargaste y confirmas en un minuto.
                 </p>
                 <button type="button" onClick={() => setShowDayCloseNudge(false)} className="text-white/40 hover:text-white cursor-pointer p-0.5 shrink-0" aria-label="Más tarde">
                   <X className="w-3 h-3" />

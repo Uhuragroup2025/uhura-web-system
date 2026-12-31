@@ -27,7 +27,16 @@ export function setNotificationSoundOn(on: boolean): void {
   }
 }
 
-export function playNotificationSound(force = false): void {
+/** Notas suaves: frecuencia y segundo en que entran. */
+type Notes = readonly (readonly [number, number])[];
+const NOTICE_NOTES: Notes = [[659.25, 0], [880, 0.14]]; // Mi5 → La5
+const DONE_NOTES: Notes = [[523.25, 0], [659.25, 0.09], [783.99, 0.18]]; // Do5 → Mi5 → Sol5: un acorde que sube y cierra
+
+export const playNotificationSound = (force = false): void => play(NOTICE_NOTES, force);
+/** Al entregar o terminar una tarea (§66.1). Lo apaga el mismo «Sonido» de la campana. */
+export const playDoneSound = (): void => play(DONE_NOTES, false);
+
+function play(notes: Notes, force: boolean): void {
   if (!force && !isNotificationSoundOn()) return;
   const now = Date.now();
   if (!force && now - lastPlayed < MIN_GAP_MS) return;
@@ -38,8 +47,8 @@ export function playNotificationSound(force = false): void {
     ctx = ctx || new AudioCtx();
     if (ctx.state === 'suspended') void ctx.resume();
     const t0 = ctx.currentTime;
-    // Mi5 → La5, senoidal, ataque corto y caída suave
-    ([[659.25, 0], [880, 0.14]] as const).forEach(([freq, delay]) => {
+    // Senoidal, ataque corto y caída suave
+    notes.forEach(([freq, delay]) => {
       const osc = ctx!.createOscillator();
       const gain = ctx!.createGain();
       osc.type = 'sine';
