@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import type { ProjectSummaryItem, TimeLog, UserItem } from '../types';
 import { dayRoom, planPersonAgenda } from '../schedule/personalAgenda';
-import { asksProject, knownMeetings, meetingLabel, meetingMoment, meetingToRing, meetingsByDay, meetingsOfDay, needsProject, startsIn, suggestProject, withMeetingTime, withProject } from './calendarMeetings';
-import { myMeetingsOn, type TeamMeeting } from './teamMeetings';
+import { asksProject, choosesProject, correctProject, knownMeetings, meetingLabel, meetingMoment, meetingToRing, meetingsByDay, meetingsOfDay, needsProject, startsIn, suggestProject, withMeetingTime, withProject } from './calendarMeetings';
+import { moveMeetingLogs, myMeetingsOn, type TeamMeeting } from './teamMeetings';
 
 const MON = '2027-01-18';
 const m = (over: Partial<TeamMeeting>): TeamMeeting => ({ id: 'm', title: 'Yamaha: seguimiento', projectId: 'p', projectName: 'P', clientName: 'C', participantIds: ['a', 'b', 'c'], startDate: MON, time: '09:00', durationMinutes: 60, repeat: 'weekly', ...over });
@@ -58,6 +58,11 @@ assert.equal(withMeetingTime([{ ...users[0], meetingDays: { [MON]: { hours: 1, l
 // Sin proyecto: pregunta solo a quien organiza
 const open = m({ fromCalendar: true, projectId: '', organizerId: 'a' });
 assert.ok(needsProject(open) && asksProject(open, 'a') && !asksProject(open, 'b'));
+// La creó el cliente, o quien organiza no conectó su calendario: cualquiera que la aceptó
+const outside = { ...open, organizerId: undefined, notAcceptedIds: ['c'] };
+assert.deepEqual(['a', 'b', 'c', 'z'].map((id) => asksProject(outside, id)), [true, true, false, false]);
+assert.equal(asksProject(knownMeetings([open], (id) => id !== 'a')[0], 'b'), true);
+assert.equal(asksProject(knownMeetings([open], all)[0], 'b'), false);
 assert.ok(!needsProject({ ...open, isPrivate: true }) && !needsProject(withProject(open, null)));
 const project = { id: 'p2', name: 'Tienda Online BattSaver', clientName: 'Rock and Ride S.A.S.', projectType: 'fixed_project' } as ProjectSummaryItem;
 const set = withProject(open, project);
@@ -67,6 +72,18 @@ const extra = withProject({ ...set, deliverableId: 'dic' }, project, { id: 'ene'
 assert.deepEqual([extra.deliverableId, extra.otherDeliverableIds], ['dic', ['ene']]);
 assert.equal(withProject({ ...open, projectId: 'otro', deliverableId: 'viejo' }, project).deliverableId, undefined);
 assert.equal(withProject(open, { ...project, projectType: 'internal_non_billable' } as ProjectSummaryItem).forClient, false);
+
+// Se eligió mal: queda solo el nuevo y las horas ya cargadas pasan con la reunión
+const wrong = { ...withProject(open, project, { id: 'd1', name: 'Tienda' }), otherDeliverableIds: ['viejo'] };
+const right = correctProject(wrong, { ...project, id: 'p3', name: 'Fee', clientName: 'Yamaha' }, { id: 'd2', name: 'Parrilla' });
+assert.deepEqual([right.projectId, right.deliverableId, right.otherDeliverableIds], ['p3', 'd2', undefined]);
+const sameProject = correctProject(wrong, project, { id: 'd2', name: 'Otro' });
+assert.deepEqual([sameProject.deliverableId, sameProject.otherDeliverableIds], ['d2', undefined]);
+const none = correctProject(wrong, null);
+assert.ok(!none.projectId && none.noProject && !asksProject(none, 'a') && choosesProject(none, 'a') && !choosesProject(none, 'b'));
+const movedLogs = moveMeetingLogs([log('m', 1), log('otra', 2)], [right]);
+assert.deepEqual([movedLogs[0].projectName, movedLogs[0].clientName, movedLogs[0].categoryType, movedLogs[0].durationSeconds], ['Fee', 'Yamaha', 'client', 3600]);
+assert.equal(movedLogs[1].projectName, undefined);
 
 // Propuesta por el nombre: solo si hay uno claro
 const yam = (id: string, name: string) => ({ id, name, clientName: 'INCOLMOTOS YAMAHA S.A.' }) as ProjectSummaryItem;

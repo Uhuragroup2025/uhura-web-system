@@ -33,7 +33,14 @@ check('una vencida y repartida es un solo aviso', halves.late.length === 1 && ha
 const onDue = many([{ id: 'r', hours: 10, start: T, due: '2026-12-30', plannedDay: '2026-12-30', plannedDayHours: 4 }]);
 check('repartida el día de la entrega: solo falta el resto', onDue.late.length === 1 && near(onDue.late[0].missingHours, 6));
 const festivo = many([{ id: 'f', hours: 2, start: '2027-01-01', due: '2027-01-01' }]);
-check('se entrega en festivo: avisa que no alcanza', near(festivo.pending.get('2027-01-04'), 2) && near(festivo.late[0]?.missingHours, 2));
+check('se entrega en festivo: avisa que no alcanza', near(festivo.pending.get('2027-01-04'), 2) && near(festivo.late[0]?.missingHours, 2) && festivo.late[0]?.dayOff === true && !halves.late[0].dayOff);
+
+// No la entregó: al día siguiente sigue de primera, solo con lo que falta (§58.8). Hoy llena la jornada y no avisa
+const setup = { id: 's', hours: 7.5, start: T, due: T };
+const jornada = planPersonAgenda([setup], { capacityOf: () => 8, todayIso: T, meetingsOn: () => ({ hours: 0.5, logged: 0 }) });
+check('7 h 30 min y una reunión de 30 min: lleno, sin alerta', near(jornada.byDay.get(T), 7.5) && jornada.late.length === 0);
+const manana = planPersonAgenda([{ ...setup, loggedHours: 5, actualByDay: new Map([[T, 5]]) }, { id: 'alta', hours: 6, start: '2026-12-30', due: '2027-01-08', priority: 'high' }], { capacityOf: () => 8, todayIso: '2026-12-30' });
+check('trabajó 5 h: mañana siguen las 2 h 30 min que faltan, antes que una Alta', near(manana.pendingByTask.get('s')?.get('2026-12-30'), 2.5) && near(manana.pendingByTask.get('alta')?.get('2026-12-30'), 3.9));
 
 // Tres niveles (§71). Enero tiene 19 días hábiles: 121,6 h al 80 % y 152 h con la jornada completa
 const month = (spread: boolean, big = 80) => many([['a', big], ['b', 26], ['c', 13], ['d', 10], ['e', 8], ['f', 3]].map(([id, hours]) => ({ id: String(id), hours: Number(hours), start: '2027-01-01', due: '2027-01-29', spread })));

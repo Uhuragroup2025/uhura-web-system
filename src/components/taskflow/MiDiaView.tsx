@@ -1,3 +1,4 @@
+import { lateText } from './schedule/teamNeeds';
 import { isOpportunityInMyDay } from './newbusiness/opportunityMyDay';
 import { clientAskedChanges } from './newbusiness/hubspotStatus';
 import { scopeTimeLeft, useScopeClock } from './newbusiness/scopeDeadline';
@@ -260,7 +261,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
   const myKey = identity?.id || '';
   const agendaToday = (t: TaskItem) => Number((loadCtx.agendaOf(myKey).byTask.get(t.id)?.get(todayIsoForTasks) || 0).toFixed(1));
   // No cabe antes de la entrega: las propias y las de su equipo, según el «Líder directo» de cada perfil (§57.4)
-  interface LateTask { task: TaskItem; missingHours: number; due: string; overdue: boolean; mine: boolean; person?: UserItem }
+  interface LateTask { task: TaskItem; missingHours: number; due: string; overdue: boolean; dayOff?: boolean; mine: boolean; person?: UserItem }
   const lateTasks = useMemo(() => {
     const out: LateTask[] = [];
     loadCtx.agendas.forEach((ag, key) => {
@@ -270,7 +271,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         const mine = key === myKey;
         const person = effectiveUserList.find((u) => u.id === key);
         if (!mine && !reportsTo(person, myKey)) return;
-        out.push({ task: t, missingHours: l.missingHours, due: l.due, overdue: l.overdue, mine, person });
+        out.push({ task: t, missingHours: l.missingHours, due: l.due, overdue: l.overdue, dayOff: l.dayOff, mine, person });
       });
     });
     return out.sort((a, b) => Number(b.mine) - Number(a.mine) || a.due.localeCompare(b.due));
@@ -278,7 +279,7 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
 
   const lateNoteOf = (taskId: string) => {
     const l = lateTasks.find((x) => x.mine && x.task.id === taskId);
-    return l && !l.overdue && l.missingHours > 0 && planNoticeInSight(l.due, todayIsoForTasks) ? `No alcanza para ${formatNearDate(l.due, todayIsoForTasks)}: faltan ${formatWorkedTime(l.missingHours)}` : null;
+    return l && !l.overdue && l.missingHours > 0 && planNoticeInSight(l.due, todayIsoForTasks) ? lateText(l, todayIsoForTasks) : null;
   };
 
   // Lo que cabe hoy: 80 % de la jornada, sin ausencias y sin lo que ya se trabajó (§49.1)
@@ -556,7 +557,8 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
     const groups = new Map<string, typeof lateTasks>();
     list.forEach((l) => { const key = !l.mine && l.person ? l.person.id : `t-${l.task.id}`; groups.set(key, [...(groups.get(key) || []), l]); });
     return Array.from(groups.values()).map((g): AttentionItem => {
-      const { task: t, person, mine, overdue, missingHours, due } = g[0];
+      const { task: t, person, mine, overdue, missingHours, due, dayOff } = g[0];
+      const offText = dayOff ? lateText(g[0], todayIsoForTasks) : '';
       const soon = dueSoonIds.has(t.id);
       const waits = isWaitingOnDependencies(t, tasks);
       if (person && g.length > 1) {
@@ -584,14 +586,14 @@ export const MiDiaView: React.FC<MiDiaViewProps> = ({
         key: `late-${t.id}`,
         icon: CalendarClock,
         title: t.title,
-        status: overdue ? 'Vencida' : `${mine ? 'No alcanza' : `A ${who} no le alcanza`} para ${formatNearDate(due, todayIsoForTasks)}`,
-        detail: `${mine ? 'te' : overdue ? `a ${who} le` : ''} faltan ${formatWorkedTime(missingHours)}`.trim(),
+        status: overdue ? 'Vencida' : offText || `${mine ? 'No alcanza' : `A ${who} no le alcanza`} para ${formatNearDate(due, todayIsoForTasks)}`,
+        detail: offText ? (mine ? undefined : `la hace ${who}`) : `${mine ? 'te' : overdue ? `a ${who} le` : ''} faltan ${formatWorkedTime(missingHours)}`.trim(),
         late: overdue,
         action: mine ? 'Mover fecha' : 'Reasignar o mover',
         onOpen: () => onOpenTaskDetail(t.id),
         ...(soon && !overdue && {
           status: dueSoonText(due, todayIsoForTasks, formatNearDate),
-          detail: join(!mine && `la hace ${who}`, waits ? 'espera otra tarea' : missingHours > 0 && `faltan ${formatWorkedTime(missingHours)}`),
+          detail: join(!mine && `la hace ${who}`, waits ? 'espera otra tarea' : offText ? offText.replace(/^.*, que/, 'ese día') : missingHours > 0 && `faltan ${formatWorkedTime(missingHours)}`),
           onStart: mine && !waits ? () => onStartTimer(t) : undefined,
           running: activeTimer?.taskId === t.id
         }),

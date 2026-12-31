@@ -4,7 +4,7 @@
  * - Cada persona conecta su calendario una vez, solo para leer. Sin conectar, ECO no muestra ni descuenta nada.
  * - Solo salen las que la persona aceptó en Google. Sin responder, «Quizás» o «No» no salen ni ocupan su día.
  * - Lo privado llega como «Ocupado», sin nombre.
- * - Quien organiza dice una vez de qué proyecto es y vale para toda la serie. ECO lo propone por el nombre.
+ * - Quien organiza dice una vez de qué proyecto es y vale para toda la serie. Si no está en ECO, cualquiera que la aceptó. ECO lo propone por el nombre.
  * - En Mi Día van por hora; no se vencen ni se completan. Al terminar se registra el tiempo.
  */
 import type { ProjectDeliverable, ProjectSummaryItem, TimeLog, UserItem } from '../types';
@@ -66,9 +66,11 @@ export function withMeetingTime(users: UserItem[], days: DayMeetings, logs: Time
   return users.map((u) => (byUser.has(u.id) || u.meetingDays ? { ...u, meetingDays: byUser.get(u.id) } : u));
 }
 
-/** Falta decir de qué proyecto es, y lo dice quien la organiza. */
+/** Falta decir de qué proyecto es. Lo dice quien la organiza; si no está en ECO (la creó el cliente), cualquiera que la aceptó. */
 export const needsProject = (m: TeamMeeting) => Boolean(m.fromCalendar) && !m.projectId && !m.isPrivate && !m.noProject;
-export const asksProject = (m: TeamMeeting, userId?: string) => needsProject(m) && Boolean(userId) && m.organizerId === userId;
+/** Le toca decir dónde va, o corregirlo después. */
+export const choosesProject = (m: TeamMeeting, userId?: string) => Boolean(m.fromCalendar) && !m.isPrivate && Boolean(userId) && (m.organizerId ? m.organizerId === userId : attends(m, userId));
+export const asksProject = (m: TeamMeeting, userId?: string) => needsProject(m) && choosesProject(m, userId);
 /** Se puede registrar su tiempo: tiene proyecto. */
 export const isLoggable = (m: TeamMeeting) => Boolean(m.projectId);
 
@@ -87,7 +89,11 @@ export const withProject = (m: TeamMeeting, project: ProjectSummaryItem | null, 
     ? withOtherDeliverable(m, deliverable)
     : project
     ? { ...withDeliverable(m.projectId === project.id ? m : { ...m, deliverableId: undefined, deliverableName: undefined, otherDeliverableIds: undefined }, deliverable), projectId: project.id, projectName: project.name, clientName: project.clientName, forClient: !isInternalProject(project), noProject: undefined }
-    : { ...m, noProject: true };
+    : { ...m, projectId: '', projectName: '', clientName: '', forClient: undefined, deliverableId: undefined, deliverableName: undefined, otherDeliverableIds: undefined, noProject: true };
+
+/** Se eligió mal: queda solo el nuevo, en toda la serie. */
+export const correctProject = (m: TeamMeeting, project: ProjectSummaryItem | null, deliverable?: Pick<ProjectDeliverable, 'id' | 'name'>): TeamMeeting =>
+  withProject({ ...m, deliverableId: undefined, deliverableName: undefined, otherDeliverableIds: undefined }, project, deliverable);
 
 const words = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
 /** Palabras que están en muchos proyectos: no dicen de cuál es. */
@@ -129,6 +135,10 @@ export function startsIn(m: Pick<TeamMeeting, 'time' | 'durationMinutes'>, now: 
 export const meetingToRing = (meetings: TeamMeeting[], now: Date, alreadyRang: (m: TeamMeeting) => boolean = () => false): TeamMeeting | null =>
   meetings.find((m) => m.time && !alreadyRang(m) && !m.isPrivate && meetingMoment(m, now) === 'now' && minutesTo(m.time, now) <= 1 && minutesTo(m.time, now) >= -5) || null;
 
-/** Las que se ven: sin las eliminadas, y del calendario solo si hay alguien conectado: si nadie la conectó, ECO no la conoce. */
+/**
+ * Las que se ven: sin las eliminadas, y del calendario solo si hay alguien conectado: si nadie la conectó, ECO no la conoce.
+ * Quien la organiza y no conectó su calendario no la ve en ECO: cuenta como si la hubiera creado alguien de afuera.
+ */
 export const knownMeetings = (meetings: TeamMeeting[], connected: (userId: string) => boolean) =>
-  meetings.filter((m) => !m.isDeleted && (!m.fromCalendar || m.participantIds.some(connected)));
+  meetings.filter((m) => !m.isDeleted && (!m.fromCalendar || m.participantIds.some(connected)))
+    .map((m) => (m.fromCalendar && m.organizerId && !connected(m.organizerId) ? { ...m, organizerId: undefined } : m));

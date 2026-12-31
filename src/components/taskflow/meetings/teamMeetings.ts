@@ -58,7 +58,7 @@ export interface TeamMeeting extends MeetingRule {
   fromCalendar?: boolean;
   /** Enlace de la videollamada. */
   meetUrl?: string;
-  /** Quien la organiza: es quien dice de qué proyecto es. */
+  /** Quien la organiza: es quien dice de qué proyecto es. Vacío si no está en ECO, por ejemplo el cliente (§63.4). */
   organizerId?: string;
   /** Invitados que no han aceptado en Google: para ellos no sale ni ocupa su día (§63.2). */
   notAcceptedIds?: string[];
@@ -226,16 +226,28 @@ export const hasMeetingLog = (logs: TimeLog[], meetingId: string, userId: string
   logs.some((l) => !l.isDeleted && l.meetingId === meetingId && l.userId === userId && dayOf(l) === iso);
 
 /** Registro de tiempo de una reunión. Suma al día de la persona; cuenta como gestión o, si es de un cliente, en sus horas. */
+/** El registro de tiempo toma de la reunión el proyecto, el cliente y quién ve el nombre. */
+const meetingLogPlace = (m: TeamMeeting): Pick<TimeLog, 'clientName' | 'projectName' | 'categoryType' | 'privateTo'> => ({
+  clientName: m.clientName,
+  projectName: m.projectName,
+  // El nombre de un 1 a 1 solo lo ven esas dos personas, también en sus horas
+  privateTo: isOneOnOne(m) ? [...m.participantIds, ...(m.createdByUserId ? [m.createdByUserId] : [])] : undefined,
+  categoryType: m.forClient ? 'client' : 'internal'
+});
+
+/** Se corrigió el proyecto de estas reuniones: las horas ya cargadas pasan con ellas. */
+export const moveMeetingLogs = (logs: TimeLog[], meetings: TeamMeeting[]): TimeLog[] =>
+  logs.map((l) => {
+    const m = l.meetingId ? meetings.find((x) => x.id === l.meetingId) : undefined;
+    return m ? { ...l, ...meetingLogPlace(m) } : l;
+  });
+
 export function buildMeetingLog(m: TeamMeeting, user: UserItem, seconds: number, date: string, note?: string): Omit<TimeLog, 'id'> {
   return {
     taskId: m.id,
     meetingId: m.id,
     taskTitle: m.title,
-    clientName: m.clientName,
-    projectName: m.projectName,
-    // El nombre de un 1 a 1 solo lo ven esas dos personas, también en sus horas
-    privateTo: isOneOnOne(m) ? [...m.participantIds, ...(m.createdByUserId ? [m.createdByUserId] : [])] : undefined,
-    categoryType: m.forClient ? 'client' : 'internal',
+    ...meetingLogPlace(m),
     userId: user.id,
     userName: user.name,
     userInitials: user.initials,

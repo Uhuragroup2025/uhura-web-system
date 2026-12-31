@@ -74,6 +74,8 @@ export interface AgendaLate {
   missingHours: number;
   due: string;
   overdue: boolean;
+  /** Se entrega en festivo o fin de semana y antes no hay un día hábil: no le faltan horas, le falta un día (§58.4). */
+  dayOff?: boolean;
 }
 
 export interface AgendaResult {
@@ -123,7 +125,7 @@ export function planPersonAgenda(
   const late: AgendaLate[] = [];
   const tight = new Map<string, number>();
   /** Lo que no cupo al 80 %, en el mismo orden (regla 3). */
-  const leftovers: Array<{ t: AgendaTask; days: string[]; remaining: number; asked: number; due: string; overdue: boolean; startsAfterDue: boolean }> = [];
+  const leftovers: Array<{ t: AgendaTask; days: string[]; remaining: number; asked: number; due: string; overdue: boolean; startsAfterDue: boolean; dayOff: boolean }> = [];
   const add = (taskId: string, d: string, h: number) => {
     if (h <= 0) return;
     const m = byTask.get(taskId) || new Map<string, number>();
@@ -210,11 +212,11 @@ export function planPersonAgenda(
       const take = Math.min(remaining, roomOn(d, d === picked ? 1 : AGENDA_FILL_RATIO));
       if (take > 0.001) { plan(t.id, d, take); remaining -= take; }
     });
-    if (remaining > 0.05 || overdue || startsAfterDue) leftovers.push({ t, days, remaining, asked, due, overdue, startsAfterDue });
+    if (remaining > 0.05 || overdue || startsAfterDue) leftovers.push({ t, days, remaining, asked, due, overdue, startsAfterDue, dayOff: startsAfterDue && !overdue && from <= due });
   });
 
   // Regla 3: cuando ya se planeó todo al 80 %, lo que faltó usa el resto de la jornada de esos mismos días
-  leftovers.forEach(({ t, days, remaining: left, asked, due, overdue, startsAfterDue }) => {
+  leftovers.forEach(({ t, days, remaining: left, asked, due, overdue, startsAfterDue, dayOff }) => {
     let remaining = left;
     const fill = (d: string, max: number) => {
       const take = Math.min(remaining, max, roomOn(d, 1));
@@ -229,7 +231,7 @@ export function planPersonAgenda(
     const missing = startsAfterDue && !overdue ? asked : Math.max(0, remaining);
     const said = late.find((l) => l.id === t.id);
     if (said) said.missingHours = Number((said.missingHours + missing).toFixed(1));
-    else late.push({ id: t.id, missingHours: Number(missing.toFixed(1)), due, overdue });
+    else late.push({ id: t.id, missingHours: Number(missing.toFixed(1)), due, overdue, ...(dayOff && { dayOff }) });
   });
 
   return { byTask, byDay, pending, pendingByTask, spentToday, late, tight, meetingsOn: opts.meetingsOn };

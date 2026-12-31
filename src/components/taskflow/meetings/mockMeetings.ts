@@ -11,6 +11,7 @@ const MEET = 'https://meet.google.com/';
 /** El día en que se abre el prototipo, para que siempre haya reuniones que mirar. */
 const DAY = toBusinessDay(todayLocalIso());
 const NEXT_DAY = businessDaysInRange(addBusinessDays(DAY, 1), addBusinessDays(DAY, 3))[0] || DAY;
+const NEXT_WEEK = toBusinessDay(new Date(Date.parse(`${DAY}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10));
 
 export const INITIAL_MEETINGS: TeamMeeting[] = [
   {
@@ -114,6 +115,21 @@ export const INITIAL_MEETINGS: TeamMeeting[] = [
     time: '16:00',
     durationMinutes: 45,
     repeat: 'monthly',
+    meetUrl: MEET
+  },
+  // La creó el cliente y es la otra semana: cualquiera que la aceptó dice dónde va, desde «Mi semana» (§63.4)
+  {
+    id: 'cal-cliente',
+    title: 'Yamaha: plan de enero',
+    projectId: '',
+    projectName: '',
+    clientName: '',
+    fromCalendar: true,
+    participantIds: ['u-2', 'u-14'],
+    startDate: NEXT_WEEK,
+    time: '10:00',
+    durationMinutes: 60,
+    repeat: 'once',
     meetUrl: MEET
   },
   // Evento privado: ECO solo sabe que está ocupada

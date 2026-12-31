@@ -10,7 +10,7 @@ import { layoutDay, type DayEntry, type DayOrder } from './schedule/dayOrder';
 import { timeLabel } from './meetings/teamMeetings';
 
 /** Una reunión del calendario en su día (§63.3). No se mueve en ECO: se cambia en Google Calendar. */
-export interface DayMeeting { id: string; title: string; time?: string; hours: number; logged?: boolean; open?: () => void }
+export interface DayMeeting { id: string; title: string; time?: string; hours: number; logged?: boolean; open?: () => void; /** Le toca decir de qué proyecto es: el bloque lo pide. */ asks?: boolean }
 
 export const MeetingBlock: React.FC<{ meeting: DayMeeting; small?: boolean; style?: React.CSSProperties; className?: string }> = ({ meeting: m, small, style, className = '' }) => {
   const body = (
@@ -21,6 +21,7 @@ export const MeetingBlock: React.FC<{ meeting: DayMeeting; small?: boolean; styl
         <span>{formatWorkedTime(m.hours)}</span>
       </span>
       <span className={`block font-medium leading-snug text-[#334155] ${small ? 'text-xs' : 'text-sm'}`}>{m.title}</span>
+      {m.asks && <span className={`block font-semibold text-[#501f92] ${small ? 'text-xs' : 'text-[13px]'}`}>Elegir proyecto</span>}
     </>
   );
   const look = `w-full rounded-xl ${small ? 'p-2' : 'p-2.5'} flex flex-col gap-1 text-left bg-white border border-[#e2e8f0] ${m.logged ? 'opacity-75' : ''} ${className}`;

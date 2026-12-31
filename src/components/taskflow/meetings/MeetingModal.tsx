@@ -31,13 +31,15 @@ export const MeetingModal: React.FC<{
   /** La que se acaba de crear: la reunión vuelve y lo dice. */
   createdTaskId?: string | null;
   onOpenTask: (t: TaskItem) => void;
+  /** Se eligió mal el proyecto o el entregable. Solo las de Google Calendar: las de ECO se cambian en «Editar». */
+  onChangeProject?: () => void;
   /** Capacidad › Organización, para mover lo que ya está planeado. */
   onOpenTeamWeek?: () => void;
   onChange: (m: TeamMeeting) => void;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
-}> = ({ meeting, users, currentUser, tasks, isLogged, canManage, canCreateTasks, onLogTime, onJoin, onCreateTask, createdTaskId, onOpenTask, onOpenTeamWeek, onChange, onEdit, onDelete, onClose }) => {
+}> = ({ meeting, users, currentUser, tasks, isLogged, canManage, canCreateTasks, onLogTime, onJoin, onCreateTask, createdTaskId, onOpenTask, onChangeProject, onOpenTeamWeek, onChange, onEdit, onDelete, onClose }) => {
   const today = todayLocalIso();
   const next = nextMeetingDate(meeting, today);
   const last = lastMeetingDate(meeting, today);
@@ -81,7 +83,10 @@ export const MeetingModal: React.FC<{
           <div className="min-w-0 flex-1">
             <h3 id="meeting-title" className="text-lg font-bold leading-snug">{meeting.title}</h3>
             <p className="text-sm text-[#475569]">{meetingWhen(meeting)}</p>
-            <p className="text-xs text-[#475569]">{[meeting.clientName, meeting.projectName, meeting.deliverableName].filter(Boolean).join(' › ')}</p>
+            <p className="text-xs text-[#475569]">
+              {[meeting.clientName, meeting.projectName, meeting.deliverableName].filter(Boolean).join(' › ')}
+              {onChangeProject && <> · <button type="button" onClick={onChangeProject} className="relative font-bold text-[#501f92] hover:underline cursor-pointer before:absolute before:-inset-x-2 before:-inset-y-3">Cambiar proyecto</button></>}
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="w-10 h-10 -mr-2 -mt-1 inline-flex items-center justify-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9] cursor-pointer shrink-0"><X className="w-5 h-5" /></button>
         </div>
